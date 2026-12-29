@@ -183,8 +183,11 @@ describe('Corebook v3.0 move dataset extraction fixes', () => {
     expect(movesMap.sparalance?.effectIt).toBe(
       'Bersaglio Singolo. A Distanza. Azioni Successive. Tipo Proiettile.',
     );
-    expect(movesMap.elettrogelo?.effectIt).toContain(
-      "Tira 3 Dadi Opportunità per Paralizzare il Bersaglio. L'Utilizzatore",
+    expect(movesMap.elettrogelo?.effectIt.endsWith(
+      'Tira 3 Dadi Opportunità per Paralizzare il Bersaglio.',
+    )).toBe(true);
+    expect(movesMap.elettrogelo?.flavorIt).toContain(
+      "L'Utilizzatore si ricopre di ghiaccio",
     );
     expect(movesMap['campo-nebbioso']?.effectIt).toBe(
       'Bersaglia il Campo di Lotta. Tutti i Problemi e Condizioni di Stato sono curati e non possono più essere inflitte. Le Mosse di Tipo Drago Fisiche e Speciali hanno Potenza 0. Durata 4 Round.',
@@ -195,8 +198,11 @@ describe('Corebook v3.0 move dataset extraction fixes', () => {
     expect(movesMap['campo-psichico']?.effectIt).toContain(
       'Aggiungi 1 Dado Extra di Danno a tutte le Mosse Fisiche & Speciali di Tipo Psico.',
     );
-    expect(movesMap['campo-psichico']?.effectIt).toContain(
-      "Durata 4 Round. L'intero campo di battaglia",
+    expect(movesMap['campo-psichico']?.effectIt.endsWith('Durata 4 Round.')).toBe(
+      true,
+    );
+    expect(movesMap['campo-psichico']?.flavorIt).toContain(
+      "L'intero campo di battaglia",
     );
     expect(movesMap.alleggerimento?.effectIt).toBe(
       "Su Sé Stesso. Infliggi 2 Danni all'Utilizzatore. Aumenta di 2 la Forza, Destrezza e Speciale dell'Utilizzatore.",
@@ -261,5 +267,83 @@ describe('Corebook v3.0 move dataset extraction fixes', () => {
       descriptionIt:
         '3 Dadi Opp.: Infliggere uno stato, determinato dal tipo di ambiente o campo attivo',
     });
+  });
+
+  it('keeps mechanical rules out of flavorIt across all 852 moves', () => {
+    const leakedRuleInFlavorRe =
+      /^\*|\bFuori dalla Lotta\b|\bPer l['’]Intera Durata\b|\bper [lL]['’]Intera Scena\b|\bSe (?:il|un) Bersaglio\b|^Non ha effetto\.|\bIgnora\b|\bI Pokémon Tipo (?:Buio|Acciaio|Acqua|Fuoco|Erba|Elettro|Ghiaccio|Terra|Roccia|Volante|Psico|Coleottero|Veleno|Spettro|Drago|Folletto|Lotta|Normale)\b|\bQuesta Mossa (?:può|piò) essere utilizzata solo se\b|\bnon viene curat[oa] tramite questo effetto\b|\bAumenta di \d+ la Potenza\b/;
+
+    const offenders = moves
+      .filter((mv) => mv.flavorIt && leakedRuleInFlavorRe.test(mv.flavorIt))
+      .map((mv) => mv.id);
+
+    expect(offenders).toEqual([]);
+
+    // Spot-check repaired multi-paragraph rule moves
+    expect(movesMap.affilatore?.effectIt).toContain(
+      '*Questo effetto si può accumulare fino a 3 volte.',
+    );
+    expect(movesMap['quick-attack']?.effectIt).toContain(
+      'Fuori dalla Lotta, raddoppia la velocità di movimento del Pokémon.',
+    );
+    expect(movesMap.splash?.effectIt).toBe('Su Sé Stesso. Non ha effetto.');
+    expect(movesMap.splash?.flavorIt).toBe("Oh, per l'amor di Arceus...");
+    expect(movesMap.tiromirato?.effectIt).toContain('Ignora di effetti');
+  });
+
+  it('ensures every non-stub move has a distinct non-empty flavorIt', () => {
+    const missingFlavor = moves
+      .filter((mv) => !mv.flavorIt || mv.flavorIt.trim().length === 0)
+      .map((mv) => mv.id);
+    expect(missingFlavor).toEqual([]);
+
+    const seen = new Map<string, string[]>();
+    for (const mv of moves) {
+      const fl = mv.flavorIt?.trim() ?? '';
+      const ids = seen.get(fl) ?? [];
+      ids.push(mv.id);
+      seen.set(fl, ids);
+    }
+    const duplicates = [...seen.entries()]
+      .filter(([, ids]) => ids.length > 1)
+      .map(([, ids]) => ids);
+    expect(duplicates).toEqual([]);
+
+    expect(movesMap.marteldrago?.flavorIt).not.toBe(
+      movesMap.dragartigli?.flavorIt,
+    );
+    expect(movesMap.elettrogelo?.flavorIt).not.toBe(
+      movesMap.vampagelida?.flavorIt,
+    );
+  });
+
+  it('fixes the poltergeist "piò" typo and English "and" bleed in bora across all moves', () => {
+    const pioOffenders = moves
+      .filter(
+        (mv) =>
+          /\bpiò\b/i.test(mv.effectIt) ||
+          (mv.flavorIt !== undefined && /\bpiò\b/i.test(mv.flavorIt)),
+      )
+      .map((mv) => mv.id);
+    expect(pioOffenders).toEqual([]);
+
+    const englishAndOffenders = moves
+      .filter(
+        (mv) =>
+          /\band\b/.test(mv.effectIt) ||
+          (mv.flavorIt !== undefined && /\band\b/.test(mv.flavorIt)),
+      )
+      .map((mv) => mv.id);
+    expect(englishAndOffenders).toEqual([]);
+
+    expect(movesMap.poltergeist?.effectIt).toContain(
+      'Questa Mossa può essere utilizzata solo se il Bersaglio sta Tenendo uno Strumento',
+    );
+    expect(movesMap.bora?.effectIt).toContain(
+      "rimuove Bassa Precisione e aggiunge l'effetto",
+    );
+    expect(movesMap.bora?.flavorIt).toContain(
+      "L'Utilizzatore evoca un vento gelido e turbolento",
+    );
   });
 });

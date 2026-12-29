@@ -25,7 +25,8 @@
         }
       }
     ],
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio. *Questo effetto può essere accumulato fino a 3 volte per Bersaglio. L'Utilizzatore si avvolge in una luce accecante e scaglia un raggio luminoso contro l'avversario. Questo bagliore priva il bersaglio di ogni forza per resistere al prossimo assalto."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio. *Questo effetto può essere accumulato fino a 3 volte per Bersaglio.",
+    "flavorIt": "L'Utilizzatore si avvolge in una luce accecante e scaglia un raggio luminoso contro l'avversario. Questo bagliore priva il bersaglio di ogni forza per resistere al prossimo assalto."
   },
   {
     "id": "abbattimento",
@@ -522,8 +523,8 @@
         "delta": 1
       }
     ],
-    "effectIt": "Su Sé Stesso. Aumenta di 1 la Forza dell'Utilizzatore.",
-    "flavorIt": "*Questo effetto si può accumulare fino a 3 volte. Questo Pokémon non smussa gli spigoli, li rende sempre più affilati."
+    "effectIt": "Su Sé Stesso. Aumenta di 1 la Forza dell'Utilizzatore. *Questo effetto si può accumulare fino a 3 volte.",
+    "flavorIt": "Questo Pokémon non smussa gli spigoli, li rende sempre più affilati."
   },
   {
     "id": "agilita",
@@ -909,8 +910,8 @@
         "status": "poison"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tira 2 Dadi Opportunità per Avvelenare il Bersaglio.",
-    "flavorIt": "*Se la Forza dell'Utilizzatore è maggiore di Speciale, questa Mossa diventa Fisica, utilizza Rissa per la Precisione e infliggi i danni con Forza. Il Pokémon spara munizioni viscide dal proprio braccio-cannone, oppure colpisce direttamente l'avversario con esso. Può restare senza munizioni, ma mai senza alternative."
+    "effectIt": "Bersaglio Singolo. Tira 2 Dadi Opportunità per Avvelenare il Bersaglio. *Se la Forza dell'Utilizzatore è maggiore di Speciale, questa Mossa diventa Fisica, utilizza Rissa per la Precisione e infliggi i danni con Forza.",
+    "flavorIt": "Il Pokémon spara munizioni viscide dal proprio braccio-cannone, oppure colpisce direttamente l'avversario con esso. Può restare senza munizioni, ma mai senza alternative."
   },
   {
     "id": "aromaterapia",
@@ -1215,7 +1216,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa dal lato di Campo dell'Avversario impedisce a questa Mossa di colpire (Tipo Pokémon, Abilità, mossa Tipo Scudo, Meteo o Campo di Forza), ignoralo. Questa Mossa non può essere Contrastata. Ti fermi all'improvviso quando una luce intensa e accecante sfreccia verso di te. Non fai in tempo a capire cosa ti colpisce, che diventa tutto buio."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa dal lato di Campo dell'Avversario impedisce a questa Mossa di colpire (Tipo Pokémon, Abilità, mossa Tipo Scudo, Meteo o Campo di Forza), ignoralo. Questa Mossa non può essere Contrastata.",
+    "flavorIt": "Ti fermi all'improvviso quando una luce intensa e accecante sfreccia verso di te. Non fai in tempo a capire cosa ti colpisce, che diventa tutto buio."
   },
   {
     "id": "attaccalite",
@@ -1297,8 +1299,8 @@
     ],
     "target": "single",
     "reaction": 1,
-    "effectIt": "Bersaglio Singolo. Reazione 1.",
-    "flavorIt": "Fuori dalla Lotta, raddoppia la velocità di movimento del Pokémon. Un attacco veloce come il fulmine."
+    "effectIt": "Bersaglio Singolo. Reazione 1. Fuori dalla Lotta, raddoppia la velocità di movimento del Pokémon.",
+    "flavorIt": "Un attacco veloce come il fulmine."
   },
   {
     "id": "attrazione",
@@ -1333,7 +1335,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Dopo aver inflitto i danni, attiva un Campo di Forza contro i Danni Speciali con una Durata di 4 Round. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore si avvolge in una luce scintillante e scaglia un'esplosione psichica. Le particelle luminose restano sul campo, proteggendo il suo splendore."
+    "effectIt": "Bersaglio Singolo. Dopo aver inflitto i danni, attiva un Campo di Forza contro i Danni Speciali con una Durata di 4 Round. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "L'Utilizzatore si avvolge in una luce scintillante e scaglia un'esplosione psichica. Le particelle luminose restano sul campo, proteggendo il suo splendore."
   },
   {
     "id": "autodistruzione",
@@ -1861,7 +1864,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore spara contro il bersaglio delle bolle piene di acqua fresca che rimbalzano tornando indietro all'Utilizzatore. L'acqua all'interno è potabile? Che importa? È divertente!"
+    "effectIt": "Bersaglio Singolo. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "L'Utilizzatore spara contro il bersaglio delle bolle piene di acqua fresca che rimbalzano tornando indietro all'Utilizzatore. L'acqua all'interno è potabile? Che importa? È divertente!"
   },
   {
     "id": "bubble",
@@ -1939,7 +1943,8 @@
     "lowAccuracy": 1,
     "isRanged": true,
     "costsWillPoint": true,
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Spendi 1 Punto Volontà per attivarla. A fine Round, Tira 2 Dadi di Danno Neutrale contro un Bersaglio. Ignora le Difese. L'Utilizzatore cura 1 PS per ogni Danno inflitto in questo modo. Se l'Utilizzatore è allo Stadio Finale di Evoluzione, questa Mossa fallisce. Da un fagiolo magico nasce un tenero germoglio che si avvinghia al bersaglio più vicino. Una volta radicato, continua a crescere e crescere, fino a sfiorare il cielo."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. A Distanza. Spendi 1 Punto Volontà per attivarla. A fine Round, Tira 2 Dadi di Danno Neutrale contro un Bersaglio. Ignora le Difese. L'Utilizzatore cura 1 PS per ogni Danno inflitto in questo modo. Se l'Utilizzatore è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "Da un fagiolo magico nasce un tenero germoglio che si avvinghia al bersaglio più vicino. Una volta radicato, continua a crescere e crescere, fino a sfiorare il cielo."
   },
   {
     "id": "bombagnete",
@@ -1989,7 +1994,8 @@
         "status": "frozen"
       }
     ],
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. Danno Letale. Tipo Vento. Tira 1 Dado Opportunità per Congelare i bersagli colpiti. *Il Meteo Sole Cocente aumenta Bassa Precisione a 4. **Il Meteo Bufera/Neve rimuove Bassa Precisione and aggiunge l'effetto “Inevitabile”. L'Utilizzatore evoca un vento gelido e turbolento, affilato come pugnali di ghiaccio. Una giornata tiepida potrebbe renderlo difficile da evocare, ma stai attento se la temperatura va sotto zero."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. Danno Letale. Tipo Vento. Tira 1 Dado Opportunità per Congelare i bersagli colpiti. *Il Meteo Sole Cocente aumenta Bassa Precisione a 4. **Il Meteo Bufera/Neve rimuove Bassa Precisione e aggiunge l'effetto “Inevitabile”.",
+    "flavorIt": "L'Utilizzatore evoca un vento gelido e turbolento, affilato come pugnali di ghiaccio. Una giornata tiepida potrebbe renderlo difficile da evocare, ma stai attento se la temperatura va sotto zero."
   },
   {
     "id": "boscomalocchio",
@@ -2222,8 +2228,8 @@
     "target": "self",
     "healHp": 3,
     "costsWillPoint": true,
-    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto.",
-    "flavorIt": "Fuori dalla Lotta, questa Mossa può essere utilizzata sugli Alleati. Il Pokémon sorseggia un bicchiere di latte. Una bevanda sana e gustosa, piena di calcio e vitamina D, che dona energia e benessere."
+    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Fuori dalla Lotta, questa Mossa può essere utilizzata sugli Alleati.",
+    "flavorIt": "Il Pokémon sorseggia un bicchiere di latte. Una bevanda sana e gustosa, piena di calcio e vitamina D, che dona energia e benessere."
   },
   {
     "id": "cadutalibera",
@@ -2492,7 +2498,8 @@
     ],
     "target": "self",
     "reaction": 3,
-    "effectIt": "Su Sé Stesso. Reazione 3. Sostituzione dell'Utilizzatore. Se ha successo, recupera il costo in Azione di questa Mossa, il Pokémon entrante può usare una Reazione quando entra in campo. L'Utilizzatore sparisce mentre sta per essere colpito e al suo posto compare improvvisamente un altro Pokémon. È... è scomparso? O non è mai stato lì fin dall'inizio?"
+    "effectIt": "Su Sé Stesso. Reazione 3. Sostituzione dell'Utilizzatore. Se ha successo, recupera il costo in Azione di questa Mossa, il Pokémon entrante può usare una Reazione quando entra in campo.",
+    "flavorIt": "L'Utilizzatore sparisce mentre sta per essere colpito e al suo posto compare improvvisamente un altro Pokémon. È... è scomparso? O non è mai stato lì fin dall'inizio?"
   },
   {
     "id": "cambio-campo",
@@ -2508,7 +2515,8 @@
       "etiquette"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Scambia ogni Campo di Forza, Trappole all'Entrata in Campo ed Effetti presenti sul Campo dell'Avversario (es. Ventoincoda, Campo Erboso, Fiammapatto) con quelli presenti sul campo dell'Utilizzatore. Il Pokémon segnala l'intervallo all'arbitro, che acconsente e fa scambiare i lati del campo alle due parti. Un attimo... abbiamo portato tutto con noi, vero?"
+    "effectIt": "Bersaglia il Campo di Lotta. Scambia ogni Campo di Forza, Trappole all'Entrata in Campo ed Effetti presenti sul Campo dell'Avversario (es. Ventoincoda, Campo Erboso, Fiammapatto) con quelli presenti sul campo dell'Utilizzatore.",
+    "flavorIt": "Il Pokémon segnala l'intervallo all'arbitro, che acconsente e fa scambiare i lati del campo alle due parti. Un attimo... abbiamo portato tutto con noi, vero?"
   },
   {
     "id": "cambiomarcia",
@@ -2605,7 +2613,8 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Aggiungi 1 Dado Extra di Danno a tutte le Mosse Fisiche & Speciali di Tipo Psico. I Pokémon senza immunità alla Terra non possono utilizzare Mosse con Reazione o Rezione Tardiva. Durata 4 Round. L'intero campo di battaglia è investito da fluttuazioni psichiche. La testa di ognuno ronza, i pensieri diventano lenti e ogni mossa richiede uno sforzo maggiore del necessario."
+    "effectIt": "Bersaglia il Campo di Lotta. Aggiungi 1 Dado Extra di Danno a tutte le Mosse Fisiche & Speciali di Tipo Psico. I Pokémon senza immunità alla Terra non possono utilizzare Mosse con Reazione o Rezione Tardiva. Durata 4 Round.",
+    "flavorIt": "L'intero campo di battaglia è investito da fluttuazioni psichiche. La testa di ognuno ronza, i pensieri diventano lenti e ogni mossa richiede uno sforzo maggiore del necessario."
   },
   {
     "id": "campopulsar",
@@ -2622,7 +2631,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. *Aggiunge 2 Dadi Extra alla Riserva di Danni se c'è un Campo attivo nel Campo di Lotta. Cambia il Tipo di questa Mossa a seconda del Campo attualmente attivo (es. Campo Elettrico, Campo Erboso, ecc.). L'Utilizzatore sprigiona un impulso che assorbe l'energia presente nell'area per devastare gli avversari."
+    "effectIt": "Bersaglio Singolo. *Aggiunge 2 Dadi Extra alla Riserva di Danni se c'è un Campo attivo nel Campo di Lotta. Cambia il Tipo di questa Mossa a seconda del Campo attualmente attivo (es. Campo Elettrico, Campo Erboso, ecc.).",
+    "flavorIt": "L'Utilizzatore sprigiona un impulso che assorbe l'energia presente nell'area per devastare gli avversari."
   },
   {
     "id": "camuffamento",
@@ -2660,8 +2670,9 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. A Distanza. Tipo Proiettile. *Se l'Utilizzatore è colpito da una Mossa Fisica Da Mischia mentre questa Mossa si sta caricando, infliggi Bruciatura di 2° Grado all'Avversario. Il Pokémon si prepara a rilasciare dal becco un vapore bollente che raggiunge temperature elevatissime. Il colpo rilasciato risuona come la tromba di una locomotiva.",
-    "isBullet": true
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. A Distanza. Tipo Proiettile. *Se l'Utilizzatore è colpito da una Mossa Fisica Da Mischia mentre questa Mossa si sta caricando, infliggi Bruciatura di 2° Grado all'Avversario.",
+    "isBullet": true,
+    "flavorIt": "Il Pokémon si prepara a rilasciare dal becco un vapore bollente che raggiunge temperature elevatissime. Il colpo rilasciato risuona come la tromba di una locomotiva."
   },
   {
     "id": "cannone-dynamax",
@@ -3329,7 +3340,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni. Il Pokémon si tramuta in un gigantesco scudo di energia che respinge qualsiasi cosa sul suo cammino. Se il bersaglio è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni.",
+    "flavorIt": "Il Pokémon si tramuta in un gigantesco scudo di energia che respinge qualsiasi cosa sul suo cammino. Se il bersaglio è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
   },
   {
     "id": "colpocatrame",
@@ -3352,8 +3364,8 @@
         "delta": -1
       }
     ],
-    "effectIt": "Bersaglio Singolo. Riduce di 1 la Destrezza del Bersaglio.",
-    "flavorIt": "Per l'Intera Durata della Scena, le Mosse di Tipo Fuoco infliggono Danno Super Efficace contro il Bersaglio. Il Pokémon riversa una massa di catrame nero sull'avversario. La vittima riesce a malapena a muoversi dopo l'impatto. Meglio tenerla lontana dalle fiamme: il catrame è altamente infiammabile."
+    "effectIt": "Bersaglio Singolo. Riduce di 1 la Destrezza del Bersaglio. Per l'Intera Durata della Scena, le Mosse di Tipo Fuoco infliggono Danno Super Efficace contro il Bersaglio.",
+    "flavorIt": "Il Pokémon riversa una massa di catrame nero sull'avversario. La vittima riesce a malapena a muoversi dopo l'impatto. Meglio tenerla lontana dalle fiamme: il catrame è altamente infiammabile."
   },
   {
     "id": "tail-whip",
@@ -3831,8 +3843,9 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Tipo Suono. *Se l'Utilizzatore e un Alleato sono in grado di utilizzare Coro, entrambi possono scegliere di utilizzare la Mossa allo stesso tempo. Se lo fanno, Aggiungi 3 Dadi Extra alla Riserva di danni di entrambi i Pokémon. L'Utilizzatore attacca l'avversario con il potere della musica; se qualcun altro si unisce all'esibizione, l'armonia travolgerà il pubblico!",
-    "isSound": true
+    "effectIt": "Bersaglio Singolo. Tipo Suono. *Se l'Utilizzatore e un Alleato sono in grado di utilizzare Coro, entrambi possono scegliere di utilizzare la Mossa allo stesso tempo. Se lo fanno, Aggiungi 3 Dadi Extra alla Riserva di danni di entrambi i Pokémon.",
+    "isSound": true,
+    "flavorIt": "L'Utilizzatore attacca l'avversario con il potere della musica; se qualcun altro si unisce all'esibizione, l'armonia travolgerà il pubblico!"
   },
   {
     "id": "corposcontro",
@@ -3876,14 +3889,15 @@
     ],
     "target": "area",
     "isRanged": true,
-    "effectIt": "Mossa ad Area. Riduce di 2 lo Speciale dell'Utilizzatore. Alla fine della Lotta, l'Utilizzatore e l'Allenatore di ogni Pokémon colpito dalla Mossa ricevono Denaro a seconda del proprio Rango: Iniziale o Principiante - 100 Standard - 250 Avanzato o Esperto - 500 Asso o più - 1000 Il Pokémon evoca una pioggia d'oro dal cielo. Tutti i Pokémon avidi che si gettano sulle monete finiscono nel raggio d'azione di un'esplosione di luce dorata. Ne è valsa la pena!",
+    "effectIt": "Mossa ad Area. Riduce di 2 lo Speciale dell'Utilizzatore. Alla fine della Lotta, l'Utilizzatore e l'Allenatore di ogni Pokémon colpito dalla Mossa ricevono Denaro a seconda del proprio Rango: Iniziale o Principiante - 100 Standard - 250 Avanzato o Esperto - 500 Asso o più - 1000",
     "statChanges": [
       {
         "target": "self",
         "stat": "special",
         "delta": -2
       }
-    ]
+    ],
+    "flavorIt": "Il Pokémon evoca una pioggia d'oro dal cielo. Tutti i Pokémon avidi che si gettano sulle monete finiscono nel raggio d'azione di un'esplosione di luce dorata. Ne è valsa la pena!"
   },
   {
     "id": "corteo-spettrale",
@@ -3907,7 +3921,8 @@
         "status": "burn2"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tira 2 Dadi Opportunità per infliggere Bruciatura di 2° Grado all'Avversario. *Se il Bersaglio possiede Condizioni di Stato attive, Aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa. Potresti non essere il tipo che sviene davanti a ciò che è strano o bizzarro, ma vedere fiamme dove sai che non dovrebbero essercene ti brucerà lasciandoti nello sconforto."
+    "effectIt": "Bersaglio Singolo. Tira 2 Dadi Opportunità per infliggere Bruciatura di 2° Grado all'Avversario. *Se il Bersaglio possiede Condizioni di Stato attive, Aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa.",
+    "flavorIt": "Potresti non essere il tipo che sviene davanti a ciò che è strano o bizzarro, ma vedere fiamme dove sai che non dovrebbero essercene ti brucerà lasciandoti nello sconforto."
   },
   {
     "id": "cortesia",
@@ -4022,8 +4037,8 @@
     "target": "self",
     "healHp": 3,
     "costsWillPoint": true,
-    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto.",
-    "flavorIt": "Fuori dalla Lotta, questa Mossa può essere usata sugli Alleati. Un uovo al tegamino per una colazione sana!"
+    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Fuori dalla Lotta, questa Mossa può essere usata sugli Alleati.",
+    "flavorIt": "Un uovo al tegamino per una colazione sana!"
   },
   {
     "id": "cozzata-zen",
@@ -4442,7 +4457,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Il danno di questa Mossa viene inflitto all'inizio del prossimo Round. Ignora le mosse Tipo Scudo, Campi di Forza, Ripari e Sostituti diversivi. Se il bersaglio viene ritirato o scambiato dalla Lotta, il danno sarà inflitto al nuovo avversario o ad uno dei suoi alleati. Effetti Aggiuntivi possono essere aggiunti a Discrezione del Narratore. Fa' attenzione a ciò che desideri: questo Pokémon scruta i tuoi desideri più profondi e li esaudisce in maniera inquietante e contorta."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Il danno di questa Mossa viene inflitto all'inizio del prossimo Round. Ignora le mosse Tipo Scudo, Campi di Forza, Ripari e Sostituti diversivi. Se il bersaglio viene ritirato o scambiato dalla Lotta, il danno sarà inflitto al nuovo avversario o ad uno dei suoi alleati. Effetti Aggiuntivi possono essere aggiunti a Discrezione del Narratore.",
+    "flavorIt": "Fa' attenzione a ciò che desideri: questo Pokémon scruta i tuoi desideri più profondi e li esaudisce in maniera inquietante e contorta."
   },
   {
     "id": "destinobbligato",
@@ -4839,7 +4855,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il Tipo Elettro. Se il suo unico Tipo era Elettro, Mossa ora è Tipo Neutrale. Le Mosse Fisiche e Speciali di Elettro Tipo Elettro dell'Utilizzatore hanno potenza 0. Per l'Intera Durata della Scena. Questo effetto non termina scambiando l'Utilizzatore. L'Utilizzatore sprigiona una colossale scarica elettrica, con fulmini che collegano cielo e terra per un tempo interminabile. Tuttavia, lo sforzo prosciuga drasticamente le sue riserve di energia."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il Tipo Elettro. Se il suo unico Tipo era Elettro, Mossa ora è Tipo Neutrale. Le Mosse Fisiche e Speciali di Elettro Tipo Elettro dell'Utilizzatore hanno potenza 0. Per l'Intera Durata della Scena. Questo effetto non termina scambiando l'Utilizzatore.",
+    "flavorIt": "L'Utilizzatore sprigiona una colossale scarica elettrica, con fulmini che collegano cielo e terra per un tempo interminabile. Tuttavia, lo sforzo prosciuga drasticamente le sue riserve di energia."
   },
   {
     "id": "doppioraggio",
@@ -4938,8 +4955,9 @@
         "delta": 1
       }
     ],
-    "effectIt": "Su Sé Stesso. L'Utilizzatore infligge Dadi Offensivi a se stesso pari a Metà dei propri PS Totali, arrotondati per difetto. Aumenta di 1 la Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore. Il Pokémon scuote le proprie scaglie per affilarle, fare la muta e riordinarle. È un processo un po' brusco, ma alla fine il Pokémon si sente più concentrato per la battaglia.",
-    "isSound": true
+    "effectIt": "Su Sé Stesso. L'Utilizzatore infligge Dadi Offensivi a se stesso pari a Metà dei propri PS Totali, arrotondati per difetto. Aumenta di 1 la Forza, Destrezza, Speciale, Difesa e Difesa Speciale dell'Utilizzatore.",
+    "isSound": true,
+    "flavorIt": "Il Pokémon scuote le proprie scaglie per affilarle, fare la muta e riordinarle. È un processo un po' brusco, ma alla fine il Pokémon si sente più concentrato per la battaglia."
   },
   {
     "id": "dragartigli",
@@ -5143,8 +5161,9 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Tipo Suono. Questa Mossa può essere usata molteplici volte nello stesso Round. *Aggiungi 1 Dado Extra nella Riserva di Danni di questa Mossa per ogni volta che la usi. Fino a 8 Dadi possono essere aggiungi in questo modo. Azzera questo effetto quando l'Utilizzatore utilizza un altra Mossa, Evasione o Contrasto. Il Pokémon urla nel vuoto. Il suo eco risponde. Il Pokémon urla sempre più forte ogni volta che l'eco risponde.",
-    "isSound": true
+    "effectIt": "Bersaglio Singolo. Tipo Suono. Questa Mossa può essere usata molteplici volte nello stesso Round. *Aggiungi 1 Dado Extra nella Riserva di Danni di questa Mossa per ogni volta che la usi. Fino a 8 Dadi possono essere aggiungi in questo modo. Azzera questo effetto quando l'Utilizzatore utilizza un altra Mossa, Evasione o Contrasto.",
+    "isSound": true,
+    "flavorIt": "Il Pokémon urla nel vuoto. Il suo eco risponde. Il Pokémon urla sempre più forte ogni volta che l'eco risponde."
   },
   {
     "id": "eeveempatto",
@@ -5304,7 +5323,8 @@
         "status": "paralysis"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Mossa Caricata. A Distanza. Danno Letale. Mossa Esclusiva. Tira 3 Dadi Opportunità per Paralizzare il Bersaglio. L'Utilizzatore si ricopre di ghiaccio, per poi liberarsene con un'esplosione devastante. Schegge di ghiaccio e fiammate si disperdono su tutto il campo di battaglia."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Mossa Caricata. A Distanza. Danno Letale. Mossa Esclusiva. Tira 3 Dadi Opportunità per Paralizzare il Bersaglio.",
+    "flavorIt": "L'Utilizzatore si ricopre di ghiaccio elettrificato, per poi liberarsene con un'esplosione devastante. Schegge di ghiaccio e scariche elettriche si disperdono su tutto il campo di battaglia."
   },
   {
     "id": "elettroimpennata",
@@ -5603,7 +5623,8 @@
     "target": "allFoes",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. *Rimuovi 1 Dado dalla Riserva di Danni per ogni PS mancante dell'Utilizzatore. Fino a 5 possono essere rimossi in questo modo. Una violenta esplosione di lava fuoriesce dal Pokémon a piena potenza, carbonizzando qualsiasi cosa incontri. Il flusso di lava diminuisce man mano che la rabbia si placa."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. *Rimuovi 1 Dado dalla Riserva di Danni per ogni PS mancante dell'Utilizzatore. Fino a 5 possono essere rimossi in questo modo.",
+    "flavorIt": "Una violenta esplosione di lava fuoriesce dal Pokémon a piena potenza, carbonizzando qualsiasi cosa incontri. Il flusso di lava diminuisce man mano che la rabbia si placa."
   },
   {
     "id": "esclusiva",
@@ -6099,7 +6120,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Questa Mossa non può essere utilizzata se non sono presenti Campi Attivi (Campo Erboso, Campo Elettrico, ecc.) nel Campo di Lotta. Rimuove ogni Campo attivo sul Campo di Lotta. Il Pokémon si raggomitola formando una ruota, travolgendo tutto ciò che incontra sul suo cammino. Gli edifici crollano, le foreste vengono spazzate via e il terreno viene spianato."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Questa Mossa non può essere utilizzata se non sono presenti Campi Attivi (Campo Erboso, Campo Elettrico, ecc.) nel Campo di Lotta. Rimuove ogni Campo attivo sul Campo di Lotta.",
+    "flavorIt": "Il Pokémon si raggomitola formando una ruota, travolgendo tutto ciò che incontra sul suo cammino. Gli edifici crollano, le foreste vengono spazzate via e il terreno viene spianato."
   },
   {
     "id": "ferroscudo",
@@ -6228,7 +6250,8 @@
         "status": "badlyPoisoned"
       }
     ],
-    "effectIt": "Bersaglia il Lato dell'Avversario. Trappole all'Entrata in Campo. Gli Avversari che entrano in Campo sono Avvelenati. Tira 1 Dado Opportunità, se ha successo, sono invece Gravemente Avvelenati. I Pokémon con immunità alle Mosse Tipo Terra non sono colpiti. Il Pokémon dissemina il campo di minuscole punte intrise di veleno. La battaglia non è ancora iniziata e gli avversari sono già sconfitti."
+    "effectIt": "Bersaglia il Lato dell'Avversario. Trappole all'Entrata in Campo. Gli Avversari che entrano in Campo sono Avvelenati. Tira 1 Dado Opportunità, se ha successo, sono invece Gravemente Avvelenati. I Pokémon con immunità alle Mosse Tipo Terra non sono colpiti.",
+    "flavorIt": "Il Pokémon dissemina il campo di minuscole punte intrise di veleno. La battaglia non è ancora iniziata e gli avversari sono già sconfitti."
   },
   {
     "id": "finta",
@@ -6270,7 +6293,8 @@
     "target": "single",
     "reaction": 6,
     "lateReaction": 1,
-    "effectIt": "Bersaglio Singolo. Reazione 6. Reazione Tardiva 1. Questa Mossa può essere utilizzata come Reazione o Reazione Tardiva a scelta dell'Utilizzatore. Questa Mossa ignora gli effetti di qualsiasi Mossa Tipo Scudo attiva sul Bersaglio e ne rimuove gli effetti per il resto del Round. L'Utilizzatore inizia il suo attacco e mentre il bersaglio cerca di proteggersi, lo inganna per rompere la sua difesa e colpirlo con il vero attacco."
+    "effectIt": "Bersaglio Singolo. Reazione 6. Reazione Tardiva 1. Questa Mossa può essere utilizzata come Reazione o Reazione Tardiva a scelta dell'Utilizzatore. Questa Mossa ignora gli effetti di qualsiasi Mossa Tipo Scudo attiva sul Bersaglio e ne rimuove gli effetti per il resto del Round.",
+    "flavorIt": "L'Utilizzatore inizia il suo attacco e mentre il bersaglio cerca di proteggersi, lo inganna per rompere la sua difesa e colpirlo con il vero attacco."
   },
   {
     "id": "fiordifesa",
@@ -6543,7 +6567,8 @@
       "perform"
     ],
     "target": "allies",
-    "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Mossa Esclusiva. Il Bersaglio può Ritirare un insuccesso da uno dei suoi tiri. I Brutti Colpi non danno Dadi Bonus contro il Bersaglio. Per l'Intera Durata della Scena. Fuori dalla Lotta, belle cose accadono a Discrezione del Narratore. L'antico incantesimo di una sacerdotessa, eseguito tra danza e canto, porta buona fortuna e protezione divina. La Mossa allontana anche spiriti maligni e maledizioni."
+    "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Mossa Esclusiva. Il Bersaglio può Ritirare un insuccesso da uno dei suoi tiri. I Brutti Colpi non danno Dadi Bonus contro il Bersaglio. Per l'Intera Durata della Scena. Fuori dalla Lotta, belle cose accadono a Discrezione del Narratore.",
+    "flavorIt": "L'antico incantesimo di una sacerdotessa, eseguito tra danza e canto, porta buona fortuna e protezione divina. La Mossa allontana anche spiriti maligni e maledizioni."
   },
   {
     "id": "forza",
@@ -6562,8 +6587,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo.",
-    "flavorIt": "Fuori dalla Lotta, raddoppia la capacità di un Pokémon di sollevare oggetti. I Pokémon sono tosti e prorompenti. Concentrandosi, possono sforzare i muscoli e superare i loro limiti fisici."
+    "effectIt": "Bersaglio Singolo. Fuori dalla Lotta, raddoppia la capacità di un Pokémon di sollevare oggetti.",
+    "flavorIt": "I Pokémon sono tosti e prorompenti. Concentrandosi, possono sforzare i muscoli e superare i loro limiti fisici."
   },
   {
     "id": "forza-equina",
@@ -6807,7 +6832,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Durante la Carica l'Utilizzatore è Vulnerabile a: Geoforza/ Terremoto/ Abisso/ Magnitudo/ Battipiedi. Fuori dalla Lotta permette al Pokémon di scavare e creare dei tunnel sotterranei. L'Utilizzatore scava un tunnel nel terreno e attacca riemergendo da sotto il bersaglio. Questa mossa viene usata anche per fuggire dalle grotte o per infiltrarsi in luoghi strettamente sorvegliati."
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Durante la Carica l'Utilizzatore è Vulnerabile a: Geoforza/ Terremoto/ Abisso/ Magnitudo/ Battipiedi. Fuori dalla Lotta permette al Pokémon di scavare e creare dei tunnel sotterranei.",
+    "flavorIt": "L'Utilizzatore scava un tunnel nel terreno e attacca riemergendo da sotto il bersaglio. Questa mossa viene usata anche per fuggire dalle grotte o per infiltrarsi in luoghi strettamente sorvegliati."
   },
   {
     "id": "fotocollisione",
@@ -6851,7 +6877,8 @@
     "lowAccuracy": 1,
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Ricarica Necessaria. Danno Letale. Mossa Esclusiva. Se ha successo, il Bersaglio non può effettuare nessuna azione a meno che spenda 1 Punto Volontà per ogni azione che prova ad utilizzare. Durata 1 Round. Con un ruggito terrificante, Dialga raduna le forze del tempo in un'unica area; lo sfortunato bersaglio resta intrappolato in un vortice temporale, invecchiando in pochi millisecondi."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Ricarica Necessaria. Danno Letale. Mossa Esclusiva. Se ha successo, il Bersaglio non può effettuare nessuna azione a meno che spenda 1 Punto Volontà per ogni azione che prova ad utilizzare. Durata 1 Round.",
+    "flavorIt": "Con un ruggito terrificante, Dialga raduna le forze del tempo in un'unica area; lo sfortunato bersaglio resta intrappolato in un vortice temporale, invecchiando in pochi millisecondi."
   },
   {
     "id": "frana",
@@ -6923,7 +6950,8 @@
       "alert"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Sostituzione dell'Utilizzatore. Attiva il Meteo Neve. Durata 4 Round. I Pokémon può rinunciare completamente ai propri Punti di Classe. Se il Pokémon dimentica questa Mossa, recupera 1 Punto di Classe. “Cosa dice un Lickitung quando evita un attacco? Hai fatto ci-lecca!” L'Utilizzatore fa una battuta così terribile da far calare il gelo sul campo di battaglia. Dopodiché, si ritira per la vergogna."
+    "effectIt": "Bersaglia il Campo di Lotta. Sostituzione dell'Utilizzatore. Attiva il Meteo Neve. Durata 4 Round. I Pokémon può rinunciare completamente ai propri Punti di Classe. Se il Pokémon dimentica questa Mossa, recupera 1 Punto di Classe.",
+    "flavorIt": "“Cosa dice un Lickitung quando evita un attacco? Hai fatto ci-lecca!” L'Utilizzatore fa una battuta così terribile da far calare il gelo sul campo di battaglia. Dopodiché, si ritira per la vergogna."
   },
   {
     "id": "frusta-di-fuoco",
@@ -7463,7 +7491,8 @@
         "delta": -1
       }
     ],
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. Mossa Esclusiva. Riduce di 1 la Destrezza dei Bersagli colpiti. Tira 3 Dadi Opportunità per Congelare i Bersagli colpiti. L'aria è così gelida da rendere doloroso muoversi, osservare e respirare. Allontanarsi è fondamentale: ogni istante trascorso qui è un rischio per la sopravvivenza."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Danno Letale. Mossa Esclusiva. Riduce di 1 la Destrezza dei Bersagli colpiti. Tira 3 Dadi Opportunità per Congelare i Bersagli colpiti.",
+    "flavorIt": "L'aria è così gelida da rendere doloroso muoversi, osservare e respirare. Allontanarsi è fondamentale: ogni istante trascorso qui è un rischio per la sopravvivenza."
   },
   {
     "id": "gelodenti",
@@ -7733,8 +7762,8 @@
         }
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio.",
-    "flavorIt": "Se il Bersaglio è Fuori Tiro a causa di “Fossa”, questa mossa colpisce ugualmente. L'Utilizzatore invia un'onda sotterranea che fa esplodere il terreno sotto il bersaglio. È come se la terra si piegasse alla sua volontà."
+    "effectIt": "Bersaglio Singolo. Tira 1 Dado Opportunità per Ridurre di 1 la Difesa Speciale del Bersaglio. Se il Bersaglio è Fuori Tiro a causa di “Fossa”, questa mossa colpisce ugualmente.",
+    "flavorIt": "L'Utilizzatore invia un'onda sotterranea che fa esplodere il terreno sotto il bersaglio. È come se la terra si piegasse alla sua volontà."
   },
   {
     "id": "gettaguscio",
@@ -7799,7 +7828,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. La Riserva dei Danni di questa Mossa può essere tirata sia con l'Attributo Forza o Speciale, infliggendo rispettivamente danno Fisico o Speciale. Scegli quale è più conveniente per l'Utilizzatore. Il Pokémon attacca con un grande pilastro di luce che emerge dal punto in cui si trova; sia l'energia abbagliante che il colpo devastante sono sufficienti a mettere fuori gioco gli avversari."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. La Riserva dei Danni di questa Mossa può essere tirata sia con l'Attributo Forza o Speciale, infliggendo rispettivamente danno Fisico o Speciale. Scegli quale è più conveniente per l'Utilizzatore.",
+    "flavorIt": "Il Pokémon attacca con un grande pilastro di luce che emerge dal punto in cui si trova; sia l'energia abbagliante che il colpo devastante sono sufficienti a mettere fuori gioco gli avversari."
   },
   {
     "id": "ghigliottina",
@@ -7975,7 +8005,8 @@
     ],
     "target": "allies",
     "costsWillPoint": true,
-    "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Cura i Problemi di Stato (Bruciatura, Congelamento, Paralisi, Avvelenamento e Sonno) dei Bersagli. I Bersagli recuperano 1 PS. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. L'energia vitale della vegetazione circostante confluisce nell'Utilizzatore e nei suoi alleati."
+    "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Cura i Problemi di Stato (Bruciatura, Congelamento, Paralisi, Avvelenamento e Sonno) dei Bersagli. I Bersagli recuperano 1 PS. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto.",
+    "flavorIt": "L'energia vitale della vegetazione circostante confluisce nell'Utilizzatore e nei suoi alleati."
   },
   {
     "id": "glitturbine",
@@ -8100,7 +8131,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Questa Mossa fallisce se è stata utilizzata il Round precedente. *Questa Mossa può infliggere 2 Dadi Danno Extra a Pokémon di Tipo Acciaio, a Discrezione del Narratore. Quando hai un martello, tutto diventa un chiodo."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Questa Mossa fallisce se è stata utilizzata il Round precedente. *Questa Mossa può infliggere 2 Dadi Danno Extra a Pokémon di Tipo Acciaio, a Discrezione del Narratore.",
+    "flavorIt": "Quando hai un martello, tutto diventa un chiodo."
   },
   {
     "id": "granvoce",
@@ -8441,8 +8473,8 @@
         "status": "burn1"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio.",
-    "flavorIt": "Se il Bersaglio è Fuori Tiro a causa della Mossa “Sub”, questa Mossa colpisce ugualmente. L'Utilizzatore investe l'avversario con un getto di acqua bollente, provocandogli immediatamente dolorose ustioni."
+    "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. Se il Bersaglio è Fuori Tiro a causa della Mossa “Sub”, questa Mossa colpisce ugualmente.",
+    "flavorIt": "L'Utilizzatore investe l'avversario con un getto di acqua bollente, provocandogli immediatamente dolorose ustioni."
   },
   {
     "id": "idrovapore",
@@ -8466,7 +8498,8 @@
         "status": "burn1"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. *Se il Meteo Sole Cocente è attivo, questa Mossa non è soggetta alla riduzione dei danni a causa sua, e aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa. Quando acqua e fuoco combattono fianco a fianco, è meglio non trovarsi sulla loro strada."
+    "effectIt": "Bersaglio Singolo. Tira 3 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. *Se il Meteo Sole Cocente è attivo, questa Mossa non è soggetta alla riduzione dei danni a causa sua, e aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa.",
+    "flavorIt": "Quando acqua e fuoco combattono fianco a fianco, è meglio non trovarsi sulla loro strada."
   },
   {
     "id": "imboscata",
@@ -8482,7 +8515,8 @@
       "stealth"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Prima dell'inizio della Lotta, Il Bersaglio può resistere tirando Percezione + Allerta e ottenendo pari o più Successi. L'Utilizzatore ha 1 Azione, prima del tiro Iniziativa, alla quale il Bersaglio non può rispondere. Altri avversari possono Schivare o Contrastare durante quella Azione. Muoviti nell'ombra, stai giù a terra e preparati a balzare sul nemico ignaro."
+    "effectIt": "Bersaglio Singolo. Prima dell'inizio della Lotta, Il Bersaglio può resistere tirando Percezione + Allerta e ottenendo pari o più Successi. L'Utilizzatore ha 1 Azione, prima del tiro Iniziativa, alla quale il Bersaglio non può rispondere. Altri avversari possono Schivare o Contrastare durante quella Azione.",
+    "flavorIt": "Muoviti nell'ombra, stai giù a terra e preparati a balzare sul nemico ignaro."
   },
   {
     "id": "imposizione",
@@ -8645,7 +8679,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. *Se la Mossa “Incrofiamma” è già stata utilizzata da qualcuno durante questo Round, aggiungi 4 Dadi Extra alla Riserva di Danni di questa Mossa. Il Pokémon colpisce con un devastante impatto elettrico, che diventa più grande e più forte se nelle vicinanze c'è un tipo speciale di fuoco."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. *Se la Mossa “Incrofiamma” è già stata utilizzata da qualcuno durante questo Round, aggiungi 4 Dadi Extra alla Riserva di Danni di questa Mossa.",
+    "flavorIt": "Il Pokémon colpisce con un devastante impatto elettrico, che diventa più grande e più forte se nelle vicinanze c'è un tipo speciale di fuoco."
   },
   {
     "id": "incubo",
@@ -8921,7 +8956,8 @@
         "status": "poison"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Avvelenare Gravemente il Bersaglio. A fine Round, se il Bersaglio è stato Avvelenato, Tira la sua Lealtà, se fa meno di 3 successi dal prossimo Round il Bersaglio è Alleato dell'Utilizzatore finché non è curato. Questa catena contiene la neurotossina più potente conosciuta. Migliora l'aspetto fisico, ma sopprime completamente mente e anima, trasformando il bersaglio in una marionetta dell'Utilizzatore."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Avvelenare Gravemente il Bersaglio. A fine Round, se il Bersaglio è stato Avvelenato, Tira la sua Lealtà, se fa meno di 3 successi dal prossimo Round il Bersaglio è Alleato dell'Utilizzatore finché non è curato.",
+    "flavorIt": "Questa catena contiene la neurotossina più potente conosciuta. Migliora l'aspetto fisico, ma sopprime completamente mente e anima, trasformando il bersaglio in una marionetta dell'Utilizzatore."
   },
   {
     "id": "introforza",
@@ -8975,7 +9011,8 @@
     "target": "ally",
     "healHp": 5,
     "costsWillPoint": true,
-    "effectIt": "*Bersaglia Un Alleato o L'Utilizzatore. Mossa Esclusiva. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Cura Completa. Cura tutti i Problemi di Stato. Rimuove 1 Successo da tutti i Tiri di Precisione di un Avversario. Affida la tua fede alla luna. Prega durante i tempi più bui e la sua luce illuminerà il tuo cuore, condurrà gli erranti e disperderà le creature delle ombre."
+    "effectIt": "*Bersaglia Un Alleato o L'Utilizzatore. Mossa Esclusiva. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Cura Completa. Cura tutti i Problemi di Stato. Rimuove 1 Successo da tutti i Tiri di Precisione di un Avversario.",
+    "flavorIt": "Affida la tua fede alla luna. Prega durante i tempi più bui e la sua luce illuminerà il tuo cuore, condurrà gli erranti e disperderà le creature delle ombre."
   },
   {
     "id": "iper-raggio",
@@ -9062,8 +9099,8 @@
     "target": "single",
     "lowAccuracy": 3,
     "guaranteedStatus": "sleep",
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 3. Addormenta il Bersaglio.",
-    "flavorIt": "I Pokémon Tipo Buio sono colpiti da questa Mossa. Fissando un pendolo ipnotico, il bersaglio viene indotto a provare sonnolenza e a chiudere le palpebre."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 3. Addormenta il Bersaglio. I Pokémon Tipo Buio sono colpiti da questa Mossa.",
+    "flavorIt": "Fissando un pendolo ipnotico, il bersaglio viene indotto a provare sonnolenza e a chiudere le palpebre."
   },
   {
     "id": "ira",
@@ -9109,7 +9146,8 @@
     "target": "single",
     "lowAccuracy": 1,
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Il numero di Dadi per Tiro per i Danni è pari alla Metà dei PS rimanenti al Bersaglio (fino a 10 Dadi), arrotondando per difetto. Se il Bersaglio ha 1 PS rimanente, questa mossa fallisce. Ignora le Difese. Le forze della natura attaccano come se avessero volontà propria. L'acqua cercherà di affogarti, le piante ti intrappoleranno, i fulmini compariranno dal nulla, perfino il tuo stesso corpo ti tradirà."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Il numero di Dadi per Tiro per i Danni è pari alla Metà dei PS rimanenti al Bersaglio (fino a 10 Dadi), arrotondando per difetto. Se il Bersaglio ha 1 PS rimanente, questa mossa fallisce. Ignora le Difese.",
+    "flavorIt": "Le forze della natura attaccano come se avessero volontà propria. L'acqua cercherà di affogarti, le piante ti intrappoleranno, i fulmini compariranno dal nulla, perfino il tuo stesso corpo ti tradirà."
   },
   {
     "id": "ira-di-drago",
@@ -9271,7 +9309,8 @@
     ],
     "target": "single",
     "isCutter": true,
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. Tipo Taglio. Se il Meteo Sole Cocente è attivo, salti l'azione di Carica di questa Mossa. Se il Meteo Pioggia, Tempesta di Sabbia, Neve o Bufera è attivo, questa Mossa necessita di due azioni per la Carica. Il Pokémon concentra la luce solare sulle sue foglie affilate, per poi rilasciarne l'energia con un fendente devastante."
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. Tipo Taglio. Se il Meteo Sole Cocente è attivo, salti l'azione di Carica di questa Mossa. Se il Meteo Pioggia, Tempesta di Sabbia, Neve o Bufera è attivo, questa Mossa necessita di due azioni per la Carica.",
+    "flavorIt": "Il Pokémon concentra la luce solare sulle sue foglie affilate, per poi rilasciarne l'energia con un fendente devastante."
   },
   {
     "id": "lancia-glaciale",
@@ -9538,7 +9577,8 @@
         "status": "frozen"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Lancia 3 Dadi Opportunità per Congelare l'Avversario. *Se l'Avversario soffre già di una Condizione di Stato, aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa. La vittima è colpita con una carica di energia malvagia. Piena di paura, la vittima è incapace di muoversi."
+    "effectIt": "Bersaglio Singolo. Lancia 3 Dadi Opportunità per Congelare l'Avversario. *Se l'Avversario soffre già di una Condizione di Stato, aggiungi 2 Dadi Extra alla Riserva di Danni di questa Mossa.",
+    "flavorIt": "La vittima è colpita con una carica di energia malvagia. Piena di paura, la vittima è incapace di muoversi."
   },
   {
     "id": "localizza",
@@ -9708,7 +9748,8 @@
       "perform"
     ],
     "target": "self",
-    "effectIt": "Su Sé Stesso. Mossa Esclusiva. Tira un numero di Dadi pari ai PS Rimanenti dell'Utilizzatore e infliggi Danno Neutrale a Sé Stesso. L'Alleato Bersagliato recupera tutti i propri PS e viene curato da tutte le Condizioni di Stato, se è Svenuto, ritorna cosciente. Se il Bersaglio scelto non è sul Campo di Lotta, viene richiamato ed è pronto alla Lotta con le stesse azioni rimanenti dell'Utilizzatore. La luna splende nelle ore più buie, riflettendo la luce vitale del sole su chi è caduto nella notte. Cresselia ha pietà delle anime perdute e le guida verso l'alba."
+    "effectIt": "Su Sé Stesso. Mossa Esclusiva. Tira un numero di Dadi pari ai PS Rimanenti dell'Utilizzatore e infliggi Danno Neutrale a Sé Stesso. L'Alleato Bersagliato recupera tutti i propri PS e viene curato da tutte le Condizioni di Stato, se è Svenuto, ritorna cosciente. Se il Bersaglio scelto non è sul Campo di Lotta, viene richiamato ed è pronto alla Lotta con le stesse azioni rimanenti dell'Utilizzatore.",
+    "flavorIt": "La luna splende nelle ore più buie, riflettendo la luce vitale del sole su chi è caduto nella notte. Cresselia ha pietà delle anime perdute e le guida verso l'alba."
   },
   {
     "id": "magibrillio",
@@ -10032,7 +10073,8 @@
       "charm"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. La Lotta può terminare a Discrezione del Narratore. Il Bersaglio può resistere tirando i propri Punti Volontà contro la Precisione di questa Mossa. Fuori dalla Lotta, ti aiuta a ridurre gli intenti ostili. L'Utilizzatore tende la mano in segno di amicizia. Se l'altro Pokémon la stringe, entrambi si sentiranno felici e diventeranno buoni amici."
+    "effectIt": "Bersaglio Singolo. La Lotta può terminare a Discrezione del Narratore. Il Bersaglio può resistere tirando i propri Punti Volontà contro la Precisione di questa Mossa. Fuori dalla Lotta, ti aiuta a ridurre gli intenti ostili.",
+    "flavorIt": "L'Utilizzatore tende la mano in segno di amicizia. Se l'altro Pokémon la stringe, entrambi si sentiranno felici e diventeranno buoni amici."
   },
   {
     "id": "marchiafuoco",
@@ -10122,7 +10164,7 @@
     ],
     "target": "single",
     "effectIt": "Bersaglio Singolo.",
-    "flavorIt": "Il Pokémon usa i suoi potenti artigli per sferrare un feroce colpo lacerante."
+    "flavorIt": "Il Pokémon usa il proprio corpo come un martello per colpire con forza il bersaglio."
   },
   {
     "id": "martelgelo",
@@ -10937,7 +10979,8 @@
     "target": "area",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Mossa ad Area. Danno Letale. L'Utilizzatore Sviene dopo aver utilizzato questa Mossa. *Se Campo Nebbioso è attivo, Aggiungi 4 Dadi Extra alla Riserva di Danni di questa Mossa. Il Pokémon devasta l'intera area con un'esplosione ardente composta di amore, felicità, baci e brillantini rosa. Mortale."
+    "effectIt": "Mossa ad Area. Danno Letale. L'Utilizzatore Sviene dopo aver utilizzato questa Mossa. *Se Campo Nebbioso è attivo, Aggiungi 4 Dadi Extra alla Riserva di Danni di questa Mossa.",
+    "flavorIt": "Il Pokémon devasta l'intera area con un'esplosione ardente composta di amore, felicità, baci e brillantini rosa. Mortale."
   },
   {
     "id": "nebularoma",
@@ -11096,7 +11139,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Se l'Utilizzatore ha già ricevuto del Danno dal Bersaglio in questo Round, Rimuovi l'Abilità del Bersaglio per il Resto della Scena. Questo Effetto non termina cambiando il Pokémon afflitto. Le Abilità Esclusive non sono affette da questo effetto. Zygarde scaglia un raggio che frantuma il bersaglio fino al suo nucleo, rendendolo incapace persino di sostenere la propria essenza."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Se l'Utilizzatore ha già ricevuto del Danno dal Bersaglio in questo Round, Rimuovi l'Abilità del Bersaglio per il Resto della Scena. Questo Effetto non termina cambiando il Pokémon afflitto. Le Abilità Esclusive non sono affette da questo effetto.",
+    "flavorIt": "Zygarde scaglia un raggio che frantuma il bersaglio fino al suo nucleo, rendendolo incapace persino di sostenere la propria essenza."
   },
   {
     "id": "occhioni-teneri",
@@ -11259,7 +11303,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Prima che l'Utilizzatore infligga danno con questa Mossa, ruba tutti gli Aumenti degli Attributi che il Bersaglio può avere. Gli Attributi Ridotti restano sul Bersaglio. Muovendosi tra le ombre, l'Utilizzatore si avvicina al bersaglio per sottrargli l'energia vitale, lasciandolo con una sensazione di vuoto e perdita."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Prima che l'Utilizzatore infligga danno con questa Mossa, ruba tutti gli Aumenti degli Attributi che il Bersaglio può avere. Gli Attributi Ridotti restano sul Bersaglio.",
+    "flavorIt": "Muovendosi tra le ombre, l'Utilizzatore si avvicina al bersaglio per sottrargli l'energia vitale, lasciandolo con una sensazione di vuoto e perdita."
   },
   {
     "id": "ombrartigli",
@@ -11408,7 +11453,8 @@
       "etiquette"
     ],
     "target": "area",
-    "effectIt": "Mossa ad Area. I bersagli colpiti mangiano le Bacche Tenute e quelle all'interno della Borsa dell'Allenatore, senza giovarne degli effetti. Fuori dalla Lotta, diffondi intenzioni violente per alcuni minuti. Il Pokémon riunisce tutti per una deliziosa tazza di tè. Sarebbe un vero peccato non sgranocchiarci qualcosa insieme."
+    "effectIt": "Mossa ad Area. I bersagli colpiti mangiano le Bacche Tenute e quelle all'interno della Borsa dell'Allenatore, senza giovarne degli effetti. Fuori dalla Lotta, diffondi intenzioni violente per alcuni minuti.",
+    "flavorIt": "Il Pokémon riunisce tutti per una deliziosa tazza di tè. Sarebbe un vero peccato non sgranocchiarci qualcosa insieme."
   },
   {
     "id": "oscurotuffo",
@@ -11428,7 +11474,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Danno Letale. Mossa Esclusiva. Ignora la Difese e ogni Mossa Tipo Scudo e Campo di Forza attiva sul Bersaglio. Il Danno inflitto tramite questa mossa non può essere curato per le prossime 24 ore. Il Pokémon scompare in una dimensione oscura per colpire l'avversario alla prima occasione. Il colpo ferisce non il corpo, bensì direttamente l'anima."
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Danno Letale. Mossa Esclusiva. Ignora la Difese e ogni Mossa Tipo Scudo e Campo di Forza attiva sul Bersaglio. Il Danno inflitto tramite questa mossa non può essere curato per le prossime 24 ore.",
+    "flavorIt": "Il Pokémon scompare in una dimensione oscura per colpire l'avversario alla prima occasione. Il colpo ferisce non il corpo, bensì direttamente l'anima."
   },
   {
     "id": "ossoclava",
@@ -11827,7 +11874,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. L'Utilizzatore non può Schivare o Contrastare le prossime 2 Mosse Fisiche o Speciali che lo bersagliano. Una volta che tutti i danni sono stati inflitti all'Utilizzatore, tira un numero di Dadi Danno di Tipo Normale pari al doppio dell'ammontare dei Danni Subiti. Ignora le difese. L'Utilizzatore accetta di essere colpito, aspettando l'occasione perfetta per contrattaccare."
+    "effectIt": "Bersaglio Singolo. L'Utilizzatore non può Schivare o Contrastare le prossime 2 Mosse Fisiche o Speciali che lo bersagliano. Una volta che tutti i danni sono stati inflitti all'Utilizzatore, tira un numero di Dadi Danno di Tipo Normale pari al doppio dell'ammontare dei Danni Subiti. Ignora le difese.",
+    "flavorIt": "L'Utilizzatore accetta di essere colpito, aspettando l'occasione perfetta per contrattaccare."
   },
   {
     "id": "perforbecco",
@@ -12017,7 +12065,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. *Aggiungi 1 Dado Extra alla Riserva di Danni di questa Mossa per ogni punto Felicità dell'Utilizzatore. Fino a 5 Dadi possono essere aggiunti in questo modo. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. Il Pokémon rilascia la sua energia in un colpo di fulmine. Più il Pokémon è felice, più il colpo sarà carico di energia."
+    "effectIt": "Bersaglio Singolo. *Aggiungi 1 Dado Extra alla Riserva di Danni di questa Mossa per ogni punto Felicità dell'Utilizzatore. Fino a 5 Dadi possono essere aggiunti in questo modo. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "Il Pokémon rilascia la sua energia in un colpo di fulmine. Più il Pokémon è felice, più il colpo sarà carico di energia."
   },
   {
     "id": "pioggiadanza",
@@ -12160,8 +12209,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo.",
-    "flavorIt": "Questa Mossa piò essere utilizzata solo se il Bersaglio sta Tenendo uno Strumento o se lo uno Strumento è stato utilizzato nel lato di Campo del Bersaglio. Lo spirito del Pokémon si impossessa di un oggetto, scagliandolo contro il nemico come arma maledetta. Si dice che, se vi resta troppo a lungo, la sua anima potrebbe rimanervi intrappolata."
+    "effectIt": "Bersaglio Singolo. Questa Mossa può essere utilizzata solo se il Bersaglio sta Tenendo uno Strumento o se lo uno Strumento è stato utilizzato nel lato di Campo del Bersaglio.",
+    "flavorIt": "Lo spirito del Pokémon si impossessa di un oggetto, scagliandolo contro il nemico come arma maledetta. Si dice che, se vi resta troppo a lungo, la sua anima potrebbe rimanervi intrappolata."
   },
   {
     "id": "polverabbia",
@@ -12214,7 +12263,8 @@
       "alert"
     ],
     "target": "ally",
-    "effectIt": "Bersaglia Un Alleato. L'Utilizzatore spende tutti i Punti Volontà che ha; se non ha più Punti Volontà, la Mossa Fallisce. Fai recuperare conoscenza e 2 PS ad un Alleato Svenuto. Se nessun Alleato è svenuto questa Mossa fallisce. L'Alleato non deve essere per forza in Campo. Il Pokémon prega il cielo con tale fervore e autentica devozione che gli viene concesso un miracolo."
+    "effectIt": "Bersaglia Un Alleato. L'Utilizzatore spende tutti i Punti Volontà che ha; se non ha più Punti Volontà, la Mossa Fallisce. Fai recuperare conoscenza e 2 PS ad un Alleato Svenuto. Se nessun Alleato è svenuto questa Mossa fallisce. L'Alleato non deve essere per forza in Campo.",
+    "flavorIt": "Il Pokémon prega il cielo con tale fervore e autentica devozione che gli viene concesso un miracolo."
   },
   {
     "id": "presa",
@@ -12313,7 +12363,8 @@
     "lowAccuracy": 2,
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. Danno Letale. Mossa Esclusiva. Ignora l'immunità del Bersaglio al Danno di Tipo Acqua. Se un Bersaglio è Fuori Tiro a causa di una Mossa, questa Mossa colpisce ugualmente. Il Pokémon scaglia un gigantesco impulso sott'acqua che crea un tsunami. Nemmeno i Pokémon di tipo Acqua riescono a surfare su quelle correnti selvagge."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. Danno Letale. Mossa Esclusiva. Ignora l'immunità del Bersaglio al Danno di Tipo Acqua. Se un Bersaglio è Fuori Tiro a causa di una Mossa, questa Mossa colpisce ugualmente.",
+    "flavorIt": "Il Pokémon scaglia un gigantesco impulso sott'acqua che crea un tsunami. Nemmeno i Pokémon di tipo Acqua riescono a surfare su quelle correnti selvagge."
   },
   {
     "id": "prismalaser",
@@ -12690,8 +12741,9 @@
         "status": "flinch"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Tipo Pugno. Mossa Esclusiva. Azione Doppia. Tira 3 Dadi Opportunità per far Tentennare il Bersaglio dopo ogni colpo. Questa Mossa può far Tentennare solo una volta. L'Utilizzatore indurisce gli arti e li fa ruotare ad alta velocità per colpire il bersaglio due volte di seguito. Il colpo può lasciare l'avversario schiacciato al suolo.",
-    "isPunch": true
+    "effectIt": "Bersaglio Singolo. Tipo Pugno. Mossa Esclusiva. Azione Doppia. Tira 3 Dadi Opportunità per far Tentennare il Bersaglio dopo ogni colpo. Questa Mossa può far Tentennare solo una volta.",
+    "isPunch": true,
+    "flavorIt": "L'Utilizzatore indurisce gli arti e li fa ruotare ad alta velocità per colpire il bersaglio due volte di seguito. Il colpo può lasciare l'avversario schiacciato al suolo."
   },
   {
     "id": "pugni-plasma",
@@ -12908,7 +12960,7 @@
       "brawl"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Campo di Lotta. Rimuove i Sostituti e Tagliacoda diversivi e le Trappole all'Entrata in Campo. (es. Rete Vischiosa, Punte, Fielepunte, ecc.). Aumenta di 1 la Forza e la Destrezza dell'Utilizzatore. L'Utilizzatore organizza una pulizia rapida ed efficiente della stanza. Niente oggetti sparsi, niente disordine, tutto torna al suo posto. Perfetto per quando arrivano ospiti.",
+    "effectIt": "Bersaglia il Campo di Lotta. Rimuove i Sostituti e Tagliacoda diversivi e le Trappole all'Entrata in Campo. (es. Rete Vischiosa, Punte, Fielepunte, ecc.). Aumenta di 1 la Forza e la Destrezza dell'Utilizzatore.",
     "statChanges": [
       {
         "target": "self",
@@ -12920,7 +12972,8 @@
         "stat": "dexterity",
         "delta": 1
       }
-    ]
+    ],
+    "flavorIt": "L'Utilizzatore organizza una pulizia rapida ed efficiente della stanza. Niente oggetti sparsi, niente disordine, tutto torna al suo posto. Perfetto per quando arrivano ospiti."
   },
   {
     "id": "pulviscoppio",
@@ -13011,7 +13064,8 @@
       "nature"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Cura i Problemi di Stato del Bersaglio (Bruciatura, Congelamento, Paralisi, Avvelenamento, Sonno). *Se un Problema di Stato è curato in questo modo, l'Utilizzatore può spendere 1 Punto Volontà per recuperare 2 PS. Il bersaglio viene avvolto da una gelatina che assorbe ogni impurità. Una volta convinto a mangiarla, il bersaglio rimane piacevolmente sorpreso dal suo gusto dolce."
+    "effectIt": "Bersaglio Singolo. Cura i Problemi di Stato del Bersaglio (Bruciatura, Congelamento, Paralisi, Avvelenamento, Sonno). *Se un Problema di Stato è curato in questo modo, l'Utilizzatore può spendere 1 Punto Volontà per recuperare 2 PS.",
+    "flavorIt": "Il bersaglio viene avvolto da una gelatina che assorbe ogni impurità. Una volta convinto a mangiarla, il bersaglio rimane piacevolmente sorpreso dal suo gusto dolce."
   },
   {
     "id": "purogelo",
@@ -13197,7 +13251,8 @@
     "target": "single",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa nel Campo dell'Avversario impedisce a questa Mossa di infliggere Danni (Tipo Pokémon, Abilità, Tipo Scudo, Meteo o Campo di Forze) ignoralo. Questa Mossa non può essere Contrastata. Un gelido bagliore lunare illumina il bersaglio. La luce non infligge danni diretti, ma gli avversari crollano solo osservandola."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. Se qualcosa nel Campo dell'Avversario impedisce a questa Mossa di infliggere Danni (Tipo Pokémon, Abilità, Tipo Scudo, Meteo o Campo di Forze) ignoralo. Questa Mossa non può essere Contrastata.",
+    "flavorIt": "Un gelido bagliore lunare illumina il bersaglio. La luce non infligge danni diretti, ma gli avversari crollano solo osservandola."
   },
   {
     "id": "raggio-infinito",
@@ -13343,7 +13398,8 @@
       "channel"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. L'Utilizzatore Sviene. Riduce la Volontà del Bersaglio a 0 punti e azzera ogni effetto attivo che ha ottenuto spendendoli. Alla fine del Round, il Bersaglio Tira Lealtà, la difficoltà aumenta di 1 dopo ogni Round. Fallire questo tiro fa Svenire il Bersaglio. Con le sue ultime parole, il Pokémon riversa sull'avversario il proprio rancore, consumandone la voglia di vivere."
+    "effectIt": "Bersaglio Singolo. L'Utilizzatore Sviene. Riduce la Volontà del Bersaglio a 0 punti e azzera ogni effetto attivo che ha ottenuto spendendoli. Alla fine del Round, il Bersaglio Tira Lealtà, la difficoltà aumenta di 1 dopo ogni Round. Fallire questo tiro fa Svenire il Bersaglio.",
+    "flavorIt": "Con le sue ultime parole, il Pokémon riversa sull'avversario il proprio rancore, consumandone la voglia di vivere."
   },
   {
     "id": "rapidscambio",
@@ -13443,7 +13499,8 @@
       "nature"
     ],
     "target": "battlefield",
-    "effectIt": "Bersaglia il Lato dell'Avversario. Trappole all'Entrata in Campo. Riduce di 1 la Destrezza degli Avversari che entrano nel Campo di Lotta. I Pokémon con Immunità a Terra non sono colpiti. Il Pokémon ricopre rapidamente il campo con una ragnatela appiccicosa. I nuovi avversari faranno fatica a muoversi con facilità."
+    "effectIt": "Bersaglia il Lato dell'Avversario. Trappole all'Entrata in Campo. Riduce di 1 la Destrezza degli Avversari che entrano nel Campo di Lotta. I Pokémon con Immunità a Terra non sono colpiti.",
+    "flavorIt": "Il Pokémon ricopre rapidamente il campo con una ragnatela appiccicosa. I nuovi avversari faranno fatica a muoversi con facilità."
   },
   {
     "id": "retromarcia",
@@ -13565,8 +13622,8 @@
         "delta": 1
       }
     ],
-    "effectIt": "Su Sé Stesso. Aumenta di 1 la Difesa dell'Utilizzatore.",
-    "flavorIt": "Aumenta di 1 la Potenza delle Mosse “Palla Gelo” & “Rotolamento” per L'Intera Scena. L'Utilizzatore si raggomitola su sé stesso per proteggersi quando si sente minacciato."
+    "effectIt": "Su Sé Stesso. Aumenta di 1 la Difesa dell'Utilizzatore. Aumenta di 1 la Potenza delle Mosse “Palla Gelo” & “Rotolamento” per L'Intera Scena.",
+    "flavorIt": "L'Utilizzatore si raggomitola su sé stesso per proteggersi quando si sente minacciato."
   },
   {
     "id": "riciclo",
@@ -13738,8 +13795,8 @@
       "athletic"
     ],
     "target": "self",
-    "effectIt": "Su Sé Stesso. L'Utilizzatore cura Sé Stesso da Bruciatura, Congelamento, Avvelenamento e Paralisi.",
-    "flavorIt": "Sonno non viene curato tramite questo effetto. Il Pokémon si prende qualche istante per rinfrescarsi, ritrovare la concentrazione e tornare in gioco."
+    "effectIt": "Su Sé Stesso. L'Utilizzatore cura Sé Stesso da Bruciatura, Congelamento, Avvelenamento e Paralisi. Sonno non viene curato tramite questo effetto.",
+    "flavorIt": "Il Pokémon si prende qualche istante per rinfrescarsi, ritrovare la concentrazione e tornare in gioco."
   },
   {
     "id": "rintoccasana",
@@ -13775,7 +13832,8 @@
     ],
     "target": "single",
     "reaction": 3,
-    "effectIt": "Bersaglio Singolo. Reazione 3. Il Bersaglio ripete l'esatta sequenza di azioni che ha svolto lo scorso Round. Il Bersaglio deve aver prima svolto una sequenza di azioni. Durata di 1 Round. Se questa Mossa è stata utilizzata il Round precedente, fallisce. Vedi i dettagli a pag. 545. Il Pokémon dedica una standing ovation al bersaglio, spronandolo a ripetere tutto ciò che ha appena fatto, esattamente nello stesso modo."
+    "effectIt": "Bersaglio Singolo. Reazione 3. Il Bersaglio ripete l'esatta sequenza di azioni che ha svolto lo scorso Round. Il Bersaglio deve aver prima svolto una sequenza di azioni. Durata di 1 Round. Se questa Mossa è stata utilizzata il Round precedente, fallisce. Vedi i dettagli a pag. 545.",
+    "flavorIt": "Il Pokémon dedica una standing ovation al bersaglio, spronandolo a ripetere tutto ciò che ha appena fatto, esattamente nello stesso modo."
   },
   {
     "id": "ripicca",
@@ -14250,7 +14308,8 @@
     "target": "self",
     "healHp": 3,
     "costsWillPoint": true,
-    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Se eseguito mentre Meteo Tempesta di Sabbia è attivo, questa Mossa è una Cura Completa. Il Pokémon raccoglie la sabbia attorno a sé per ricomporre il proprio corpo e rimettersi in forma."
+    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Se eseguito mentre Meteo Tempesta di Sabbia è attivo, questa Mossa è una Cura Completa.",
+    "flavorIt": "Il Pokémon raccoglie la sabbia attorno a sé per ricomporre il proprio corpo e rimettersi in forma."
   },
   {
     "id": "sabbiardente",
@@ -14448,7 +14507,8 @@
     "reaction": 4,
     "isShield": true,
     "shieldReduction": 3,
-    "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario utilizza una Mossa da Mischia Fisica contro l'Utilizzatore, la Difesa dell'Avversario viene Ridotta di 2. Con un'azione azzardata, l'Utilizzatore carica l'avversario per interromperne l'impeto e bloccarne l'attacco. La vicinanza gli permette anche di colpire i punti deboli."
+    "effectIt": "Su Sé Stesso. Reazione 4. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa di Danno. *Se l'Avversario utilizza una Mossa da Mischia Fisica contro l'Utilizzatore, la Difesa dell'Avversario viene Ridotta di 2.",
+    "flavorIt": "Con un'azione azzardata, l'Utilizzatore carica l'avversario per interromperne l'impeto e bloccarne l'attacco. La vicinanza gli permette anche di colpire i punti deboli."
   },
   {
     "id": "sberletese",
@@ -14510,7 +14570,8 @@
     ],
     "target": "single",
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. *Se l'avversario ha PS maggiori di 4, aggiungi 1 Dado Extra alla Riserva di Danni per ogni punto in eccesso. Fino a 9 Dadi possono essere aggiunti in questo modo. Il Pokémon afferra l'avversario e inizia a stritolarlo. I bersagli più piccoli sono difficili da trattenere, ma i corpi più grandi non vengono liberati finché non cedono."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Mossa Esclusiva. *Se l'avversario ha PS maggiori di 4, aggiungi 1 Dado Extra alla Riserva di Danni per ogni punto in eccesso. Fino a 9 Dadi possono essere aggiunti in questo modo.",
+    "flavorIt": "Il Pokémon afferra l'avversario e inizia a stritolarlo. I bersagli più piccoli sono difficili da trattenere, ma i corpi più grandi non vengono liberati finché non cedono."
   },
   {
     "id": "sbrilluccibufera",
@@ -14908,7 +14969,8 @@
     ],
     "target": "single",
     "reaction": 6,
-    "effectIt": "Bersaglio Singolo. Reazione 6. Azzera ogni Aumento/Riduzione degli Attributi dell'Avversario, Mosse Tipo Scudo Attive, effetti di Cura sull'Avversario o effetti dal suo lato del Campo; e li mette sull'Utilizzatore. Vedi pag. 547 per maggiori informazioni. L'Utilizzatore adocchia qualcosa di interessante dall'altra parte e se ne impossessa con rapidità. Chi trova tiene, chi perde piange!"
+    "effectIt": "Bersaglio Singolo. Reazione 6. Azzera ogni Aumento/Riduzione degli Attributi dell'Avversario, Mosse Tipo Scudo Attive, effetti di Cura sull'Avversario o effetti dal suo lato del Campo; e li mette sull'Utilizzatore. Vedi pag. 547 per maggiori informazioni.",
+    "flavorIt": "L'Utilizzatore adocchia qualcosa di interessante dall'altra parte e se ne impossessa con rapidità. Chi trova tiene, chi perde piange!"
   },
   {
     "id": "scontro",
@@ -14981,7 +15043,8 @@
     "target": "single",
     "lowAccuracy": 1,
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Rimuovi tutti gli Aumenta e Riduzioni degli Attributi e Tratti che il Bersaglio può avere. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore tocca il nemico gridando “Mani in alto!”: per assurdo, l'avversario si ritrova bloccato in un cubo di ghiaccio che svanisce non appena comprende che era uno scherzo."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Rimuovi tutti gli Aumenta e Riduzioni degli Attributi e Tratti che il Bersaglio può avere. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "L'Utilizzatore tocca il nemico gridando “Mani in alto!”: per assurdo, l'avversario si ritrova bloccato in un cubo di ghiaccio che svanisce non appena comprende che era uno scherzo."
   },
   {
     "id": "scudo-acido",
@@ -15151,8 +15214,9 @@
     "target": "single",
     "isRanged": true,
     "costsWillPoint": true,
-    "effectIt": "Bersaglio Singolo. Tipo Proiettile. *O Bersaglia Un Alleato. *Quando questa Mossa viene utilizzata contro un Alleato, cura 2 PS invece di infliggere danno, Spendi 1 Punto Volontà per ottenere questo effetto. Il Pokémon soffia una nuvola di polline che esplode dritta in faccia all'avversario, provocandogli una violentissima allergia. Peccato che, se mangiati, questi batuffoli siano dolci e nutrienti.",
-    "isBullet": true
+    "effectIt": "Bersaglio Singolo. Tipo Proiettile. *O Bersaglia Un Alleato. *Quando questa Mossa viene utilizzata contro un Alleato, cura 2 PS invece di infliggere danno, Spendi 1 Punto Volontà per ottenere questo effetto.",
+    "isBullet": true,
+    "flavorIt": "Il Pokémon soffia una nuvola di polline che esplode dritta in faccia all'avversario, provocandogli una violentissima allergia. Peccato che, se mangiati, questi batuffoli siano dolci e nutrienti."
   },
   {
     "id": "sferapulsar",
@@ -15741,8 +15805,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. A Distanza. Danno Continuo. Durata 4 Round.",
-    "flavorIt": "I Pokémon Tipo Acciaio e Tipo Acqua ricevono Danno Super Efficace da questa Mossa e 1 Dado Extra dal Danno Continuo. L'Utilizzatore avvolge l'avversario in uno strato di sale che irrita la pelle e disidrata la vittima. Può persino arrugginire il metallo in pochi istanti."
+    "effectIt": "Bersaglio Singolo. A Distanza. Danno Continuo. Durata 4 Round. I Pokémon Tipo Acciaio e Tipo Acqua ricevono Danno Super Efficace da questa Mossa e 1 Dado Extra dal Danno Continuo.",
+    "flavorIt": "L'Utilizzatore avvolge l'avversario in uno strato di sale che irrita la pelle e disidrata la vittima. Può persino arrugginire il metallo in pochi istanti."
   },
   {
     "id": "sottocarica",
@@ -15892,7 +15956,8 @@
     "lowAccuracy": 2,
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. A Distanza. Danno Letale. Mossa Esclusiva. Ignora l'Immunità del Bersaglio al Danno di Tipo Terra. Se un Bersaglio è Fuori Tiro a causa di una Mossa, questa Mossa colpisce ugualmente. Gigantesche lame squarciano il terreno dal basso, infilzando le anime dei malcapitati. Pensi di stare al sicuro in aria? Ripensaci."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. A Distanza. Danno Letale. Mossa Esclusiva. Ignora l'Immunità del Bersaglio al Danno di Tipo Terra. Se un Bersaglio è Fuori Tiro a causa di una Mossa, questa Mossa colpisce ugualmente.",
+    "flavorIt": "Gigantesche lame squarciano il terreno dal basso, infilzando le anime dei malcapitati. Pensi di stare al sicuro in aria? Ripensaci."
   },
   {
     "id": "spadoncarica",
@@ -16120,8 +16185,8 @@
       "athletic"
     ],
     "target": "self",
-    "effectIt": "Su Sé Stesso.",
-    "flavorIt": "Non ha effetto. Oh, per l'amor di Arceus..."
+    "effectIt": "Su Sé Stesso. Non ha effetto.",
+    "flavorIt": "Oh, per l'amor di Arceus..."
   },
   {
     "id": "spora",
@@ -16189,8 +16254,9 @@
     ],
     "target": "single",
     "reaction": 2,
-    "effectIt": "Bersaglio Singolo. Reazione 2. Questa Mossa è sempre considerata Brutto Colpo e ottiene i bonus da esso. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. L'Utilizzatore sfreccia da un punto all'altro per colpire l'avversario, muovendosi così rapidamente che sembra teletrasportarsi, lasciando pochissimo tempo per reagire.",
-    "alwaysCritical": true
+    "effectIt": "Bersaglio Singolo. Reazione 2. Questa Mossa è sempre considerata Brutto Colpo e ottiene i bonus da esso. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "alwaysCritical": true,
+    "flavorIt": "L'Utilizzatore sfreccia da un punto all'altro per colpire l'avversario, muovendosi così rapidamente che sembra teletrasportarsi, lasciando pochissimo tempo per reagire."
   },
   {
     "id": "sprizzalampo",
@@ -16242,8 +16308,9 @@
         "status": "burn1"
       }
     ],
-    "effectIt": "Bersaglia Tutti gli Avversari a Tiro. Tipo Proiettile. Bassa Precisione 1. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Tira 2 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. Se l'Utilizzatore è Congelato, si scongela. Buone maniere a tradimento: un invito formale a una cerimonia del tè che si trasforma in un'ustionante imboscata non appena il nemico abbassa la guardia.",
-    "isBullet": true
+    "effectIt": "Bersaglia Tutti gli Avversari a Tiro. Tipo Proiettile. Bassa Precisione 1. L'Utilizzatore recupera PS pari alla metà del danno inflitto, arrotondato per difetto. Tira 2 Dadi Opportunità per infliggere Bruciatura di 1° Grado al Bersaglio. Se l'Utilizzatore è Congelato, si scongela.",
+    "isBullet": true,
+    "flavorIt": "Buone maniere a tradimento: un invito formale a una cerimonia del tè che si trasforma in un'ustionante imboscata non appena il nemico abbassa la guardia."
   },
   {
     "id": "squamacolpo",
@@ -16368,8 +16435,8 @@
     ],
     "target": "single",
     "lowAccuracy": 1,
-    "effectIt": "Bersaglio Singolo. Tipo Pugno. Bassa Precisione 1.",
-    "flavorIt": "Se il Bersaglio è Fuori Tiro a causa di “Volo”, “Rimbalzo” o “Cadutalibera”, questa mossa colpisce ugualmente. L'Utilizzatore sferra un potente montante che lancia l'avversario in aria con grande forza. Nemmeno chi vola è al sicuro.",
+    "effectIt": "Bersaglio Singolo. Tipo Pugno. Bassa Precisione 1. Se il Bersaglio è Fuori Tiro a causa di “Volo”, “Rimbalzo” o “Cadutalibera”, questa mossa colpisce ugualmente.",
+    "flavorIt": "L'Utilizzatore sferra un potente montante che lancia l'avversario in aria con grande forza. Nemmeno chi vola è al sicuro.",
     "isPunch": true
   },
   {
@@ -16481,7 +16548,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Durante la Carica l'Utilizzatore è Vulnerabile a: Idrovampata / Surf / Mulinello / Liofilizzazione / Purogelo. Fuori dalla Lotta permette al Pokémon di muoversi sott'acqua trasportando qualcuno senza annegare. Se poi ti guardassi intorno vedresti che il nostro mar è pieno di meraviglie, che altro tu vuoi di più!"
+    "effectIt": "Bersaglio Singolo. Mossa Caricata. Fuori Tiro durante la Carica. Durante la Carica l'Utilizzatore è Vulnerabile a: Idrovampata / Surf / Mulinello / Liofilizzazione / Purogelo. Fuori dalla Lotta permette al Pokémon di muoversi sott'acqua trasportando qualcuno senza annegare.",
+    "flavorIt": "Se poi ti guardassi intorno vedresti che il nostro mar è pieno di meraviglie, che altro tu vuoi di più!"
   },
   {
     "id": "supersuono",
@@ -16608,7 +16676,8 @@
         "status": "paralysis"
       }
     ],
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tira 3 Dadi Opportunità per Paralizzare i bersagli colpiti. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. Il Pokémon cavalca un'onda carica di elettricità. È uno spettacolo epico, tuttavia fare surf nell'acqua elettrificata non è propriamente sicuro."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tira 3 Dadi Opportunità per Paralizzare i bersagli colpiti. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "Il Pokémon cavalca un'onda carica di elettricità. È uno spettacolo epico, tuttavia fare surf nell'acqua elettrificata non è propriamente sicuro."
   },
   {
     "id": "svegliopacca",
@@ -16687,8 +16756,8 @@
     "target": "single",
     "isCutter": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Tipo Taglio.",
-    "flavorIt": "Fuori dalla Lotta può aiutarti per tagliare facilmente alberi e ostacoli. Un taglio rapido e preciso, capace di dividere un albero a metà."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Tipo Taglio. Fuori dalla Lotta può aiutarti per tagliare facilmente alberi e ostacoli.",
+    "flavorIt": "Un taglio rapido e preciso, capace di dividere un albero a metà."
   },
   {
     "id": "taglio-maestoso",
@@ -16709,7 +16778,8 @@
     "target": "single",
     "isCutter": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Tipo Taglio. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni. Il Pokémon si tramuta in una gigantesca spada affilatissima. Se l'avversario è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
+    "effectIt": "Bersaglio Singolo. Tipo Taglio. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni.",
+    "flavorIt": "Il Pokémon si tramuta in una gigantesca spada affilatissima. Se l'avversario è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
   },
   {
     "id": "taglio-poderoso",
@@ -16817,7 +16887,8 @@
     "target": "single",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. *Se Genesect utilizza questa Mossa, il Tipo di questa Mossa può cambiare in: Fuoco, Ghiaccio, Acqua o Elettro a seconda del Modulo che possiede come Strumento Tenuto. Il Pokémon emette un raggio laser che fa esplodere dopo un istante ciò che colpisce. Con la giusta riprogrammazione, la mossa può essere modificata."
+    "effectIt": "Bersaglio Singolo. Danno Letale. *Se Genesect utilizza questa Mossa, il Tipo di questa Mossa può cambiare in: Fuoco, Ghiaccio, Acqua o Elettro a seconda del Modulo che possiede come Strumento Tenuto.",
+    "flavorIt": "Il Pokémon emette un raggio laser che fa esplodere dopo un istante ciò che colpisce. Con la giusta riprogrammazione, la mossa può essere modificata."
   },
   {
     "id": "telatrappola",
@@ -17024,7 +17095,8 @@
         ]
       }
     ],
-    "effectIt": "Mossa ad Area. Danno Letale. Bassa Precisione 2. *Scegli un effetto: Tira 3 Dadi Opportunità per Aumentare di 1 Forza, Speciale, Destrezza, Difesa e Difesa Speciale dell'Utilizzatore. Oppure, Tira 3 Dadi Opportunità per Ridurre di 2 la Difesa e la Difesa Speciale dei bersagli colpiti. L'intero campo di battaglia viene avvolto da un turbine di emozioni. Amore e odio infliggono danni emotivi a chi resta intrappolato nella tempesta."
+    "effectIt": "Mossa ad Area. Danno Letale. Bassa Precisione 2. *Scegli un effetto: Tira 3 Dadi Opportunità per Aumentare di 1 Forza, Speciale, Destrezza, Difesa e Difesa Speciale dell'Utilizzatore. Oppure, Tira 3 Dadi Opportunità per Ridurre di 2 la Difesa e la Difesa Speciale dei bersagli colpiti.",
+    "flavorIt": "L'intero campo di battaglia viene avvolto da un turbine di emozioni. Amore e odio infliggono danni emotivi a chi resta intrappolato nella tempesta."
   },
   {
     "id": "tempestretta",
@@ -17117,7 +17189,8 @@
       "special"
     ],
     "target": "allFoes",
-    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Mossa Esclusiva. Se l'Utilizzatore è attivamente Teracristal, il Tipo di questa Mossa cambia in base al Tipo Teracristal. Questo effetto influisce su Debolezze, Resistenze e S.T.A.B. Cambia il Tipo dei bersagli colpiti in modo casuale. Cristalli di energia Teracristal precipitano dal cielo come meteoriti. Tutti i Pokémon ne assorbono l'Energia Tera senza controllo, una scena splendida ma estremamente caotica."
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Mossa Esclusiva. Se l'Utilizzatore è attivamente Teracristal, il Tipo di questa Mossa cambia in base al Tipo Teracristal. Questo effetto influisce su Debolezze, Resistenze e S.T.A.B. Cambia il Tipo dei bersagli colpiti in modo casuale.",
+    "flavorIt": "Cristalli di energia Teracristal precipitano dal cielo come meteoriti. Tutti i Pokémon ne assorbono l'Energia Tera senza controllo, una scena splendida ma estremamente caotica."
   },
   {
     "id": "terascoppio",
@@ -17138,7 +17211,8 @@
       "special"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. *Se l'Utilizzatore è attivamente Teracristallizzato, il Tipo di questa Mossa cambia ed è uguale a quella del Tipo Teracristal. Questo effetto influisce rispettivamente sulle Debolezze, Resistenze e S.T.A.B. Un'esplosione di cristalli affilati e di Energia Tera. Se il Pokémon è Teracristallizzato, il tipo dell'energia cambia. È uno spettacolo mozzafiato."
+    "effectIt": "Bersaglio Singolo. *Se l'Utilizzatore è attivamente Teracristallizzato, il Tipo di questa Mossa cambia ed è uguale a quella del Tipo Teracristal. Questo effetto influisce rispettivamente sulle Debolezze, Resistenze e S.T.A.B.",
+    "flavorIt": "Un'esplosione di cristalli affilati e di Energia Tera. Se il Pokémon è Teracristallizzato, il tipo dell'energia cambia. È uno spettacolo mozzafiato."
   },
   {
     "id": "terremoto",
@@ -17158,8 +17232,8 @@
     ],
     "target": "area",
     "isRanged": true,
-    "effectIt": "Mossa ad Area. A Distanza.",
-    "flavorIt": "Se un Bersaglio è Fuori Tiro a causa della Mossa “Fossa” questa Mossa colpisce ugualmente. L'Utilizzatore invoca le forze della natura. La terra trema violentemente e tutto crolla al suolo."
+    "effectIt": "Mossa ad Area. A Distanza. Se un Bersaglio è Fuori Tiro a causa della Mossa “Fossa” questa Mossa colpisce ugualmente.",
+    "flavorIt": "L'Utilizzatore invoca le forze della natura. La terra trema violentemente e tutto crolla al suolo."
   },
   {
     "id": "terrempesta",
@@ -17204,7 +17278,8 @@
         "status": "confusion"
       }
     ],
-    "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Danno Letale. Tipo Vento. Tira 3 Dadi Opportunità per Confondere il Bersaglio. Il Meteo Pioggia elimina la Bassa Precisione. Il Meteo Sole Cocente aumenta la Bassa Precisione a 4. Se il Bersaglio è Fuori Tiro a causa delle Mosse “Volo”, “Rimbalzo” o “Cadutalibera”, questa Mossa colpisce ugualmente. Il Pokémon richiama impetuose raffiche di vento. Scatenare la tempesta in una giornata serena è difficile, ma un po' di pioggia può trasformarla in un uragano. I Pokémon in aria sono i più esposti al pericolo."
+    "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Danno Letale. Tipo Vento. Tira 3 Dadi Opportunità per Confondere il Bersaglio. Il Meteo Pioggia elimina la Bassa Precisione. Il Meteo Sole Cocente aumenta la Bassa Precisione a 4. Se il Bersaglio è Fuori Tiro a causa delle Mosse “Volo”, “Rimbalzo” o “Cadutalibera”, questa Mossa colpisce ugualmente.",
+    "flavorIt": "Il Pokémon richiama impetuose raffiche di vento. Scatenare la tempesta in una giornata serena è difficile, ma un po' di pioggia può trasformarla in un uragano. I Pokémon in aria sono i più esposti al pericolo."
   },
   {
     "id": "tiromirato",
@@ -17222,8 +17297,8 @@
     "target": "single",
     "highCritical": true,
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Critico Elevato.",
-    "flavorIt": "Ignora di effetti delle Mosse, Strumento o Abilità che impediscono a questa Mossa di Bersagliare l'Avversario. L'Utilizzatore spara un getto d'acqua penetrante con incredibile precisione."
+    "effectIt": "Bersaglio Singolo. Critico Elevato. Ignora di effetti delle Mosse, Strumento o Abilità che impediscono a questa Mossa di Bersagliare l'Avversario.",
+    "flavorIt": "L'Utilizzatore spara un getto d'acqua penetrante con incredibile precisione."
   },
   {
     "id": "tornado",
@@ -17287,7 +17362,8 @@
       "strength"
     ],
     "target": "single",
-    "effectIt": "Bersaglio Singolo. *Aggiungi fino a 7 Dadi alla Riserva di Danni di questa Mossa per ogni aumento degli Attributi che possiede l'Utilizzatore. (es. L'Utilizzatore ha 2 punti aumentati in Difesa, aggiungi 2 Dadi alla Riserva di Danni). L'ardore dello scontro travolge il Pokémon, che si perde nell'ebbrezza della sua stessa potenza."
+    "effectIt": "Bersaglio Singolo. *Aggiungi fino a 7 Dadi alla Riserva di Danni di questa Mossa per ogni aumento degli Attributi che possiede l'Utilizzatore. (es. L'Utilizzatore ha 2 punti aumentati in Difesa, aggiungi 2 Dadi alla Riserva di Danni).",
+    "flavorIt": "L'ardore dello scontro travolge il Pokémon, che si perde nell'ebbrezza della sua stessa potenza."
   },
   {
     "id": "trasformazione",
@@ -17378,7 +17454,8 @@
     ],
     "target": "single",
     "lowAccuracy": 1,
-    "effectIt": "Bersaglio Singolo. Azione Tripla. Precisione *Aggiungi 1 Dado Extra al Danno del secondo colpo e 2 Dadi Extra al Danno del terzo colpo. **Il secondo colpo ha Bassa Precisione 1. ***Il terzo colpo ha Bassa Precisione 2. Una serie di calci spietati che spezzano le ossa come fossero fragile ghiaccio."
+    "effectIt": "Bersaglio Singolo. Azione Tripla. Precisione *Aggiungi 1 Dado Extra al Danno del secondo colpo e 2 Dadi Extra al Danno del terzo colpo. **Il secondo colpo ha Bassa Precisione 1. ***Il terzo colpo ha Bassa Precisione 2.",
+    "flavorIt": "Una serie di calci spietati che spezzano le ossa come fossero fragile ghiaccio."
   },
   {
     "id": "triplo-tuffo",
@@ -17449,7 +17526,8 @@
         "delta": -1
       }
     ],
-    "effectIt": "Bersaglio Singolo. A Distanza. Azione Tripla. Riduce di 1 la Difesa dell'Avversario. *Se Tutti i 3 colpi vanno a segno, tutte le Mosse Fisiche e Speciali dell'Utilizzatore ora possiedono l'effetto “Critico Elevato”, questo effetto resta per l'Intera Durata della Scena. Tre frecce scagliate in rapida successione. Il Pokémon che riesce a colpire il bersaglio tre volte nello stesso punto dimostra di essere un vero cecchino."
+    "effectIt": "Bersaglio Singolo. A Distanza. Azione Tripla. Riduce di 1 la Difesa dell'Avversario. *Se Tutti i 3 colpi vanno a segno, tutte le Mosse Fisiche e Speciali dell'Utilizzatore ora possiedono l'effetto “Critico Elevato”, questo effetto resta per l'Intera Durata della Scena.",
+    "flavorIt": "Tre frecce scagliate in rapida successione. Il Pokémon che riesce a colpire il bersaglio tre volte nello stesso punto dimostra di essere un vero cecchino."
   },
   {
     "id": "tritartigli",
@@ -17905,7 +17983,8 @@
     "target": "single",
     "isRanged": true,
     "isLethal": true,
-    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il proprio Tipo Fuoco. Se il suo unico Tipo era Fuoco, ora è Tipo Neutrale. Le Mosse di Tipo Fuoco dell'Utilizzatore sia Fisiche che Speciali hanno Potenza 0. Per Tutta la Durata della Scena. Questo Effetto non termina sostituendo il Pokémon in campo. L'Utilizzatore libera tutta la sua potenza attraverso una violenta fiammata furiosa. Sebbene il danno sia devastante, il Pokémon non riesce a produrre altre fiamme per un po'."
+    "effectIt": "Bersaglio Singolo. Danno Letale. Dopo aver inflitto i danni, l'Utilizzatore perde il proprio Tipo Fuoco. Se il suo unico Tipo era Fuoco, ora è Tipo Neutrale. Le Mosse di Tipo Fuoco dell'Utilizzatore sia Fisiche che Speciali hanno Potenza 0. Per Tutta la Durata della Scena. Questo Effetto non termina sostituendo il Pokémon in campo.",
+    "flavorIt": "L'Utilizzatore libera tutta la sua potenza attraverso una violenta fiammata furiosa. Sebbene il danno sia devastante, il Pokémon non riesce a produrre altre fiamme per un po'."
   },
   {
     "id": "ultimascelta",
@@ -18080,7 +18159,8 @@
         "delta": -1
       }
     ],
-    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Inevitabile. Ignora gli effetti di ogni Campo di Forza e Mossa Tipo Scudo attivi nel campo dell'Avversario. Riduce di 1 la Difesa dell'Utilizzatore. Aprendo varchi dimensionali, il Pokémon colpisce con ognuna delle sue braccia, superando ogni barriera e impedendo la fuga. Tuttavia, i portali sono un'arma a doppio taglio."
+    "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Inevitabile. Ignora gli effetti di ogni Campo di Forza e Mossa Tipo Scudo attivi nel campo dell'Avversario. Riduce di 1 la Difesa dell'Utilizzatore.",
+    "flavorIt": "Aprendo varchi dimensionali, il Pokémon colpisce con ognuna delle sue braccia, superando ogni barriera e impedendo la fuga. Tuttavia, i portali sono un'arma a doppio taglio."
   },
   {
     "id": "urtoscuro",
@@ -19053,7 +19133,8 @@
     ],
     "target": "single",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo. Dopo aver inflitto Danni, attiva un Campo di Forza contro i Danni Fisici che dura 4 Round nel Lato dell'Utilizzatore. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce. Il Pokémon agisce come un teppista e incanala la propria aura oscura a protezione di sé e dei propri alleati."
+    "effectIt": "Bersaglio Singolo. Dopo aver inflitto Danni, attiva un Campo di Forza contro i Danni Fisici che dura 4 Round nel Lato dell'Utilizzatore. Se l'Utilizzatore di questa Mossa è allo Stadio Finale di Evoluzione, questa Mossa fallisce.",
+    "flavorIt": "Il Pokémon agisce come un teppista e incanala la propria aura oscura a protezione di sé e dei propri alleati."
   },
   {
     "id": "zuccata",
