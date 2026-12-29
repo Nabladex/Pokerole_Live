@@ -5656,6 +5656,7 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
     const dataUrl180k = `data:image/webp;base64,${'A'.repeat(180_000)}`;
     const roomDoc = makeBaseRoomWithMaps([makeSampleScene('map-base')]);
     const writtenRootPatches: Array<Record<string, unknown>> = [];
+    const txSetCalls: Array<[{ path: string }, unknown]> = [];
 
     firestoreMocks.runTransaction.mockImplementation(
       async (
@@ -5664,6 +5665,7 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
           get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
           update: (ref: { path: string }, fields: Record<string, unknown>) => void;
           set: (ref: { path: string }, data: unknown) => void;
+          delete: (ref: { path: string }) => void;
         }) => Promise<unknown>,
       ) =>
         cb({
@@ -5679,7 +5681,10 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
               roomDoc.mapState = fields.mapState as RoomMapState;
             }
           },
-          set: vi.fn(),
+          set: (ref, data) => {
+            txSetCalls.push([ref, structuredClone(data)]);
+          },
+          delete: vi.fn(),
         }),
     );
 
@@ -5704,8 +5709,10 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
     );
 
     expect(nextState).not.toBeNull();
-    expect(firestoreMocks.setDoc).toHaveBeenCalledTimes(1);
-    const [assetRef, assetPayload] = firestoreMocks.setDoc.mock.calls[0] as [
+    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+    const assetSetCalls = txSetCalls.filter(([ref]) => ref.path.includes('/mapAssets/'));
+    expect(assetSetCalls).toHaveLength(1);
+    const [assetRef, assetPayload] = assetSetCalls[0] as [
       { path: string },
       {
         assetId: string;
@@ -5849,6 +5856,9 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
       }),
     ]);
 
+    const txSetCalls: Array<[{ path: string }, unknown]> = [];
+    const txDeleteCalls: Array<{ type?: string; path: string }> = [];
+
     firestoreMocks.runTransaction.mockImplementation(
       async (
         _db: unknown,
@@ -5856,6 +5866,7 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
           get: (ref: { path: string }) => Promise<{ exists: () => boolean; data: () => unknown }>;
           update: (ref: { path: string }, fields: Record<string, unknown>) => void;
           set: (ref: { path: string }, data: unknown) => void;
+          delete: (ref: { type?: string; path: string }) => void;
         }) => Promise<unknown>,
       ) =>
         cb({
@@ -5870,11 +5881,16 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
               roomDoc.mapState = fields.mapState as RoomMapState;
             }
           },
-          set: vi.fn(),
+          set: (ref, data) => {
+            txSetCalls.push([ref, structuredClone(data)]);
+          },
+          delete: (ref) => {
+            txDeleteCalls.push(ref);
+          },
         }),
     );
 
-    // 1) Replace map-1 image -> deletes asset_old_1
+    // 1) Replace map-1 image -> stages new asset and deletes asset_old_1 atomically inside tx
     const deletedBatches: string[][] = [];
     await executeRoomMapActionTransaction(
       'MAPA-1001',
@@ -5891,19 +5907,23 @@ describe('mapAssets subcollection offloading, orphan cleanup, legacy compatibili
     );
 
     expect(deletedBatches[0]).toEqual(['asset_old_1']);
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+    expect(firestoreMocks.setDoc).not.toHaveBeenCalled();
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+    expect(txSetCalls.some(([ref]) => ref.path.startsWith('rooms/MAPA-1001/mapAssets/'))).toBe(true);
+    expect(txDeleteCalls).toContainEqual({
       type: 'document',
       path: 'rooms/MAPA-1001/mapAssets/asset_old_1',
     });
 
-    // 2) Delete map-2 -> deletes asset_old_2
-    firestoreMocks.deleteDoc.mockClear();
+    // 2) Delete map-2 -> deletes asset_old_2 atomically inside tx
+    txDeleteCalls.length = 0;
     await executeRoomMapActionTransaction(
       'MAPA-1001',
       { kind: 'remove_scene', mapId: 'map-2' },
       { role: 'master', playerId: 'master-host' },
     );
-    expect(firestoreMocks.deleteDoc).toHaveBeenCalledWith({
+    expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
+    expect(txDeleteCalls).toContainEqual({
       type: 'document',
       path: 'rooms/MAPA-1001/mapAssets/asset_old_2',
     });

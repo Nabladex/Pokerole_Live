@@ -306,16 +306,16 @@ import {
 
 export type { RoomTransactionIntentGuard } from './roomClientService';
 
-export async function saveRoomMapAsset(
-  roomCode: string,
-  params: {
-    sceneId: string;
-    dataUrl: string;
-    assetId?: string;
-    now?: number;
-  },
-): Promise<RoomMapAssetDocument> {
-  const code = normalizeRoomCode(roomCode);
+interface RoomMapAssetParams {
+  sceneId: string;
+  dataUrl: string;
+  assetId?: string;
+  now?: number;
+}
+
+function prepareRoomMapAssetDocument(
+  params: RoomMapAssetParams,
+): RoomMapAssetDocument {
   const rawBytes = estimateDataUrlBytes(params.dataUrl);
   if (rawBytes > MAX_MAP_ASSET_DATA_URL_BYTES) {
     throw new RoomImageBudgetLimitError(rawBytes, MAX_MAP_ASSET_DATA_URL_BYTES);
@@ -349,7 +349,19 @@ export async function saveRoomMapAsset(
     updatedAt: params.now ?? Date.now(),
   };
   assertRoomDocumentWithinLimit(assetDoc);
-  await setDoc(getRoomMapAssetDocRef(code, assetId), stripUndefined(assetDoc));
+  return assetDoc;
+}
+
+export async function saveRoomMapAsset(
+  roomCode: string,
+  params: RoomMapAssetParams,
+): Promise<RoomMapAssetDocument> {
+  const code = normalizeRoomCode(roomCode);
+  const assetDoc = prepareRoomMapAssetDocument(params);
+  await setDoc(
+    getRoomMapAssetDocRef(code, assetDoc.assetId),
+    stripUndefined(assetDoc),
+  );
   return assetDoc;
 }
 
@@ -3791,8 +3803,9 @@ export async function executeRoomMapActionTransaction(
     throw new MapAuthorizationError('Identificativo giocatore mancante.');
   }
 
+  const code = normalizeRoomCode(roomCode);
   let effectiveAction: RoomMapAction = action;
-  let uploadedAsset: RoomMapAssetDocument | null = null;
+  let preparedAsset: RoomMapAssetDocument | null = null;
 
   if (actor.role === 'master') {
     if (
@@ -3800,13 +3813,13 @@ export async function executeRoomMapActionTransaction(
       action.scene.backgroundKind === 'image' &&
       isDataUrl(action.scene.imageUrl)
     ) {
-      uploadedAsset = await saveRoomMapAsset(roomCode, {
+      preparedAsset = prepareRoomMapAssetDocument({
         sceneId: action.scene.id,
         dataUrl: action.scene.imageUrl,
       });
       const nextScene: RoomMapScene = {
         ...action.scene,
-        imageAssetId: uploadedAsset.assetId,
+        imageAssetId: preparedAsset.assetId,
       };
       delete nextScene.imageUrl;
       effectiveAction = {
@@ -3818,13 +3831,13 @@ export async function executeRoomMapActionTransaction(
       isDataUrl(action.patch.imageUrl) &&
       action.patch.backgroundKind !== 'preset'
     ) {
-      uploadedAsset = await saveRoomMapAsset(roomCode, {
+      preparedAsset = prepareRoomMapAssetDocument({
         sceneId: action.mapId,
         dataUrl: action.patch.imageUrl,
       });
       const nextPatch: MapSceneMetadataPatch = {
         ...action.patch,
-        imageAssetId: uploadedAsset.assetId,
+        imageAssetId: preparedAsset.assetId,
         imageUrl: undefined,
       };
       effectiveAction = {
@@ -3835,73 +3848,65 @@ export async function executeRoomMapActionTransaction(
   }
 
   const publicOnly = txOptions?.publicOnly ?? actor.role !== 'master';
+  let shouldWritePreparedAsset = false;
   let orphanedAssetIds: string[] = [];
 
-  try {
-    const result = await mutateRoomMapStateTransaction(
-      roomCode,
-      (prev) => {
-        const next = applyAuthorizedRoomMapAction(
-          prev,
-          effectiveAction,
-          actor,
-          Date.now(),
+  const result = await mutateRoomMapStateTransaction(
+    code,
+    (prev) => {
+      shouldWritePreparedAsset = false;
+      orphanedAssetIds = [];
+      const next = applyAuthorizedRoomMapAction(
+        prev,
+        effectiveAction,
+        actor,
+        Date.now(),
+      );
+      if (actor.role === 'master') {
+        const prevAssetIds = collectReferencedMapAssetIds(prev);
+        const nextAssetIds = collectReferencedMapAssetIds(next);
+        shouldWritePreparedAsset =
+          preparedAsset !== null && nextAssetIds.has(preparedAsset.assetId);
+        orphanedAssetIds = Array.from(prevAssetIds).filter(
+          (id) => !nextAssetIds.has(id),
         );
-        if (actor.role === 'master') {
-          const prevAssetIds = collectReferencedMapAssetIds(prev);
-          const nextAssetIds = collectReferencedMapAssetIds(next);
-          orphanedAssetIds = Array.from(prevAssetIds).filter(
-            (id) => !nextAssetIds.has(id),
+      }
+      return next;
+    },
+    {
+      publicOnly,
+      onCommit: (tx) => {
+        if (shouldWritePreparedAsset && preparedAsset) {
+          tx.set(
+            getRoomMapAssetDocRef(code, preparedAsset.assetId),
+            stripUndefined(preparedAsset),
           );
         }
-        return next;
+        for (const assetId of orphanedAssetIds) {
+          if (isValidMapAssetId(assetId)) {
+            tx.delete(getRoomMapAssetDocRef(code, assetId));
+          }
+        }
+        txOptions?.onCommit?.(tx);
       },
-      {
-        publicOnly,
-        onCommit: txOptions?.onCommit,
-        intentGuard: txOptions?.intentGuard,
-        txValidation: txOptions?.txValidation,
-      },
-    );
+      intentGuard: txOptions?.intentGuard,
+      txValidation: txOptions?.txValidation,
+    },
+  );
 
-    if (!result) {
-      if (uploadedAsset) {
-        await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
-          () => undefined,
-        );
-      }
-      return null;
-    }
-
-    if (uploadedAsset) {
-      const committedAssetIds = collectReferencedMapAssetIds(result);
-      if (committedAssetIds.has(uploadedAsset.assetId)) {
-        txOptions?.onAssetUploaded?.(uploadedAsset);
-      } else {
-        await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
-          () => undefined,
-        );
-      }
-    }
-
-    if (orphanedAssetIds.length > 0) {
-      await Promise.allSettled(
-        orphanedAssetIds.map((assetId) =>
-          deleteRoomMapAsset(roomCode, assetId),
-        ),
-      );
-      txOptions?.onAssetsDeleted?.(orphanedAssetIds);
-    }
-
-    return result;
-  } catch (err) {
-    if (uploadedAsset) {
-      await deleteRoomMapAsset(roomCode, uploadedAsset.assetId).catch(
-        () => undefined,
-      );
-    }
-    throw err;
+  if (!result) {
+    return null;
   }
+
+  if (shouldWritePreparedAsset && preparedAsset) {
+    txOptions?.onAssetUploaded?.(preparedAsset);
+  }
+
+  if (orphanedAssetIds.length > 0) {
+    txOptions?.onAssetsDeleted?.(orphanedAssetIds);
+  }
+
+  return result;
 }
 
 export async function mutateRoomMapStateTransaction(
