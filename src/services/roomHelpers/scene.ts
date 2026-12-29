@@ -14,7 +14,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
-import { normalizeRoomMapState } from './map';
+import { createDefaultRoomMapState, normalizeRoomMapState } from './map';
 import {
   ensureBattlefield,
 } from './combatAbilities';
@@ -535,9 +535,10 @@ export function mergeSnapshotIntoRoomDoc(
     campaignJournal: normalizeCampaignJournalState(data.campaignJournal),
     extendedCheck: normalizeExtendedCheckState(data.extendedCheck),
     activeContest: normalizeContestState(data.activeContest),
-    ...(data.mapState !== undefined
-      ? { mapState: normalizeRoomMapState(data.mapState) }
-      : {}),
+    mapState:
+      data.mapState !== undefined
+        ? normalizeRoomMapState(data.mapState)
+        : createDefaultRoomMapState(now),
     arena: normalizeArenaState({
       ...current.arena,
       ...restoredMasterBattleOptions,

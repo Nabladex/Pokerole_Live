@@ -6415,6 +6415,112 @@ describe('Wave 1 — Blocco 1E: Normalizzatori, Snapshot, Economia, Master Edit 
     expect(bf && 'defenderTailwindRounds' in bf).toBe(false);
   });
 
+  it('mergeSnapshotIntoRoomDoc resets omitted mapState to default preset maps instead of inheriting pre-restore custom maps', () => {
+    const preRestoreCustomMap = {
+      id: 'custom-campaign-scene',
+      name: 'Vecchio Dungeon',
+      mode: 'exploration' as const,
+      backgroundKind: 'image' as const,
+      imageAssetId: 'asset-pre-restore-1',
+      aspectRatio: 1.5,
+      showGrid: true,
+      snapToGrid: true,
+      gridCols: 12,
+      gridRows: 8,
+      metersPerCell: 1.5,
+      terrain: {},
+      fogEnabled: false,
+      fogCells: [],
+      tokens: [
+        {
+          id: 'tok-old-1',
+          kind: 'pokemon' as const,
+          name: 'Vecchio Boss',
+          affiliation: 'enemy' as const,
+          x: 2,
+          y: 3,
+          size: 1,
+          currentHp: 10,
+          maxHp: 10,
+          movementCells: 4,
+          initiative: 6,
+          statuses: [],
+        },
+      ],
+      hotspots: [
+        {
+          id: 'hs-old-1',
+          label: 'Trappola Vecchia',
+          kind: 'info' as const,
+          x: 4,
+          y: 4,
+        },
+      ],
+      updatedAt: 5000,
+    };
+
+    const dirtyTargetRoom = make1eRoom({
+      roomCode: 'CHAR-9999',
+      hostId: 'new-host',
+      mapState: {
+        activeMapId: preRestoreCustomMap.id,
+        round: 4,
+        updatedAt: 5000,
+        maps: [preRestoreCustomMap],
+      },
+    });
+
+    const exportedJson = exportLiveRoomSnapshotJson(make1eRoom({ roomCode: 'OLD-1111' }));
+    const rawSnapshot = JSON.parse(exportedJson) as {
+      roomData: Record<string, unknown>;
+    };
+    delete rawSnapshot.roomData.mapState;
+    const parsedLegacy = parseLiveRoomSnapshotJson(JSON.stringify(rawSnapshot));
+    expect(parsedLegacy.ok).toBe(true);
+    if (!parsedLegacy.ok) return;
+    expect(parsedLegacy.snapshot.roomData.mapState).toBeUndefined();
+
+    const mergedLegacy = mergeSnapshotIntoRoomDoc(
+      dirtyTargetRoom,
+      parsedLegacy.snapshot,
+      8500,
+    );
+    const expectedDefault = createDefaultRoomMapState(8500);
+    expect(mergedLegacy.mapState).toEqual(expectedDefault);
+    expect(mergedLegacy.mapState?.maps.some((m) => m.id === preRestoreCustomMap.id)).toBe(false);
+    expect(mergedLegacy.mapState?.maps.every((m) => m.tokens.length === 0)).toBe(true);
+    expect(mergedLegacy.mapState?.maps.every((m) => !m.hotspots.some((h) => h.id === 'hs-old-1'))).toBe(true);
+    expect(mergedLegacy.mapState?.maps.every((m) => m.imageAssetId === undefined)).toBe(true);
+
+    // Explicit mapState in snapshot continues to be normalized and applied
+    const explicitSnapshot = {
+      ...parsedLegacy.snapshot,
+      roomData: {
+        ...parsedLegacy.snapshot.roomData,
+        mapState: {
+          activeMapId: 'snapshot-custom-scene',
+          round: 2,
+          updatedAt: 7000,
+          maps: [
+            {
+              ...preRestoreCustomMap,
+              id: 'snapshot-custom-scene',
+              name: 'Nuova Mappa Snapshot',
+            },
+          ],
+        },
+      },
+    };
+    const mergedExplicit = mergeSnapshotIntoRoomDoc(
+      dirtyTargetRoom,
+      explicitSnapshot,
+      8600,
+    );
+    expect(mergedExplicit.mapState?.activeMapId).toBe('snapshot-custom-scene');
+    expect(mergedExplicit.mapState?.maps).toHaveLength(1);
+    expect(mergedExplicit.mapState?.maps[0]?.name).toBe('Nuova Mappa Snapshot');
+  });
+
   it('1E.3 (P3-C06 + P3-N04): sanitizzazione NaN/Infinity, fallback trainingPoints ?? 0 e log narrativo grantVictory', () => {
     const legacyMon = make1ePokemon('legacy-1', 'LegacyBulba');
     delete (legacyMon as unknown as Record<string, unknown>).trainingPoints;
@@ -13245,7 +13351,8 @@ describe('Harden Live Room snapshot export, merge, and sync', () => {
 
       expect(flushRes.ok).toBe(true);
       expect(restoreRes.ok).toBe(true);
-      expect(txSet).toHaveBeenCalledTimes(1);
+      // Root room doc + /masterPrivate/mapSecrets overwrite
+      expect(txSet).toHaveBeenCalledTimes(2);
       expect(events).toEqual([
         'sync-start',
         'sync-end',

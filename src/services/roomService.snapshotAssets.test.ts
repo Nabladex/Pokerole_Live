@@ -265,6 +265,65 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     expect(deletedCallback).toHaveBeenCalledWith(['asset-orphan-1']);
   });
 
+  it('deletes all pre-restore /mapAssets and resets mapState to defaults when restoring a legacy v3.0 snapshot without mapState', async () => {
+    baseDoc = {
+      ...baseDoc,
+      mapState: {
+        activeMapId: 'scene-pre-1',
+        round: 3,
+        updatedAt: 1500,
+        maps: [
+          makeImageScene('scene-pre-1', 'Vecchio Bosco', undefined, 'asset-legacy-orphan-1'),
+          makeImageScene('scene-pre-2', 'Vecchia Grotta', undefined, 'asset-legacy-orphan-2'),
+        ],
+      },
+    };
+    storedMapAssets.set('asset-legacy-orphan-1', {
+      assetId: 'asset-legacy-orphan-1',
+      sceneId: 'scene-pre-1',
+      dataUrl: 'data:image/png;base64,AAAA',
+      contentType: 'image/png',
+      byteSize: 28,
+      updatedAt: 500,
+    });
+    storedMapAssets.set('asset-legacy-orphan-2', {
+      assetId: 'asset-legacy-orphan-2',
+      sceneId: 'scene-pre-2',
+      dataUrl: 'data:image/png;base64,BBBB',
+      contentType: 'image/png',
+      byteSize: 28,
+      updatedAt: 500,
+    });
+
+    const legacySnapshot = makeSnapshot(baseDoc, []);
+    delete legacySnapshot.roomData.mapState;
+
+    const deletedCallback = vi.fn();
+    const res = await restoreRoomFromSnapshotTransaction(
+      roomCode,
+      legacySnapshot,
+      {
+        onAssetsDeleted: deletedCallback,
+      },
+    );
+
+    expect(res.ok).toBe(true);
+    expect(storedMapAssets.size).toBe(0);
+    expect(deletedCallback).toHaveBeenCalledWith([
+      'asset-legacy-orphan-1',
+      'asset-legacy-orphan-2',
+    ]);
+
+    expect(writtenRootDoc).not.toBeNull();
+    if (!writtenRootDoc) return;
+    const writtenMaps = (
+      writtenRootDoc.mapState as { maps: RoomMapScene[] }
+    ).maps;
+    expect(writtenMaps.length).toBeGreaterThan(0);
+    expect(writtenMaps.some((m) => m.id === 'scene-pre-1' || m.id === 'scene-pre-2')).toBe(false);
+    expect(writtenMaps.every((m) => m.imageAssetId === undefined)).toBe(true);
+  });
+
   it('rolls back all newly uploaded /mapAssets and preserves pre-existing assets when transaction returns { ok: false }', async () => {
     storedMapAssets.set('asset-preexisting-1', {
       assetId: 'asset-preexisting-1',
