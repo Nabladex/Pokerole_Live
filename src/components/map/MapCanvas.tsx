@@ -337,14 +337,22 @@ export const MapCanvas = memo(function MapCanvas({
     }
   }, [activeTool, cancelRulerRaf]);
 
-  // Pulisce eventuali pennellate di nebbia in corso al cambio strumento o perdita ruolo Master
+  // Pulisce eventuali pennellate di nebbia in corso al cambio strumento, perdita ruolo Master o disattivazione nebbia
   useEffect(() => {
-    if (!shouldResetFogStrokeOnToolOrRoleChange(activeTool, isMaster)) return;
+    if (
+      !shouldResetFogStrokeOnToolOrRoleChange(
+        activeTool,
+        isMaster,
+        scene.fogEnabled,
+      )
+    ) {
+      return;
+    }
     if (!fogStrokeRef.current) return;
     fogStrokeRef.current = null;
     setFogPainting(false);
     setFogPreview(null);
-  }, [activeTool, isMaster]);
+  }, [activeTool, isMaster, scene.fogEnabled]);
 
   const activeRuler = activeTool === 'ruler' ? ruler : null;
   const activeRulerPhase: RulerPhase = activeTool === 'ruler' ? rulerPhase : 'idle';
@@ -665,6 +673,7 @@ export const MapCanvas = memo(function MapCanvas({
     fogStrokeRef.current = null;
     setFogPainting(false);
     setFogPreview(null);
+    if (!scene.fogEnabled || !isMaster || activeTool !== 'fog') return;
     const patch = finalizeFogStrokePatch(stroke, fogSet, scene.fogEnabled);
     if (!patch) return;
     if (onPatchFogCells) {
@@ -726,7 +735,7 @@ export const MapCanvas = memo(function MapCanvas({
       return;
     }
 
-    if (activeTool === 'fog' && isMaster) {
+    if (activeTool === 'fog' && isMaster && scene.fogEnabled) {
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
       } catch {
@@ -789,6 +798,7 @@ export const MapCanvas = memo(function MapCanvas({
       activeFogStroke &&
         activeTool === 'fog' &&
         isMaster &&
+        scene.fogEnabled &&
         activeFogStroke.pointerId === e.pointerId,
     );
     const isTrackingAoe = activeTool === 'aoe';
@@ -1101,7 +1111,7 @@ export const MapCanvas = memo(function MapCanvas({
         return;
       }
 
-      if (activeTool === 'fog' && isMaster) {
+      if (activeTool === 'fog' && isMaster && scene.fogEnabled) {
         const key = cellKey(boardCursor.col, boardCursor.row);
         const patch = finalizeFogStrokePatch(
           { mode: fogBrushMode, keys: new Set([key]) },

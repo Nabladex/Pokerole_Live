@@ -132,10 +132,13 @@ describe('fogStrokeHelpers', () => {
     ).toBeNull();
   });
 
-  it('flags active fog strokes for reset when switching tools or losing master role', () => {
+  it('flags active fog strokes for reset when switching tools, losing master role, or disabling fog', () => {
     expect(shouldResetFogStrokeOnToolOrRoleChange('fog', true)).toBe(false);
+    expect(shouldResetFogStrokeOnToolOrRoleChange('fog', true, true)).toBe(false);
+    expect(shouldResetFogStrokeOnToolOrRoleChange('fog', true, false)).toBe(true);
     expect(shouldResetFogStrokeOnToolOrRoleChange('select', true)).toBe(true);
     expect(shouldResetFogStrokeOnToolOrRoleChange('ping', true)).toBe(true);
     expect(shouldResetFogStrokeOnToolOrRoleChange('fog', false)).toBe(true);
+    expect(shouldResetFogStrokeOnToolOrRoleChange('fog', false, true)).toBe(true);
   });
 });
