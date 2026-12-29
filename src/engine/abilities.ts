@@ -1,6 +1,7 @@
 import type {
   ActiveTransformation,
   BattlefieldState,
+  EnvChallengeId,
   ItemData,
   MoveData,
   PendingEntryAbilityPrompt,
@@ -17,7 +18,12 @@ import type {
 import { getOwnRecordValue } from '../utils/recordGuards';
 import { getWeatherRockBonusRounds } from './heldItems';
 import { RANK_CONFIGS } from './ranks';
-import { canOverwriteWeather } from './weather';
+import {
+  canOverwriteWeather,
+  resolvePokemonFieldContext,
+  type ResolvedPokemonFieldContext,
+  type WeatherContextPokemon,
+} from './weather';
 
 /**
  * Maps Italian ability slugs (from public/data/abilities.json & pokedex.json)
@@ -213,6 +219,113 @@ export interface AbilityFieldContext {
   masterOverride?: boolean;
 }
 
+export interface BattleResolutionContextInput {
+  /** All active Pokémon currently on the battlefield (1v1, 2v2, or horde). */
+  activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  /** Fallback active Pokémon list used when `activePokemon` is omitted. */
+  fallbackActivePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
+  /** Optional explicit AbilityFieldContext override / base context. */
+  fieldContext?: AbilityFieldContext;
+  /** Held items lookup map for grounding/contact/survival/weather items. */
+  itemsMap?: Record<string, ItemData>;
+  /** Raw battlefield weather before per-subject weather negation. */
+  weather?: WeatherId;
+  /** Active battlefield terrain. */
+  terrain?: TerrainId;
+  /** Active environmental challenge (e.g. Campo Minato). */
+  envChallenge?: EnvChallengeId;
+  /** Active transformation on the attacker, when applicable. */
+  attackerTransform?: ActiveTransformation | null;
+  /** Active transformation on the defender, when applicable. */
+  defenderTransform?: ActiveTransformation | null;
+  /** Active transformation on a single subject (e.g. switch-in or status target). */
+  activeTransform?: ActiveTransformation | null;
+  /** Master free-override flag for soft-warning rules. */
+  masterOverride?: boolean;
+}
+
+/**
+ * Immutable shared battlefield context carrier for internal engine resolution.
+ * Preserves strict per-subject perspective separation (e.g. attacker vs defender
+ * opposing Gas Reagente and effective weather) while preventing omitted
+ * `fieldContext`, `itemsMap`, `activePokemon`, transforms, or `masterOverride`.
+ */
+export interface BattleResolutionContext {
+  readonly activePokemon: readonly WeatherContextPokemon[];
+  readonly itemsMap?: Record<string, ItemData>;
+  readonly weather?: WeatherId;
+  readonly terrain?: TerrainId;
+  readonly envChallenge?: EnvChallengeId;
+  readonly attackerTransform?: ActiveTransformation | null;
+  readonly defenderTransform?: ActiveTransformation | null;
+  readonly activeTransform?: ActiveTransformation | null;
+  readonly masterOverride?: boolean;
+  readonly baseFieldContext?: AbilityFieldContext;
+  /** Resolves full weather + ability field context for a specific subject Pokémon. */
+  readonly resolveSubject: (
+    subject?: WeatherContextPokemon | null,
+    subjectFieldContext?: AbilityFieldContext,
+  ) => ResolvedPokemonFieldContext;
+  /** Resolves the perspective-specific AbilityFieldContext for a specific subject Pokémon. */
+  readonly forSubject: (
+    subject?: WeatherContextPokemon | null,
+    subjectFieldContext?: AbilityFieldContext,
+  ) => AbilityFieldContext | undefined;
+}
+
+/**
+ * Builds an immutable `BattleResolutionContext` carrier from battlefield inputs.
+ */
+export function createBattleResolutionContext(
+  input: BattleResolutionContextInput = {},
+): BattleResolutionContext {
+  const rawActive = input.activePokemon ?? input.fallbackActivePokemon ?? [];
+  const activePokemon = Object.freeze(
+    rawActive.filter(
+      (mon): mon is WeatherContextPokemon => mon !== null && mon !== undefined,
+    ),
+  );
+  const weather = input.weather ?? input.fieldContext?.weather;
+  const masterOverride =
+    input.masterOverride ?? input.fieldContext?.masterOverride;
+  const itemsMap = input.itemsMap;
+  const baseFieldContext = input.fieldContext;
+
+  const resolveSubject = (
+    subject?: WeatherContextPokemon | null,
+    subjectFieldContext?: AbilityFieldContext,
+  ): ResolvedPokemonFieldContext =>
+    resolvePokemonFieldContext({
+      subject: subject ?? undefined,
+      activePokemon: activePokemon.length > 0 ? activePokemon : undefined,
+      weather,
+      itemsMap,
+      masterOverride,
+      fieldContext: subjectFieldContext,
+    });
+
+  const forSubject = (
+    subject?: WeatherContextPokemon | null,
+    subjectFieldContext?: AbilityFieldContext,
+  ): AbilityFieldContext | undefined =>
+    resolveSubject(subject, subjectFieldContext).fieldContext;
+
+  return Object.freeze({
+    activePokemon,
+    itemsMap,
+    weather,
+    terrain: input.terrain,
+    envChallenge: input.envChallenge,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
+    activeTransform: input.activeTransform,
+    masterOverride,
+    baseFieldContext,
+    resolveSubject,
+    forSubject,
+  });
+}
+
 /**
  * Additive, optional round-tracking fields stored on Pokémon instances without
  * requiring a breaking schema migration in saved games or Firestore rooms.
@@ -313,14 +426,21 @@ export type AbilityBypassScope = 'damage-immunity' | 'full-effect';
  * - Rompiforma (mold-breaker) ignores damage-blocking immunities only.
  * - Teravolt and Piroturbina (turboblaze) ignore both damage-blocking immunities
  *   and non-immunity defensive/status/stat abilities.
+ * Respects opposing Gas Reagente [p. 566] when `fieldContext` is supplied.
  */
-export function isDamageImmunityBypassAbility(source?: AbilitySource): boolean {
-  const ab = getEffectiveAbilityId(source);
+export function isDamageImmunityBypassAbility(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  const ab = getEffectiveAbilityId(source, fieldContext);
   return ab === 'mold-breaker' || ab === 'teravolt' || ab === 'turboblaze';
 }
 
-export function isFullEffectBypassAbility(source?: AbilitySource): boolean {
-  const ab = getEffectiveAbilityId(source);
+export function isFullEffectBypassAbility(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  const ab = getEffectiveAbilityId(source, fieldContext);
   return ab === 'teravolt' || ab === 'turboblaze';
 }
 
@@ -339,6 +459,7 @@ export function getDefenderEffectiveAbilityForAttack(
   defender?: AbilitySource,
   scope: AbilityBypassScope = 'full-effect',
   fieldContext?: AbilityFieldContext,
+  attackerFieldContext?: AbilityFieldContext,
 ): string {
   const rawDefAb = getRawEffectiveAbilityId(defender);
   if (!rawDefAb) return '';
@@ -352,10 +473,21 @@ export function getDefenderEffectiveAbilityForAttack(
   if (UNIGNORABLE_BY_MOLD_BREAKER.has(rawDefAb)) {
     return rawDefAb;
   }
+  const effectiveAttackerFieldCtx: AbilityFieldContext | undefined =
+    attackerFieldContext ??
+    (rawDefAb === 'gas-reagente'
+      ? { opponents: [defender] }
+      : fieldContext?.opponents?.some(
+            (opp) =>
+              opp !== attacker &&
+              getRawEffectiveAbilityId(opp) === 'gas-reagente',
+          )
+        ? { opponents: fieldContext.opponents.filter((opp) => opp !== attacker) }
+        : undefined);
   const bypasses =
     scope === 'damage-immunity'
-      ? isDamageImmunityBypassAbility(attacker)
-      : isFullEffectBypassAbility(attacker);
+      ? isDamageImmunityBypassAbility(attacker, effectiveAttackerFieldCtx)
+      : isFullEffectBypassAbility(attacker, effectiveAttackerFieldCtx);
   if (bypasses) {
     return '';
   }
@@ -1568,6 +1700,7 @@ export function canUseMoveAsPriorityReaction(
     },
   move: Pick<MoveData, 'category' | 'type'> & Partial<Pick<MoveData, 'id'>>,
   _targetTypes?: readonly PokemonType[],
+  fieldContext?: AbilityFieldContext,
 ): PriorityReactionCheckResult {
   if (
     pokemon.heldItem &&
@@ -1585,7 +1718,7 @@ export function canUseMoveAsPriorityReaction(
       reasonIt: 'Stolascelta: la mossa scelta ottiene Reazione 5.',
     };
   }
-  const ab = getEffectiveAbilityId(pokemon);
+  const ab = getEffectiveAbilityId(pokemon, fieldContext);
   if (ab === 'burla' && move.category === 'Support') {
     return {
       canReact: true,
@@ -2024,6 +2157,7 @@ export function resolveIceFaceShieldDamage(
   incomingDamage: number,
   moveCategory: MoveData['category'],
   attacker?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
 ): IceFaceShieldDamageResult {
   const currentShieldHp = defender.iceFaceBroken
     ? 0
@@ -2032,6 +2166,7 @@ export function resolveIceFaceShieldDamage(
     attacker,
     defender,
     'full-effect',
+    fieldContext,
   );
 
   if (
@@ -2331,12 +2466,13 @@ export interface PowderImmunityOptions {
     | { kind?: string; teraType?: PokemonType }
     | null;
   attacker?: AbilitySource | null;
+  fieldContext?: AbilityFieldContext;
 }
 
 /**
  * alpha-2.4.S: Checks whether a Pokémon is immune to powder/spore moves
  * (Grass type or active Tera Grass, Copricapo / Overcoat ability respecting
- * Mold Breaker, or Visierafiltrante / Safety Goggles).
+ * Mold Breaker and Gas Reagente, or Visierafiltrante / Safety Goggles).
  */
 export function isImmuneToPowderMove(
   pokemon?: Pick<
@@ -2366,8 +2502,9 @@ export function isImmuneToPowderMove(
           options.attacker,
           pokemon,
           'full-effect',
+          options.fieldContext,
         )
-      : getEffectiveAbilityId(pokemon);
+      : getEffectiveAbilityId(pokemon, options?.fieldContext);
     if (effectiveDefenderAbility === 'copricapo') {
       return true;
     }

@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import {
   advanceIceFaceEndOfRound,
   canStealItemWithFrisk,
+  canUseMoveAsPriorityReaction,
   checkStatusImmunityByAbility,
+  createBattleResolutionContext,
   detectEntryAbilityPrompt,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
   isAbilitySuppressedByNeutralizingGas,
   isComatoseAbilityActive,
+  isDamageImmunityBypassAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
+  isImmuneToPowderMove,
   lockStanceForRound,
   resolveEntryAbilityApplication,
   resolveExtremeWeatherOnSwitchOut,
+  resolveIceFaceShieldDamage,
   resolvePostRollAbilityDamageModifiers,
   resolveStanceChangeBeforeMove,
   resolveStatChangeWithAbilities,
@@ -29,10 +35,16 @@ import {
   rollStatusRecovery,
 } from '../statuses';
 import {
+  applyDamageToPokemon,
   calculateDamagePool,
   resolveDamageRollWithDice,
+  resolveEntryHazardsOnSwitch,
+  resolveOneHpSurvival,
   resolvePostMoveEffects,
+  resolveReaction,
 } from '../combat';
+import { getEnvChallengeEntryDamage } from '../environment';
+import { doesMoveBypassSubstitute } from '../moveFormulas';
 import { calculateDerivedStats } from '../ranks';
 import { BASE_WEATHER_ROUNDS } from '../weather';
 import { resolveCombatHitResolutionState } from '../../services/roomHelpers/combat';
@@ -41,7 +53,14 @@ import {
   applyStatDeltaMapWithAbilities,
   cleanPokemonOnSwitchOut,
 } from '../../services/roomHelpers/combatAbilities';
-import type { ArenaState, MoveData, PokemonInstance, PokemonSpecies } from '../../types';
+import type {
+  ArenaState,
+  ItemData,
+  MoveData,
+  PokemonInstance,
+  PokemonSpecies,
+  TypeChart,
+} from '../../types';
 
 function mkMon(overrides: Partial<AbilityTrackedPokemon> = {}): AbilityTrackedPokemon {
   return {
@@ -1368,6 +1387,445 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
           isSelfInflicted: false,
         }).reactiveStatBoost?.abilityId,
       ).toBe('agonismo');
+    });
+  });
+
+  describe('Unified BattleResolutionContext carrier & Gas Reagente / Terrain / Hazard / Survival leaks', () => {
+    const weezing = mkMon({
+      instanceId: 'weezing-gas',
+      nickname: 'Weezing',
+      abilityId: 'gas-reagente',
+      currentHp: 8,
+    });
+    const gasFieldCtx: AbilityFieldContext = { opponents: [weezing] };
+    const testTypeChart: TypeChart = {
+      Rock: { weaknesses: ['Fire', 'Flying', 'Ice', 'Bug'], resistances: ['Fight', 'Ground', 'Steel'], immunities: [] },
+      Ground: { weaknesses: ['Water', 'Grass', 'Ice'], resistances: ['Poison', 'Rock'], immunities: ['Electric'] },
+      Fire: { weaknesses: ['Water', 'Ground', 'Rock'], resistances: ['Fire', 'Grass', 'Ice', 'Bug', 'Steel', 'Fairy'], immunities: [] },
+      Normal: { weaknesses: ['Fight'], resistances: [], immunities: ['Ghost'] },
+      Flying: { weaknesses: ['Electric', 'Ice', 'Rock'], resistances: ['Grass', 'Fight', 'Bug'], immunities: ['Ground'] },
+    } as unknown as TypeChart;
+    const groundingItemsMap: Record<string, ItemData> = {
+      palloncino: {
+        id: 'palloncino',
+        nameIt: 'Palloncino',
+        category: 'held',
+        effectIt: 'Rende il Pokémon immune alle mosse di tipo Terra finché non subisce danni.',
+      } as ItemData,
+      ferropalla: {
+        id: 'ferropalla',
+        nameIt: 'Ferropalla',
+        category: 'held',
+        effectIt: 'Riduce la Destrezza e fa toccare terra anche ai Pokémon Volanti o con Levitazione.',
+      } as ItemData,
+      focalnastro: {
+        id: 'focalnastro',
+        nameIt: 'Focalnastro',
+        category: 'held',
+        effectIt: 'Permette di resistere con 1 PS a un colpo letale (consumato).',
+      } as ItemData,
+      bandana: {
+        id: 'bandana',
+        nameIt: 'Bandana',
+        category: 'held',
+        effectIt: 'Tira 1 d6 su colpo letale: con un successo resiste con 1 PS.',
+      } as ItemData,
+    };
+
+    it('builds an immutable BattleResolutionContext with strict per-subject perspective separation', () => {
+      const attacker = mkMon({ instanceId: 'atk-1', nickname: 'Charizard', abilityId: 'aiutofuoco' });
+      const defender = mkMon({ instanceId: 'def-1', nickname: 'Aggron', abilityId: 'vigore' });
+      const ctx = createBattleResolutionContext({
+        activePokemon: [attacker, defender, weezing],
+        itemsMap: groundingItemsMap,
+        weather: 'sunny',
+        terrain: 'electric',
+        envChallenge: 'minefield',
+        masterOverride: false,
+      });
+
+      expect(Object.isFrozen(ctx)).toBe(true);
+      expect(Object.isFrozen(ctx.activePokemon)).toBe(true);
+      expect(ctx.activePokemon).toHaveLength(3);
+
+      const atkCtx = ctx.forSubject(attacker);
+      const defCtx = ctx.forSubject(defender);
+      const gasCtx = ctx.forSubject(weezing);
+      expect(atkCtx?.opponents).toContain(weezing);
+      expect(atkCtx?.opponents).not.toContain(attacker);
+      expect(defCtx?.opponents).toContain(weezing);
+      expect(defCtx?.opponents).not.toContain(defender);
+      expect(gasCtx?.opponents).not.toContain(weezing);
+      expect(getEffectiveAbilityId(attacker, atkCtx)).toBe('');
+      expect(getEffectiveAbilityId(defender, defCtx)).toBe('');
+      expect(getEffectiveAbilityId(weezing, gasCtx)).toBe('gas-reagente');
+    });
+
+    it('suppresses pain-immunity ability in calculateDamagePool under Gas Reagente [p. 566]', () => {
+      const injuredBlaze = mkMon({
+        instanceId: 'blaze-1',
+        nickname: 'Charmeleon',
+        abilityId: 'aiutofuoco',
+        currentHp: 1, // Pain penalty active
+      });
+      const target = mkMon({ instanceId: 'tgt-1', nickname: 'Snorlax', abilityId: 'nessuna' });
+      const fireMove = mkMove({ id: 'lanciafiamme', nameIt: 'Lanciafiamme', type: 'Fire', category: 'Special', power: 3 });
+
+      const normalPool = calculateDamagePool(
+        {
+          attacker: injuredBlaze,
+          attackerSpecies: mkSpecies(['Fire'], 8),
+          defender: target,
+          defenderSpecies: mkSpecies(['Normal'], 8),
+          move: fireMove,
+          defenseMode: 'videogame',
+          activePokemon: [injuredBlaze, target],
+        },
+        testTypeChart,
+      );
+      expect(normalPool.damagePainPenalty).toBe(0);
+
+      const underGasPool = calculateDamagePool(
+        {
+          attacker: injuredBlaze,
+          attackerSpecies: mkSpecies(['Fire'], 8),
+          defender: target,
+          defenderSpecies: mkSpecies(['Normal'], 8),
+          move: fireMove,
+          defenseMode: 'videogame',
+          activePokemon: [injuredBlaze, target, weezing],
+        },
+        testTypeChart,
+      );
+      expect(underGasPool.damagePainPenalty).toBeGreaterThan(0);
+    });
+
+    it('suppresses Vigore under Gas Reagente in resolveOneHpSurvival and applyDamageToPokemon while preserving Focalnastro and Bandana', () => {
+      const sturdyMon = mkMon({ instanceId: 'sturdy-1', nickname: 'Skarmory', abilityId: 'vigore', currentHp: 4 });
+      const sashMon = mkMon({ instanceId: 'sash-1', nickname: 'Pikachu', abilityId: 'vigore', heldItem: 'focalnastro', currentHp: 4 });
+      const bandMon = mkMon({ instanceId: 'band-1', nickname: 'Machop', abilityId: 'vigore', heldItem: 'bandana', currentHp: 4 });
+      const attacker = mkMon({ instanceId: 'atk-norm', nickname: 'Tauros', abilityId: 'nessuna' });
+      const sp = mkSpecies(['Steel'], 5);
+
+      // Without Gas Reagente: Vigore saves at 1 HP
+      expect(
+        resolveOneHpSurvival(sturdyMon, sp, 10, 'videogame', { attacker }).sturdyTriggered,
+      ).toBe(true);
+
+      // Under Gas Reagente via fieldContext or activePokemon: Vigore is suppressed -> KO (0 HP)
+      const gasSurvival = resolveOneHpSurvival(sturdyMon, sp, 10, 'videogame', {
+        attacker,
+        fieldContext: gasFieldCtx,
+      });
+      expect(gasSurvival.sturdyTriggered).toBe(false);
+      expect(gasSurvival.resultingHp).toBe(0);
+
+      const gasApply = applyDamageToPokemon(sturdyMon, sp, 10, 'videogame', {
+        attacker,
+        activePokemon: [attacker, sturdyMon, weezing],
+      });
+      expect(gasApply.sturdyTriggered).toBe(false);
+      expect(gasApply.fainted).toBe(true);
+      expect(gasApply.updatedPokemon.currentHp).toBe(0);
+
+      // Focalnastro (Focus Sash) still saves at 1 HP under Gas Reagente
+      const sashUnderGas = applyDamageToPokemon(sashMon, sp, 10, 'videogame', {
+        attacker,
+        itemsMap: groundingItemsMap,
+        fieldContext: gasFieldCtx,
+      });
+      expect(sashUnderGas.sturdyTriggered).toBe(false);
+      expect(sashUnderGas.focusSashTriggered).toBe(true);
+      expect(sashUnderGas.updatedPokemon.currentHp).toBe(1);
+
+      // Bandana (Focus Band) still saves at 1 HP on roll 6 under Gas Reagente
+      const bandUnderGas = resolveOneHpSurvival(bandMon, sp, 10, 'videogame', {
+        attacker,
+        itemsMap: groundingItemsMap,
+        fieldContext: gasFieldCtx,
+        rng: () => 0.99,
+      });
+      expect(bandUnderGas.sturdyTriggered).toBe(false);
+      expect(bandUnderGas.focusBandTriggered).toBe(true);
+      expect(bandUnderGas.resultingHp).toBe(1);
+    });
+
+    it('suppresses Mold Breaker, Teravolt, Turboblaze, Burla, Aliraffica, Gelofaccia, Copricapo, and Intrapasso under Gas Reagente [p. 566]', () => {
+      // Bypass abilities
+      expect(isDamageImmunityBypassAbility('rompiforma')).toBe(true);
+      expect(isDamageImmunityBypassAbility('rompiforma', gasFieldCtx)).toBe(false);
+      expect(isDamageImmunityBypassAbility('teravolt', gasFieldCtx)).toBe(false);
+      expect(isDamageImmunityBypassAbility('piroturbina', gasFieldCtx)).toBe(false);
+      expect(isFullEffectBypassAbility('teravolt')).toBe(true);
+      expect(isFullEffectBypassAbility('teravolt', gasFieldCtx)).toBe(false);
+      expect(isFullEffectBypassAbility('piroturbina', gasFieldCtx)).toBe(false);
+
+      // Priority reactions: Burla & Aliraffica suppressed; Stolascelta preserved
+      const prankster = mkMon({ abilityId: 'burla' });
+      const galeWings = mkMon({ abilityId: 'aliraffica' });
+      const scarfMon = mkMon({
+        abilityId: 'burla',
+        heldItem: 'stolascelta',
+        choiceLockedMoveId: 'azione',
+      });
+      const supportMove = mkMove({ id: 'tuononda', category: 'Support', type: 'Electric' });
+      const flyingMove = mkMove({ id: 'baldeali', category: 'Physical', type: 'Flying' });
+      const tackleMove = mkMove({ id: 'azione', category: 'Physical', type: 'Normal' });
+
+      expect(canUseMoveAsPriorityReaction(prankster, supportMove).canReact).toBe(true);
+      expect(canUseMoveAsPriorityReaction(prankster, supportMove, undefined, gasFieldCtx).canReact).toBe(false);
+      expect(canUseMoveAsPriorityReaction(galeWings, flyingMove).canReact).toBe(true);
+      expect(canUseMoveAsPriorityReaction(galeWings, flyingMove, undefined, gasFieldCtx).canReact).toBe(false);
+      expect(canUseMoveAsPriorityReaction(scarfMon, tackleMove, undefined, gasFieldCtx).canReact).toBe(true);
+
+      // Gelofaccia (Ice Face) suppressed by Gas Reagente
+      const eiscue = mkMon({ nickname: 'Eiscue', abilityId: 'gelofaccia', iceFaceHp: 2, iceFaceBroken: false });
+      expect(resolveIceFaceShieldDamage(eiscue, 2, 'Physical').triggered).toBe(true);
+      const eiscueUnderGas = resolveIceFaceShieldDamage(eiscue, 2, 'Physical', undefined, gasFieldCtx);
+      expect(eiscueUnderGas.triggered).toBe(false);
+      expect(eiscueUnderGas.overflowDamage).toBe(2);
+
+      // Copricapo (Overcoat) suppressed by Gas Reagente; Grass, Tera Grass, and Safety Goggles preserved
+      const overcoatMon = mkMon({ abilityId: 'copricapo' });
+      const gogglesMon = mkMon({ abilityId: 'nessuna', heldItem: 'visierafiltrante' });
+      expect(isImmuneToPowderMove(overcoatMon, mkSpecies(['Normal']))).toBe(true);
+      expect(isImmuneToPowderMove(overcoatMon, mkSpecies(['Normal']), { fieldContext: gasFieldCtx })).toBe(false);
+      expect(isImmuneToPowderMove(overcoatMon, mkSpecies(['Grass']), { fieldContext: gasFieldCtx })).toBe(true);
+      expect(
+        isImmuneToPowderMove(overcoatMon, mkSpecies(['Normal']), {
+          activeTransform: { kind: 'terastallize', teraType: 'Grass' },
+          fieldContext: gasFieldCtx,
+        }),
+      ).toBe(true);
+      expect(isImmuneToPowderMove(gogglesMon, mkSpecies(['Normal']), { fieldContext: gasFieldCtx })).toBe(true);
+
+      // Intrapasso (Infiltrator) suppressed by Gas Reagente; Sound moves still bypass Substitute
+      const infiltratorMon = mkMon({ abilityId: 'intrapasso' });
+      const normalAttack = mkMove({ id: 'azione', isSound: false });
+      const soundAttack = mkMove({ id: 'granvoce', isSound: true });
+      expect(doesMoveBypassSubstitute(normalAttack, infiltratorMon)).toBe(true);
+      expect(doesMoveBypassSubstitute(normalAttack, infiltratorMon, undefined, gasFieldCtx)).toBe(false);
+      expect(doesMoveBypassSubstitute(soundAttack, infiltratorMon, undefined, gasFieldCtx)).toBe(true);
+    });
+
+    it('honors grounding items, Gas Reagente, and Master override on Campo Elettrico [p. 475] and Campo Psichico [p. 523]', () => {
+      const normalSp = mkSpecies(['Normal'], 5);
+      const flyingSp = mkSpecies(['Flying'], 5);
+
+      // Campo Elettrico + Palloncino (airborne -> NOT immune to Sleep)
+      const balloonMon = mkMon({ nickname: 'Snorlax', heldItem: 'palloncino' });
+      const sleepBalloon = inflictStatus(balloonMon, normalSp, 'sleep', {
+        terrain: 'electric',
+        itemsMap: groundingItemsMap,
+      });
+      expect(sleepBalloon.applied).toBe(true);
+
+      // Campo Elettrico + Ferropalla on Flying type (grounded -> immune to Sleep unless Master override)
+      const ironBallBird = mkMon({ nickname: 'Pidgeot', heldItem: 'ferropalla' });
+      const sleepIronBall = inflictStatus(ironBallBird, flyingSp, 'sleep', {
+        terrain: 'electric',
+        itemsMap: groundingItemsMap,
+      });
+      expect(sleepIronBall.applied).toBe(false);
+      expect(sleepIronBall.blockedReason).toContain('Campo Elettrico');
+
+      const sleepIronBallOverride = inflictStatus(ironBallBird, flyingSp, 'sleep', {
+        terrain: 'electric',
+        itemsMap: groundingItemsMap,
+        masterOverride: true,
+      });
+      expect(sleepIronBallOverride.applied).toBe(true);
+
+      // Campo Elettrico + Levitazione suppressed by Gas Reagente (grounded -> immune to Sleep)
+      const levitateMon = mkMon({ nickname: 'Gengar', abilityId: 'levitate' });
+      expect(
+        inflictStatus(levitateMon, normalSp, 'sleep', { terrain: 'electric' }).applied,
+      ).toBe(true);
+      expect(
+        inflictStatus(levitateMon, normalSp, 'sleep', {
+          terrain: 'electric',
+          fieldContext: gasFieldCtx,
+        }).applied,
+      ).toBe(false);
+
+      // Campo Psichico + resolveReaction: Palloncino allows reaction move; Ferropalla / Gas+Levitate blocks it; Master override allows it
+      const incomingMove = mkMove({ id: 'azione', nameIt: 'Azione', category: 'Physical' });
+      const reactionClashMove = mkMove({ id: 'attacco-rapido', nameIt: 'Attacco Rapido', category: 'Physical', reaction: 1 });
+
+      const balloonReaction = resolveReaction(
+        'clash',
+        balloonMon,
+        normalSp,
+        normalSp,
+        1,
+        incomingMove,
+        'videogame',
+        testTypeChart,
+        {
+          clashMove: reactionClashMove,
+          terrain: 'psychic',
+          itemsMap: groundingItemsMap,
+          isReactionMove: true,
+        },
+        () => 0.99,
+      );
+      expect(balloonReaction.allowed).toBe(true);
+
+      const ironBallReaction = resolveReaction(
+        'clash',
+        ironBallBird,
+        flyingSp,
+        normalSp,
+        1,
+        incomingMove,
+        'videogame',
+        testTypeChart,
+        {
+          clashMove: reactionClashMove,
+          terrain: 'psychic',
+          itemsMap: groundingItemsMap,
+          isReactionMove: true,
+        },
+        () => 0.99,
+      );
+      expect(ironBallReaction.allowed).toBe(false);
+      expect(ironBallReaction.blockedReason).toContain('Campo Psichico');
+
+      const levitateGasReaction = resolveReaction(
+        'clash',
+        levitateMon,
+        normalSp,
+        normalSp,
+        1,
+        incomingMove,
+        'videogame',
+        testTypeChart,
+        {
+          clashMove: reactionClashMove,
+          terrain: 'psychic',
+          fieldContext: gasFieldCtx,
+          isReactionMove: true,
+        },
+        () => 0.99,
+      );
+      expect(levitateGasReaction.allowed).toBe(false);
+
+      const overrideReaction = resolveReaction(
+        'clash',
+        levitateMon,
+        normalSp,
+        normalSp,
+        1,
+        incomingMove,
+        'videogame',
+        testTypeChart,
+        {
+          clashMove: reactionClashMove,
+          terrain: 'psychic',
+          fieldContext: gasFieldCtx,
+          isReactionMove: true,
+          masterOverride: true,
+        },
+        () => 0.99,
+      );
+      expect(overrideReaction.allowed).toBe(true);
+    });
+
+    it('suppresses Magicscudo, Magidifesa, Levitazione, and Corpochiaro under Gas Reagente on Campo Minato [p. 95] and entry hazards [p. 471, 530, 536, 538]', () => {
+      const normalSp = mkSpecies(['Normal'], 6);
+      const magicGuardMon = mkMon({ nickname: 'Clefable', abilityId: 'magic-guard', currentHp: 8 });
+      const wonderGuardMon = mkMon({ nickname: 'Shedinja', abilityId: 'magidifesa', currentHp: 4 });
+      const levitateMon = mkMon({ nickname: 'Bronzong', abilityId: 'levitate', currentHp: 8 });
+      const clearBodyMon = mkMon({ nickname: 'Metagross', abilityId: 'corpochiaro', currentHp: 8 });
+
+      // Campo Minato direct helper: Magic Guard immune normally, takes 1 damage under Gas Reagente, 0 under Master override
+      expect(getEnvChallengeEntryDamage('minefield', magicGuardMon, ['Normal']).damage).toBe(0);
+      expect(
+        getEnvChallengeEntryDamage('minefield', magicGuardMon, ['Normal'], {
+          fieldContext: gasFieldCtx,
+        }).damage,
+      ).toBe(1);
+      expect(
+        getEnvChallengeEntryDamage('minefield', magicGuardMon, ['Normal'], {
+          fieldContext: gasFieldCtx,
+          masterOverride: true,
+        }).damage,
+      ).toBe(0);
+
+      // Levitoroccia + Punte: Magicscudo and Magidifesa suppressed under Gas Reagente
+      const mgHazards = resolveEntryHazardsOnSwitch(
+        magicGuardMon,
+        normalSp,
+        ['stealth-rock', 'spikes'],
+        testTypeChart,
+        'videogame',
+        { fieldContext: gasFieldCtx },
+      );
+      expect(mgHazards.totalDamage).toBe(2);
+
+      const wgHazards = resolveEntryHazardsOnSwitch(
+        wonderGuardMon,
+        normalSp,
+        ['stealth-rock', 'spikes'],
+        testTypeChart,
+        'videogame',
+        { fieldContext: gasFieldCtx },
+      );
+      expect(wgHazards.totalDamage).toBe(2);
+
+      // Levitazione suppressed under Gas Reagente -> grounded for Punte, Fielepunte, Rete Vischiosa, Campo Minato
+      const levHazards = resolveEntryHazardsOnSwitch(
+        levitateMon,
+        normalSp,
+        ['spikes', 'toxic-spikes', 'sticky-web'],
+        testTypeChart,
+        'videogame',
+        {
+          fieldContext: gasFieldCtx,
+          envChallenge: 'minefield',
+          rng: () => 0.1,
+        },
+      );
+      expect(levHazards.totalDamage).toBe(4); // 1 from Spikes + 2 immediate Poison + 1 from Minefield
+      expect(levHazards.updatedPokemon.statuses.some((s) => s.id === 'poison')).toBe(true);
+      expect(levHazards.dexModifierDelta).toBe(-1);
+
+      // Corpochiaro suppressed under Gas Reagente -> Rete Vischiosa lowers Dexterity
+      const cbNoGas = resolveEntryHazardsOnSwitch(
+        clearBodyMon,
+        normalSp,
+        ['sticky-web'],
+        testTypeChart,
+        'videogame',
+      );
+      expect(cbNoGas.dexModifierDelta).toBe(0);
+
+      const cbUnderGas = resolveEntryHazardsOnSwitch(
+        clearBodyMon,
+        normalSp,
+        ['sticky-web'],
+        testTypeChart,
+        'videogame',
+        { fieldContext: gasFieldCtx },
+      );
+      expect(cbUnderGas.dexModifierDelta).toBe(-1);
+
+      // Fielepunte + Master override bypasses Misty Terrain block
+      const mistyOverrideHazards = resolveEntryHazardsOnSwitch(
+        clearBodyMon,
+        normalSp,
+        ['toxic-spikes'],
+        testTypeChart,
+        'videogame',
+        {
+          terrain: 'misty',
+          masterOverride: true,
+          rng: () => 0.1,
+        },
+      );
+      expect(
+        mistyOverrideHazards.updatedPokemon.statuses.some((s) => s.id === 'poison'),
+      ).toBe(true);
     });
   });
 });

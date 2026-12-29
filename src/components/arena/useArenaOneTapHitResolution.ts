@@ -627,6 +627,11 @@ export function useArenaOneTapHitResolution({
               defenderCover: nextBf.defenderCover,
               envChallenge: nextBf.envChallenge,
               itemsMap: data.itemsMap,
+              activePokemon: collectActiveBattlefieldPokemon({
+                allActiveIds: battleSides.allActiveIds,
+                combatantsById,
+                fallback: [nextAtk, tMon],
+              }),
             },
           });
         }
@@ -939,17 +944,24 @@ export function useArenaOneTapHitResolution({
             tSp,
             targetDmgRoll.finalDamage,
             activeDefenseMode,
-            buildDamageApplicationOptions({
-              attacker: nextAtk,
-              move: selectedMove,
-              damageResult: targetDmgRoll,
-              isZMove: Boolean(
-                targetDmgRoll.isZMove ||
-                  (item.isFirstActiveTarget && batchZMoveActive),
-              ),
-              masterOverride: batchAllowFree,
-              itemsMap: data.itemsMap,
-            }),
+            {
+              ...buildDamageApplicationOptions({
+                attacker: nextAtk,
+                move: selectedMove,
+                damageResult: targetDmgRoll,
+                isZMove: Boolean(
+                  targetDmgRoll.isZMove ||
+                    (item.isFirstActiveTarget && batchZMoveActive),
+                ),
+                masterOverride: batchAllowFree,
+                itemsMap: data.itemsMap,
+              }),
+              activePokemon: collectActiveBattlefieldPokemon({
+                allActiveIds: battleSides.allActiveIds,
+                combatantsById,
+                fallback: [nextAtk, nextTarget],
+              }),
+            },
           );
           nextTarget = dmgApplied.updatedPokemon;
           actualDmg = dmgApplied.actualDamage;
@@ -2003,12 +2015,20 @@ export function useArenaOneTapHitResolution({
         masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
         itemsMap: data.itemsMap,
       });
+      const singleActivePokemon = collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [nextAttacker, nextDefender],
+      });
       const dmgRes = applyDamageToPokemon(
         nextDefender,
         defenderSpecies,
         resolvedDamage.finalDamage,
         activeDefenseMode,
-        singleDmgOpts,
+        {
+          ...singleDmgOpts,
+          activePokemon: singleActivePokemon,
+        },
       );
       nextDefender = dmgRes.updatedPokemon;
       actualDamage = dmgRes.actualDamage;
