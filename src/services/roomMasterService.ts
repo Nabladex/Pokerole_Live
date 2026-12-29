@@ -301,7 +301,10 @@ import {
   type RoomIntentDocument,
   type RoomIntentKind,
   type RoomMapSecretsSnapshotEvent,
+  type RoomTransactionIntentGuard,
 } from './roomClientService';
+
+export type { RoomTransactionIntentGuard } from './roomClientService';
 
 export async function saveRoomMapAsset(
   roomCode: string,
@@ -898,12 +901,6 @@ export async function migrateLegacyRoomPlayersToSubcollection(
 }
 
 
-export interface RoomTransactionIntentGuard {
-  intentRef: DocumentReference<DocumentData>;
-  onAttemptStart?: () => void;
-  onAlreadySettled?: () => void;
-}
-
 export interface RoomTransactionValidationResult {
   ok: boolean;
   reason?: string;
@@ -925,23 +922,6 @@ export interface RoomTransactionOptions {
     playerId: string;
     onRejected?: (reason: string) => void;
   };
-}
-
-async function ensurePendingIntentInTransaction(
-  tx: Transaction,
-  intentGuard?: RoomTransactionIntentGuard,
-): Promise<boolean> {
-  if (!intentGuard) return true;
-  intentGuard.onAttemptStart?.();
-  const intentSnap = await tx.get(intentGuard.intentRef);
-  const rawIntent = intentSnap.exists()
-    ? (intentSnap.data() as Partial<RoomIntentDocument> | undefined)
-    : undefined;
-  if (!intentSnap.exists() || rawIntent?.status !== 'pending') {
-    intentGuard.onAlreadySettled?.();
-    return false;
-  }
-  return true;
 }
 
 interface RoomTransactionHydrationConfig {
@@ -985,15 +965,11 @@ async function runRoomTransaction<T, M = T>(
     upfrontPlayerIds.push(...prefetchedPlayerIds);
   }
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const intentStillPending = await ensurePendingIntentInTransaction(
-      tx,
-      options?.intentGuard,
-    );
-    if (!intentStillPending) return onMissing();
     const loaded = await loadRoomTransactionReads({
       tx,
       code,
       roomRef: ref,
+      intentGuard: options?.intentGuard,
       playerIds: upfrontPlayerIds,
       hydrateAllPlayers: needsAllPlayers,
       resolveAdditionalPlayerIds: hydration?.resolvePlayerIds,
@@ -3947,15 +3923,11 @@ export async function mutateRoomMapStateTransaction(
   }
 
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const intentStillPending = await ensurePendingIntentInTransaction(
-      tx,
-      options?.intentGuard,
-    );
-    if (!intentStillPending) return null;
     const loaded = await loadRoomTransactionReads({
       tx,
       code,
       roomRef: ref,
+      intentGuard: options?.intentGuard,
       includeMapSecrets: !publicOnly,
       secretsRef,
       playerIds: upfrontPlayerIds,
@@ -4133,24 +4105,24 @@ export async function patchRoomMapTokenWithSheetTransaction(
   }
 
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const intentStillPending = await ensurePendingIntentInTransaction(
-      tx,
-      options?.intentGuard,
-    );
-    if (!intentStillPending) {
-      return { ok: false, mapState: null, reason: 'Intento già elaborato.' };
-    }
     const loaded = await loadRoomTransactionReads({
       tx,
       code,
       roomRef: ref,
+      intentGuard: options?.intentGuard,
       includeMapSecrets: !publicOnly,
       secretsRef,
       playerIds: upfrontPlayerIds,
       hydrateAllPlayers,
     });
     if (!loaded.exists) {
-      return { ok: false, mapState: null, reason: 'Stanza non trovata.' };
+      return {
+        ok: false,
+        mapState: null,
+        reason: loaded.intentSettled
+          ? 'Intento già elaborato.'
+          : 'Stanza non trovata.',
+      };
     }
 
     const { existingSecrets, secretsDocExisted } = loaded;
@@ -5021,22 +4993,21 @@ export async function bindRoomPlayerSeatTransaction(
   const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
 
   return runTransaction(getFirebaseDb(), async (tx) => {
-    const intentStillPending = await ensurePendingIntentInTransaction(
-      tx,
-      options?.txOptions?.intentGuard,
-    );
-    if (!intentStillPending) {
-      return { ok: false, reason: 'Intento già elaborato.' };
-    }
     const loaded = await loadRoomTransactionReads({
       tx,
       code,
       roomRef: ref,
+      intentGuard: options?.txOptions?.intentGuard,
       playerIds: [normalizedTargetPlayerId, ...prefetchedSubPlayerIds],
       hydrateAllPlayers: true,
     });
     if (!loaded.exists) {
-      return { ok: false, reason: 'Stanza non trovata.' };
+      return {
+        ok: false,
+        reason: loaded.intentSettled
+          ? 'Intento già elaborato.'
+          : 'Stanza non trovata.',
+      };
     }
     const hydrated = loaded.ctx;
     const rawRoomDoc = hydrated.rawRoomDoc;

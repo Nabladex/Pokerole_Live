@@ -922,9 +922,14 @@ describe('Transactional intent guard and retry settlement reset', () => {
       { intentGuard },
     );
 
-    expect(res.ok).toBe(false);
+    expect(res).toEqual({
+      ok: false,
+      mapState: null,
+      reason: 'Intento già elaborato.',
+    });
     expect(alreadySettledCalled).toBe(true);
-    expect(fs.txReadPaths).toEqual([intentPath]);
+    expect(fs.txReadPaths[0]).toBe(intentPath);
+    expect(fs.txReadPaths).toContain(`rooms/${roomCode}`);
     expect(fs.txWritePaths).toEqual([]);
   });
 
