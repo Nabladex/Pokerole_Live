@@ -19,13 +19,17 @@ import {
   sanitizePlayerTrainerName,
   sanitizePlayerTrainerRank,
   DEFAULT_ROOM_PLAYER_MONEY,
+  MAX_ROOM_PLAYER_IDS,
   PLAYER_BOUNDS,
+  areStringArraysEqual,
   clampNonNegativeBoundedInt,
   findRoomNameConflict,
   generatePatchId,
   isValidRoomCode,
+  mergeRoomPlayerIds,
   normalizeRoomCode,
   sanitizeBoundedInventory,
+  sanitizeRoomPlayerIds,
   stripUndefined,
   type RoomDocument,
   type RoomNameConflict,
@@ -225,6 +229,7 @@ export function isMockedFunction(fn: unknown): boolean {
 /**
  * Pre-legge gli ID documento presenti in `/rooms/{roomCode}/players` prima di
  * aprire una `runTransaction` Firestore (che consente solo `tx.get` su singoli doc).
+ * Propaga gli errori `getDocs` invece di restituire silenziosamente `[]`.
  */
 export async function fetchRoomSubcollectionPlayerIds(
   roomCode: string,
@@ -234,19 +239,38 @@ export async function fetchRoomSubcollectionPlayerIds(
   if (isMockedFunction(runTransaction) && !isMockedFunction(getDocs)) {
     return [];
   }
-  try {
-    const snap = await getDocs(getRoomPlayersCollectionRef(roomCode));
-    const docs = snap?.docs;
-    if (!Array.isArray(docs)) return [];
-    const ids: string[] = [];
-    for (const docSnap of docs) {
-      if (isSafeSubcollectionPlayerId(docSnap?.id)) {
-        ids.push(docSnap.id);
-      }
+  const snap = await getDocs(getRoomPlayersCollectionRef(roomCode));
+  const docs = snap?.docs;
+  if (!Array.isArray(docs)) return [];
+  const ids: string[] = [];
+  for (const docSnap of docs) {
+    if (isSafeSubcollectionPlayerId(docSnap?.id)) {
+      ids.push(docSnap.id);
     }
-    return ids;
-  } catch {
-    return [];
+  }
+  return ids;
+}
+
+export interface PrefetchedRoomSubcollectionPlayerIds {
+  playerIds: string[];
+  error: unknown | null;
+}
+
+/**
+ * Prefetch opzionale per la Wave 1: cattura eventuali errori `getDocs` in modo
+ * che le stanze moderne con indice transazionale `playerIds` sul documento radice
+ * possano comunque idratare tutti i giocatori in Wave 2, mentre le stanze legacy
+ * prive di `playerIds` rilanciano l'errore in `loadRoomTransactionReads` invece
+ * di procedere silenziosamente con una lista vuota.
+ */
+export async function prefetchRoomSubcollectionPlayerIds(
+  roomCode: string,
+): Promise<PrefetchedRoomSubcollectionPlayerIds> {
+  try {
+    const playerIds = await fetchRoomSubcollectionPlayerIds(roomCode);
+    return { playerIds, error: null };
+  } catch (error) {
+    return { playerIds: [], error };
   }
 }
 
@@ -277,6 +301,7 @@ export interface LoadRoomTransactionReadsOptions {
   secretsRef?: DocumentReference<DocumentData>;
   playerIds?: Iterable<string>;
   hydrateAllPlayers?: boolean;
+  prefetchError?: unknown | null;
   resolveAdditionalPlayerIds?: (rawRoomDoc: RoomDocument) => Iterable<string>;
 }
 
@@ -403,6 +428,14 @@ export async function loadRoomTransactionReads(
   }
 
   const rawRoomData = roomSnap.data() as RoomDocument;
+  const hasAuthoritativePlayerIndex = Array.isArray(rawRoomData?.playerIds);
+  if (
+    options.hydrateAllPlayers &&
+    options.prefetchError &&
+    !hasAuthoritativePlayerIndex
+  ) {
+    throw options.prefetchError;
+  }
   const rawRoomDoc = normalizeRoomDocument(rawRoomData);
   const hydratedPlayers: Record<string, RoomPlayerEntry> = {
     ...(rawRoomDoc.players ?? {}),
@@ -449,6 +482,7 @@ export async function loadRoomTransactionReads(
   }
   if (options.hydrateAllPlayers) {
     enqueueWave2(Object.keys(rawRoomDoc.players ?? {}));
+    enqueueWave2(sanitizeRoomPlayerIds(rawRoomDoc.playerIds));
   }
 
   if (wave2PlayerIds.length > 0) {
@@ -874,7 +908,8 @@ export async function joinLiveRoom(params: {
   }
   const uidBoundPlayerId = buildUidBoundPlayerId(authUid);
 
-  const prefetchedSubPlayerIds = await fetchRoomSubcollectionPlayerIds(code);
+  const prefetchedSubPlayers = await prefetchRoomSubcollectionPlayerIds(code);
+  const prefetchedSubPlayerIds = prefetchedSubPlayers.playerIds;
   let pendingUnboundReclaimTarget: {
     playerId: string;
     trainerName: string;
@@ -936,6 +971,7 @@ export async function joinLiveRoom(params: {
         roomRef: ref,
         playerIds: [params.playerId, uidBoundPlayerId, ...prefetchedSubPlayerIds],
         hydrateAllPlayers: true,
+        prefetchError: prefetchedSubPlayers.error,
       });
       if (!loaded.exists) {
         throw new Error('Stanza non trovata. Controlla il codice inserito.');
@@ -1066,6 +1102,8 @@ export async function joinLiveRoom(params: {
       const now = Date.now();
       const patchId = generatePatchId();
       const targetPlayerRef = getRoomPlayerDocRef(code, effectiveId);
+      const currentPlayerIds = sanitizeRoomPlayerIds(hydrated.rawRoomDoc.playerIds);
+      const hasEffectiveIdInIndex = currentPlayerIds.includes(effectiveId);
 
       if (existingEntry) {
         // Voce già salvata: si aggiornano solo i metadati, mai la squadra o il ruolo.
@@ -1101,19 +1139,29 @@ export async function joinLiveRoom(params: {
           updatedAt: now,
           lastPatchId: patchId,
         };
+        let nextPlayerIds = currentPlayerIds;
         if (role === 'master') {
+          nextPlayerIds = mergeRoomPlayerIds(currentPlayerIds, [
+            effectiveId,
+            ...hydrated.subcollectionPlayerIds,
+          ]);
+          const shouldWritePlayerIds =
+            !Array.isArray(hydrated.rawRoomDoc.playerIds) ||
+            !areStringArraysEqual(currentPlayerIds, nextPlayerIds);
           tx.update(
             ref,
             stripUndefined({
               [`players.${effectiveId}.updatedAt`]: now,
               [`players.${effectiveId}.lastPatchId`]: patchId,
               ...(bindAuthUid ? { [`players.${effectiveId}.authUid`]: bindAuthUid } : {}),
+              ...(shouldWritePlayerIds ? { playerIds: nextPlayerIds } : {}),
               updatedAt: now,
             }),
           );
           tx.set(targetPlayerRef, stripUndefined(merged));
         } else {
-          // I giocatori non-Master scrivono solo sul proprio documento subcollection
+          // I giocatori non-Master scrivono sul proprio documento subcollection
+          // e registrano il proprio ID nell'indice `playerIds` sul documento radice se assente.
           if (hydrated.subcollectionPlayerIds.has(effectiveId)) {
             tx.update(
               targetPlayerRef,
@@ -1126,6 +1174,13 @@ export async function joinLiveRoom(params: {
           } else {
             tx.set(targetPlayerRef, stripUndefined(merged));
           }
+          if (!hasEffectiveIdInIndex && currentPlayerIds.length < MAX_ROOM_PLAYER_IDS) {
+            nextPlayerIds = [...currentPlayerIds, effectiveId];
+            tx.update(ref, {
+              playerIds: nextPlayerIds,
+              updatedAt: now,
+            });
+          }
         }
         return {
           ok: true,
@@ -1134,10 +1189,17 @@ export async function joinLiveRoom(params: {
           playerId: effectiveId,
           roomDoc: {
             ...existingDoc,
+            ...(nextPlayerIds.length > 0 ? { playerIds: nextPlayerIds } : {}),
             updatedAt: now,
             players: { ...(existingDoc.players ?? {}), [effectiveId]: merged },
           },
         };
+      }
+
+      if (!hasEffectiveIdInIndex && currentPlayerIds.length >= MAX_ROOM_PLAYER_IDS) {
+        throw new Error(
+          `La stanza ha raggiunto il limite massimo di ${MAX_ROOM_PLAYER_IDS} giocatori.`,
+        );
       }
 
       const entry: RoomPlayerEntry = {
@@ -1161,14 +1223,28 @@ export async function joinLiveRoom(params: {
         lastPatchId: patchId,
       };
 
+      const nextPlayerIds = hasEffectiveIdInIndex
+        ? currentPlayerIds
+        : [...currentPlayerIds, effectiveId];
+
       if (role === 'master') {
+        const masterPlayerIds = mergeRoomPlayerIds(currentPlayerIds, [
+          effectiveId,
+          ...hydrated.subcollectionPlayerIds,
+        ]);
         tx.update(
           ref,
           stripUndefined({
             [`players.${effectiveId}`]: entry,
+            playerIds: masterPlayerIds,
             updatedAt: now,
           }),
         );
+      } else if (!hasEffectiveIdInIndex) {
+        tx.update(ref, {
+          playerIds: nextPlayerIds,
+          updatedAt: now,
+        });
       }
       tx.set(targetPlayerRef, stripUndefined(entry));
 
@@ -1179,6 +1255,7 @@ export async function joinLiveRoom(params: {
         playerId: effectiveId,
         roomDoc: {
           ...existingDoc,
+          playerIds: nextPlayerIds,
           updatedAt: now,
           players: { ...(existingDoc.players ?? {}), [effectiveId]: entry },
         },

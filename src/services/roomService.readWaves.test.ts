@@ -1189,4 +1189,230 @@ describe('Shared parallel transactional read loader (read waves & missing-room s
       ).rejects.toBe(intentErr);
     });
   });
+
+  describe('Transactional root playerIds index hydration & error propagation', () => {
+    it('hydrates subcollection-only players from rawRoomDoc.playerIds in Wave 2 when Wave 1 prefetch misses a concurrent join (zero read-after-write)', async () => {
+      const roomCode = 'PIKA-4821-7K9M-2X4Q';
+      const baseRoom = makeTestRoomDoc({ roomCode });
+      const bobEntry = structuredClone(baseRoom.players.plr_bob);
+      bobEntry.playerId = 'plr_concurrent';
+      bobEntry.authUid = 'concurrent-uid';
+      bobEntry.trainerName = 'ConcurrentAsh';
+      bobEntry.team[0].instanceId = 'concurrent-mon';
+
+      // Root room doc has only host in `players`, but tracks `plr_concurrent` in `playerIds`
+      const indexedRoomDoc: RoomDocument = {
+        ...baseRoom,
+        players: {
+          [baseRoom.hostId]: baseRoom.players[baseRoom.hostId],
+        },
+        playerIds: [baseRoom.hostId, 'plr_concurrent'],
+      };
+      const subcollectionPlayers: Record<string, Record<string, unknown>> = {
+        [baseRoom.hostId]: baseRoom.players[baseRoom.hostId] as unknown as Record<string, unknown>,
+        plr_concurrent: bobEntry as unknown as Record<string, unknown>,
+      };
+
+      // 1. joinLiveRoom sees plr_concurrent in Wave 2 even when Wave 1 prefetch returned []
+      authMocks.authInstance.currentUser = { uid: 'new-joiner-uid' };
+      const probeJoin = setupWaveProbe(roomCode, {
+        roomDoc: indexedRoomDoc,
+        subcollectionPlayers,
+        prefetchedPlayerIds: [],
+      });
+      await expect(
+        joinLiveRoom({
+          roomCode,
+          playerId: 'plr_new_joiner',
+          trainerName: 'ConcurrentAsh',
+          trainerRank: 'rookie',
+        }),
+      ).rejects.toThrow();
+      expect(probeJoin.waves).toHaveLength(2);
+      expect(probeJoin.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeJoin.readAfterWriteViolations).toEqual([]);
+
+      // 2. bindRoomPlayerSeatTransaction sees plr_concurrent in Wave 2 and blocks duplicate seat binding
+      authMocks.authInstance.currentUser = { uid: 'test-anon-uid' };
+      const unboundSeat = structuredClone(baseRoom.players.plr_alice);
+      delete unboundSeat.authUid;
+      const roomWithUnbound: RoomDocument = {
+        ...indexedRoomDoc,
+        playerIds: [baseRoom.hostId, 'plr_alice', 'plr_concurrent'],
+      };
+      const probeBind = setupWaveProbe(roomCode, {
+        roomDoc: roomWithUnbound,
+        subcollectionPlayers: {
+          ...subcollectionPlayers,
+          plr_alice: unboundSeat as unknown as Record<string, unknown>,
+        },
+        prefetchedPlayerIds: [],
+      });
+      const bindRes = await bindRoomPlayerSeatTransaction(
+        roomCode,
+        'plr_alice',
+        'concurrent-uid',
+      );
+      expect(bindRes.ok).toBe(false);
+      expect(probeBind.waves).toHaveLength(2);
+      expect(probeBind.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeBind.readAfterWriteViolations).toEqual([]);
+
+      // 3. mutateRoomMapStateTransaction (allPlayers) hydrates plr_concurrent in Wave 2
+      const probeMap = setupWaveProbe(roomCode, {
+        roomDoc: indexedRoomDoc,
+        subcollectionPlayers,
+        prefetchedPlayerIds: [],
+      });
+      let sawConcurrentInMap = false;
+      const mapRes = await mutateRoomMapStateTransaction(
+        roomCode,
+        (prev) => ({ ...prev, updatedAt: Date.now() }),
+        {
+          publicOnly: true,
+          txValidation: {
+            allPlayers: true,
+            validate: (doc) => {
+              sawConcurrentInMap = Boolean(doc.players.plr_concurrent);
+              return { ok: sawConcurrentInMap };
+            },
+          },
+        },
+      );
+      expect(mapRes).not.toBeNull();
+      expect(sawConcurrentInMap).toBe(true);
+      expect(probeMap.waves).toHaveLength(2);
+      expect(probeMap.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeMap.readAfterWriteViolations).toEqual([]);
+
+      // 4. patchRoomMapTokenWithSheetTransaction (bare pokemon ref) hydrates plr_concurrent in Wave 2
+      const { roomDoc: mapRoomDoc, mapId, pokemonTokenId } = makeRoomWithMapToken(roomCode);
+      const indexedMapRoomDoc: RoomDocument = {
+        ...mapRoomDoc,
+        players: {
+          [mapRoomDoc.hostId]: mapRoomDoc.players[mapRoomDoc.hostId],
+        },
+        playerIds: [mapRoomDoc.hostId, 'plr_concurrent'],
+      };
+      const probeSheet = setupWaveProbe(roomCode, {
+        roomDoc: indexedMapRoomDoc,
+        secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+        subcollectionPlayers,
+        prefetchedPlayerIds: [],
+      });
+      const sheetRes = await patchRoomMapTokenWithSheetTransaction(
+        roomCode,
+        mapId,
+        pokemonTokenId,
+        { x: 12, y: 14 },
+        {
+          kind: 'pokemon',
+          refId: 'concurrent-mon',
+          patch: { currentHp: 4 },
+        },
+        { role: 'master' },
+      );
+      expect(sheetRes.ok).toBe(true);
+      expect(probeSheet.waves).toHaveLength(2);
+      expect(probeSheet.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeSheet.readAfterWriteViolations).toEqual([]);
+      expect(
+        probeSheet.txUpdateCalls.some(
+          (call) => call.path === `rooms/${roomCode}/players/plr_concurrent`,
+        ),
+      ).toBe(true);
+      expect(
+        probeSheet.txUpdateCalls.some(
+          (call) =>
+            call.path === `rooms/${roomCode}` &&
+            Object.keys(call.data).some((k) => k.startsWith('players.plr_concurrent')),
+        ),
+      ).toBe(false);
+
+      // 5. restoreRoomFromSnapshotTransaction hydrates and cleans up plr_concurrent from rawRoomDoc.playerIds
+      const parsedSnap = parseLiveRoomSnapshotJson(
+        exportLiveRoomSnapshotJson(baseRoom),
+      );
+      if (!parsedSnap.ok) {
+        throw new Error(`Unexpected invalid snapshot: ${parsedSnap.error}`);
+      }
+      const probeRestore = setupWaveProbe(roomCode, {
+        roomDoc: indexedRoomDoc,
+        subcollectionPlayers,
+        prefetchedPlayerIds: [],
+      });
+      const restoreRes = await restoreRoomFromSnapshotTransaction(
+        roomCode,
+        parsedSnap.snapshot,
+        { offloadMapAssets: false },
+      );
+      expect(restoreRes.ok).toBe(true);
+      expect(probeRestore.waves).toHaveLength(2);
+      expect(probeRestore.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeRestore.txDeleteCalls).toContain(
+        `rooms/${roomCode}/players/plr_concurrent`,
+      );
+      expect(probeRestore.readAfterWriteViolations).toEqual([]);
+    });
+
+    it('aborts cleanly on legacy rooms without playerIds when getDocs fails, while indexed rooms succeed via Wave 2', async () => {
+      const roomCode = 'PIKA-4821-7K9M-2X4Q';
+      const legacyRoomDoc = makeTestRoomDoc({ roomCode });
+      delete legacyRoomDoc.playerIds;
+      const networkErr = Object.assign(new Error('Network unavailable'), {
+        code: 'unavailable',
+      });
+
+      // Legacy room without playerIds: getDocs failure propagates cleanly (no writes)
+      const probeLegacy = setupWaveProbe(roomCode, {
+        roomDoc: legacyRoomDoc,
+        subcollectionPlayers: {},
+      });
+      firestoreMocks.getDocs.mockRejectedValueOnce(networkErr);
+      await expect(
+        bindRoomPlayerSeatTransaction(roomCode, 'plr_alice', 'uid-new-alice'),
+      ).rejects.toBe(networkErr);
+      expect(probeLegacy.txUpdateCalls).toEqual([]);
+      expect(probeLegacy.txSetCalls).toEqual([]);
+      expect(probeLegacy.readAfterWriteViolations).toEqual([]);
+
+      // Indexed room WITH playerIds: getDocs failure falls back to authoritative rawRoomDoc.playerIds
+      const indexedRoomDoc: RoomDocument = {
+        ...structuredClone(legacyRoomDoc),
+        playerIds: [legacyRoomDoc.hostId, 'plr_alice', 'plr_bob'],
+      };
+      delete indexedRoomDoc.players.plr_alice.authUid;
+      const subPlayers: Record<string, Record<string, unknown>> = {
+        [legacyRoomDoc.hostId]: indexedRoomDoc.players[legacyRoomDoc.hostId] as unknown as Record<string, unknown>,
+        plr_alice: indexedRoomDoc.players.plr_alice as unknown as Record<string, unknown>,
+        plr_bob: indexedRoomDoc.players.plr_bob as unknown as Record<string, unknown>,
+      };
+      const probeIndexed = setupWaveProbe(roomCode, {
+        roomDoc: indexedRoomDoc,
+        subcollectionPlayers: subPlayers,
+      });
+      firestoreMocks.getDocs.mockRejectedValueOnce(networkErr);
+      const res = await bindRoomPlayerSeatTransaction(
+        roomCode,
+        'plr_alice',
+        'uid-new-alice',
+      );
+      expect(res.ok).toBe(true);
+      expect(probeIndexed.waves).toHaveLength(2);
+      expect(probeIndexed.waves[1]).toContain(
+        `rooms/${roomCode}/players/plr_bob`,
+      );
+      expect(probeIndexed.readAfterWriteViolations).toEqual([]);
+    });
+  });
 });

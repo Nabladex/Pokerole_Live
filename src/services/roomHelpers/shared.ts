@@ -151,6 +151,8 @@ export interface RoomDocument {
   roomCode: string;
   hostId: string;
   masterUid?: string;
+  /** Indice transazionale (max 20) degli ID giocatore presenti nella subcollection `/players/{playerId}`. */
+  playerIds?: string[];
   createdAt: number;
   updatedAt: number;
   defenseMode: DefenseRuleMode;
@@ -758,6 +760,62 @@ export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Tra
 export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = strSet(
   'setup introduction appeal results',
 );
+
+export const MAX_ROOM_PLAYER_IDS = 20;
+export const MAX_ROOM_PLAYER_ID_LENGTH = 128;
+
+export function isSafeRoomPlayerIndexId(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length >= 1 &&
+    value.length <= MAX_ROOM_PLAYER_ID_LENGTH &&
+    isSafeRecordKey(value) &&
+    !value.includes('.') &&
+    !value.includes('/')
+  );
+}
+
+export function sanitizeRoomPlayerIds(raw: unknown): string[] {
+  if (!raw || typeof raw !== 'object' || !(Symbol.iterator in raw)) {
+    return [];
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw as Iterable<unknown>) {
+    if (!isSafeRoomPlayerIndexId(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_ROOM_PLAYER_IDS) break;
+  }
+  return out;
+}
+
+export function mergeRoomPlayerIds(
+  existing: unknown,
+  addIds: Iterable<unknown>,
+): string[] {
+  const out = sanitizeRoomPlayerIds(existing);
+  if (out.length >= MAX_ROOM_PLAYER_IDS) return out;
+  const seen = new Set(out);
+  for (const item of addIds) {
+    if (!isSafeRoomPlayerIndexId(item) || seen.has(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_ROOM_PLAYER_IDS) break;
+  }
+  return out;
+}
+
+export function areStringArraysEqual(
+  a: readonly string[],
+  b: readonly string[],
+): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 export const MAX_ROOM_PLAYER_MONEY = 999_999_999;
 const MAX_ROOM_PLAYER_MEGA_CHARGES = 10;

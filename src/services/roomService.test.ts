@@ -10095,7 +10095,16 @@ describe('playerId-first lookup, host reclaim guard, and savedRoomTrainerName pe
       expect(res.role).toBe('player');
       expect(res.roomDoc.players['player-ash'].trainerName).toBe('Ash');
     }
-    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const [, rootUpdateFields] = txUpdate.mock.calls[0] as [
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(rootUpdateFields).sort()).toEqual([
+      'playerIds',
+      'updatedAt',
+    ]);
+    expect(rootUpdateFields.playerIds).toEqual(['player-ash']);
     expect(txSet).toHaveBeenCalledTimes(1);
   });
 
@@ -12220,8 +12229,18 @@ describe('authUid ownership enforcement on room join, reclaim, and Master seat r
       expect(masterReconnect.playerId).toBe('plr_master_host');
       expect(masterReconnect.role).toBe('master');
     }
-    // Non-master reconnect writes only to player subcollection (txSet); Master reconnect writes root (txUpdate) + host subcollection (txSet)
-    expect(txUpdate).toHaveBeenCalledTimes(1);
+    // Non-master reconnect writes player subcollection (txSet) + narrow playerIds index registration (txUpdate);
+    // Master reconnect writes root (txUpdate) + host subcollection (txSet)
+    expect(txUpdate).toHaveBeenCalledTimes(2);
+    const [, playerRootUpdate] = txUpdate.mock.calls[0] as [
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(Object.keys(playerRootUpdate).sort()).toEqual([
+      'playerIds',
+      'updatedAt',
+    ]);
+    expect(playerRootUpdate.playerIds).toEqual(['plr_victim_ash']);
     expect(txSet).toHaveBeenCalledTimes(2);
   });
 

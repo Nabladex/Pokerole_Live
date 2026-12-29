@@ -105,6 +105,7 @@ import {
   applyBagItemInRoomTransaction,
   applyRoomBatonPassSwitchTransaction,
   applyRoomEntryAbilityPromptTransaction,
+  applyRoomTransactionUpdate,
   bindRoomPlayerSeatTransaction,
   buildFreshRoomDocument,
   buildPlayerSyncFirestoreFields,
@@ -121,6 +122,7 @@ import {
   deployRoomMultiKoReplacementsTransaction,
   executeRoomMapActionTransaction,
   fetchRoomMapAsset,
+  fetchRoomSubcollectionPlayerIds,
   grantRoomGroupRewardTransaction,
   joinLiveRoom,
   masterUpdateRoomPlayerPokemonTransaction,
@@ -387,13 +389,14 @@ describe('Player subcollection isolation & mediated room intents', () => {
 
     expect(txSets).toHaveLength(2);
     expect(txSets[0].path).toBe(`rooms/${created.roomCode}`);
+    expect(txSets[0].data.playerIds).toEqual(['master-host']);
     expect(txSets[1].path).toBe(`rooms/${created.roomCode}/players/master-host`);
     expect(txSets[1].data.playerId).toBe('master-host');
     expect(txSets[1].data.role).toBe('master');
     expect(txSets[1].data.authUid).toBe('uid-master');
   });
 
-  it('joinLiveRoom for non-master writes ONLY to UID-bound /rooms/{code}/players/plr_{uid} and never updates root room doc', async () => {
+  it('joinLiveRoom for non-master writes player doc to UID-bound /rooms/{code}/players/plr_{uid} and only registers playerIds on root room doc', async () => {
     const room = makeRoom();
     authMocks.authInstance.currentUser = { uid: 'uid-player-3' };
     const txUpdate = vi.fn();
@@ -424,8 +427,16 @@ describe('Player subcollection isolation & mediated room intents', () => {
     if (res.ok) {
       expect(res.playerId).toBe(expectedUidPlayerId);
       expect(res.roomDoc.players[expectedUidPlayerId]?.trainerName).toBe('Brock');
+      expect(res.roomDoc.playerIds).toEqual([expectedUidPlayerId]);
     }
-    expect(txUpdate).not.toHaveBeenCalled();
+    expect(txUpdate).toHaveBeenCalledTimes(1);
+    const [rootRef, rootPatch] = txUpdate.mock.calls[0] as [
+      { path: string },
+      Record<string, unknown>,
+    ];
+    expect(rootRef.path).toBe('rooms/SUBC-1001');
+    expect(Object.keys(rootPatch).sort()).toEqual(['playerIds', 'updatedAt']);
+    expect(rootPatch.playerIds).toEqual([expectedUidPlayerId]);
     expect(txSet).toHaveBeenCalledTimes(1);
     const [writtenRef, writtenEntry] = txSet.mock.calls[0] as [
       { path: string },
@@ -814,6 +825,7 @@ describe('Player subcollection isolation & mediated room intents', () => {
     let inFlight = 0;
     let peakInFlight = 0;
     const writtenIds: string[] = [];
+    const rootIndexUpdates: Array<Record<string, unknown>> = [];
     const deferredById = new Map<string, () => void>();
 
     firestoreMocks.runTransaction.mockImplementation(async (_db, cb) => {
@@ -822,6 +834,12 @@ describe('Player subcollection isolation & mediated room intents', () => {
       try {
         return await cb({
           get: async (ref: { path: string }) => {
+            if (ref.path === 'rooms/SUBC-1001') {
+              return {
+                exists: () => true,
+                data: () => ({ playerIds: ['player-3'] }),
+              };
+            }
             const pid = ref.path.split('/').pop() ?? '';
             await new Promise<void>((resolve) => {
               deferredById.set(pid, resolve);
@@ -841,7 +859,11 @@ describe('Player subcollection isolation & mediated room intents', () => {
           set: (ref: { path: string }) => {
             writtenIds.push(ref.path.split('/').pop() ?? '');
           },
-          update: vi.fn(),
+          update: (ref: { path: string }, data: Record<string, unknown>) => {
+            if (ref.path === 'rooms/SUBC-1001') {
+              rootIndexUpdates.push(data);
+            }
+          },
         });
       } finally {
         inFlight -= 1;
@@ -885,7 +907,19 @@ describe('Player subcollection isolation & mediated room intents', () => {
 
     const migrated = await migrationPromise;
     expect(peakInFlight).toBe(5);
-    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(8);
+    // 8 per-player migration transactions + 1 root playerIds index sync transaction
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(9);
+    expect(rootIndexUpdates).toHaveLength(1);
+    expect(rootIndexUpdates[0].playerIds).toEqual([
+      'player-3',
+      'player-1',
+      'player-2',
+      'player-4',
+      'player-5',
+      'player-6',
+      'player-7',
+      'player-8',
+    ]);
     // player-3 existed so it must not be written or returned; others returned in input order
     expect(writtenIds).not.toContain('player-3');
     expect(writtenIds).toHaveLength(7);
@@ -1713,11 +1747,14 @@ describe('Player subcollection isolation & mediated room intents', () => {
     expect(firestoreMocks.deleteDoc).not.toHaveBeenCalled();
   });
 
-  it('firestore.rules strictly isolates root updates to Master and guards players/intents subcollections', () => {
-    // Root update must not contain any non-master affectedKeys().hasOnly(...) branch
+  it('firestore.rules strictly isolates root updates to Master (plus narrow playerIds self-registration) and guards players/intents subcollections', () => {
+    // Root update must allow Master or narrow non-master playerIds/updatedAt self-registration only
     const rootRoomBlock = firestoreRulesText.split('match /players/{playerId}')[0];
-    expect(rootRoomBlock).toContain('allow update: if isRoomMaster()');
-    expect(rootRoomBlock).not.toContain('affectedKeys().hasOnly');
+    expect(rootRoomBlock).toContain('isRoomMaster()');
+    expect(rootRoomBlock).toContain('|| isPlayerSelfRegisteringPlayerId();');
+    expect(rootRoomBlock).toContain(
+      "affectedKeys().hasOnly(['playerIds', 'updatedAt'])",
+    );
     // Players & intents subcollections must exist with UID checks
     expect(firestoreRulesText).toContain('match /players/{playerId}');
     expect(firestoreRulesText).toContain('match /intents/{intentId}');
@@ -4683,7 +4720,13 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(h.setsByPath.map((s) => s.path)).toEqual([
         'rooms/SUBC-1001/players/player-offline',
       ]);
-      expect(h.updatesByPath).toHaveLength(0);
+      expect(h.updatesByPath).toHaveLength(1);
+      expect(h.updatesByPath[0].path).toBe('rooms/SUBC-1001');
+      expect(Object.keys(h.updatesByPath[0].fields).sort()).toEqual([
+        'playerIds',
+        'updatedAt',
+      ]);
+      expect(h.updatesByPath[0].fields.playerIds).toContain('player-offline');
     });
 
     it('joinLiveRoom detects trainer name conflicts for subcollection-only players and supports seat reclaim after releaseRoomPlayerSeatTransaction', async () => {
@@ -4807,12 +4850,22 @@ describe('Player subcollection isolation & mediated room intents', () => {
       expect(submittedIntents[0].data.authUid).toBe('uid-new-device');
       expect(submittedIntents[0].data.payload).toEqual({ trainerName: 'Ash' });
       expect(h.setsByPath).toHaveLength(0);
-      expect(h.updatesByPath.map((u) => u.path)).toEqual([
-        'rooms/SUBC-1001/players/player-1',
-        'rooms/SUBC-1001/players/player-1',
-      ]);
-      expect(h.updatesByPath[0].fields.authUid).toBe('uid-new-device');
-      expect(h.updatesByPath[1].fields.authUid).toBeUndefined();
+      const subUpdates = h.updatesByPath.filter(
+        (u) => u.path === 'rooms/SUBC-1001/players/player-1',
+      );
+      const rootUpdates = h.updatesByPath.filter(
+        (u) => u.path === 'rooms/SUBC-1001',
+      );
+      expect(subUpdates).toHaveLength(2);
+      expect(subUpdates[0].fields.authUid).toBe('uid-new-device');
+      expect(subUpdates[1].fields.authUid).toBeUndefined();
+      // Root update (if any) only synchronizes playerIds + updatedAt, never players.*
+      for (const rootUpd of rootUpdates) {
+        expect(Object.keys(rootUpd.fields).sort()).toEqual([
+          'playerIds',
+          'updatedAt',
+        ]);
+      }
       expect(h.subPlayers.get('player-1')?.authUid).toBe('uid-new-device');
       expect(h.subPlayers.get('player-1')?.money).toBe(1250);
       expect(h.subPlayers.get('player-1')?.badges).toBe(3);
@@ -7648,6 +7701,201 @@ describe('targeted player-ID hydration across hot-path transactions (6-player ro
     });
     expect(firestoreMocks.getDocs).toHaveBeenCalledTimes(1);
     expect(hMissing.txUpdateCalls).toHaveLength(0);
+  });
+
+  describe('Transactional root playerIds index, error propagation & root-write guard', () => {
+    it('fetchRoomSubcollectionPlayerIds throws on getDocs errors instead of silently returning []', async () => {
+      const err = Object.assign(new Error('Firestore unavailable'), {
+        code: 'unavailable',
+      });
+      firestoreMocks.getDocs.mockRejectedValueOnce(err);
+      await expect(fetchRoomSubcollectionPlayerIds('SUBC-1001')).rejects.toBe(err);
+    });
+
+    it('applyRoomTransactionUpdate fails fast and never writes a non-Master subcollection player onto /rooms/{code}', () => {
+      const room = makeRoom();
+      // Root room doc only has master-host in `players`
+      const rawRoomDoc: RoomDocument = {
+        ...room,
+        players: { 'master-host': room.players['master-host'] },
+        playerIds: ['master-host', 'plr_sub_only'],
+      };
+      const txUpdate = vi.fn();
+      const txSet = vi.fn();
+      const tx = { update: txUpdate, set: txSet } as unknown as Parameters<
+        typeof applyRoomTransactionUpdate
+      >[0];
+      const roomRef = { type: 'document', path: 'rooms/SUBC-1001' } as unknown as Parameters<
+        typeof applyRoomTransactionUpdate
+      >[1];
+
+      // 1. Unhydrated subcollection-only player MUST fail fast and never write to root
+      expect(() =>
+        applyRoomTransactionUpdate(
+          tx,
+          roomRef,
+          { 'players.plr_sub_only.money': 999, updatedAt: 2000 },
+          {
+            code: 'SUBC-1001',
+            rawRoomDoc,
+            roomDoc: rawRoomDoc,
+            subcollectionPlayerIds: new Set(['master-host']),
+          },
+        ),
+      ).toThrow(/non è stato idratato/);
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(txSet).not.toHaveBeenCalled();
+
+      // 2. Hydrated subcollection player routes to /players/{pid} and never writes players.<pid>.* to root
+      applyRoomTransactionUpdate(
+        tx,
+        roomRef,
+        { 'players.plr_sub_only.money': 999, updatedAt: 2000 },
+        {
+          code: 'SUBC-1001',
+          rawRoomDoc,
+          roomDoc: rawRoomDoc,
+          subcollectionPlayerIds: new Set(['master-host', 'plr_sub_only']),
+        },
+      );
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      expect((txUpdate.mock.calls[0][0] as { path: string }).path).toBe(
+        'rooms/SUBC-1001/players/plr_sub_only',
+      );
+      expect(txUpdate.mock.calls[0][1]).toEqual({ money: 999 });
+
+      // 3. Legacy root-only player (present in rawRoomDoc.players) still writes to root
+      txUpdate.mockClear();
+      applyRoomTransactionUpdate(
+        tx,
+        roomRef,
+        { 'players.master-host.money': 777, updatedAt: 2001 },
+        {
+          code: 'SUBC-1001',
+          rawRoomDoc,
+          roomDoc: rawRoomDoc,
+          subcollectionPlayerIds: new Set(),
+        },
+      );
+      expect(txUpdate).toHaveBeenCalledTimes(1);
+      expect((txUpdate.mock.calls[0][0] as { path: string }).path).toBe(
+        'rooms/SUBC-1001',
+      );
+      expect(txUpdate.mock.calls[0][1]).toEqual({
+        'players.master-host.money': 777,
+        updatedAt: 2001,
+      });
+    });
+
+    it('concurrent joinLiveRoom calls serialize on root playerIds and reject duplicate trainer names', async () => {
+      const base = makeRoom();
+      const rootState: RoomDocument = {
+        ...base,
+        players: { 'master-host': base.players['master-host'] },
+        playerIds: ['master-host'],
+      };
+      const subState = new Map<string, RoomPlayerEntry>([
+        ['master-host', base.players['master-host']],
+      ]);
+
+      // Simulate stale Wave 1 prefetch returning only master-host for BOTH concurrent joins
+      firestoreMocks.getDocs.mockResolvedValue({
+        docs: [{ id: 'master-host', data: () => subState.get('master-host') }],
+      });
+
+      firestoreMocks.runTransaction.mockImplementation(async (_db, cb) =>
+        cb({
+          get: async (ref: { path: string }) => {
+            if (ref.path === 'rooms/SUBC-1001') {
+              return { exists: () => true, data: () => structuredClone(rootState) };
+            }
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path.startsWith(prefix)) {
+              const pid = ref.path.slice(prefix.length);
+              const entry = subState.get(pid);
+              return {
+                exists: () => entry !== undefined,
+                data: () => (entry ? structuredClone(entry) : undefined),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: (ref: { path: string }, data: RoomPlayerEntry) => {
+            const prefix = 'rooms/SUBC-1001/players/';
+            if (ref.path.startsWith(prefix)) {
+              subState.set(ref.path.slice(prefix.length), structuredClone(data));
+            }
+          },
+          update: (ref: { path: string }, patch: Record<string, unknown>) => {
+            if (ref.path === 'rooms/SUBC-1001' && Array.isArray(patch.playerIds)) {
+              rootState.playerIds = [...(patch.playerIds as string[])];
+            }
+          },
+        }),
+      );
+
+      // First player joins as "Brock" and commits playerIds update
+      authMocks.authInstance.currentUser = { uid: 'uid-brock-1' };
+      const firstJoin = await joinLiveRoom({
+        roomCode: 'SUBC-1001',
+        playerId: 'local-1',
+        trainerName: 'Brock',
+        trainerRank: 'rookie',
+      });
+      expect(firstJoin.ok).toBe(true);
+      expect(rootState.playerIds).toEqual(['master-host', 'plr_uid-brock-1']);
+
+      // Second player joins with the same name "Brock" despite stale Wave 1 prefetch:
+      // Wave 2 reads plr_uid-brock-1 from rootState.playerIds and rejects the duplicate name!
+      authMocks.authInstance.currentUser = { uid: 'uid-brock-2' };
+      await expect(
+        joinLiveRoom({
+          roomCode: 'SUBC-1001',
+          playerId: 'local-2',
+          trainerName: 'Brock',
+          trainerRank: 'rookie',
+        }),
+      ).rejects.toThrow(PLAYER_AUTH_MISMATCH_ERROR);
+      expect(rootState.playerIds).toEqual(['master-host', 'plr_uid-brock-1']);
+      expect(subState.has('plr_uid-brock-2')).toBe(false);
+    });
+
+    it('joinLiveRoom rejects new non-Master join when room has reached the 20-player playerIds cap', async () => {
+      const base = makeRoom();
+      const fullIds = Array.from({ length: 20 }, (_, i) => `plr_full_${i}`);
+      const rootState: RoomDocument = {
+        ...base,
+        players: { 'master-host': base.players['master-host'] },
+        playerIds: fullIds,
+      };
+      firestoreMocks.getDocs.mockResolvedValue({ docs: [] });
+      const txUpdate = vi.fn();
+      const txSet = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db, cb) =>
+        cb({
+          get: async (ref: { path: string }) => {
+            if (ref.path === 'rooms/SUBC-1001') {
+              return { exists: () => true, data: () => structuredClone(rootState) };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: txSet,
+          update: txUpdate,
+        }),
+      );
+
+      authMocks.authInstance.currentUser = { uid: 'uid-player-21' };
+      await expect(
+        joinLiveRoom({
+          roomCode: 'SUBC-1001',
+          playerId: 'local-21',
+          trainerName: 'Player21',
+          trainerRank: 'rookie',
+        }),
+      ).rejects.toThrow(/20 giocatori/);
+      expect(txUpdate).not.toHaveBeenCalled();
+      expect(txSet).not.toHaveBeenCalled();
+    });
   });
 });
 
