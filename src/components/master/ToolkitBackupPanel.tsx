@@ -1,7 +1,24 @@
 import { Download, HardDrive, Upload } from 'lucide-react';
+import { formatLocalizedDate, useI18n, type AppLanguage } from '../../i18n';
 import { FileUploadButton } from '../ui/FileUploadButton';
 import { StatusMessage } from '../ui/StatusMessage';
 import type { MasterTabCtx } from './useMasterTabController';
+
+function formatSnapshotExportDate(
+  exportedAt: Date | number | string,
+  lang: AppLanguage,
+  fallback: string,
+): string {
+  try {
+    return formatLocalizedDate(
+      exportedAt,
+      { dateStyle: 'short', timeStyle: 'medium' },
+      lang,
+    );
+  } catch {
+    return fallback;
+  }
+}
 
 export type ToolkitBackupPanelProps = Pick<
   MasterTabCtx,
@@ -29,11 +46,13 @@ export function ToolkitBackupPanel({
   snapshotRestoring,
   snapshotStatusMsg,
 }: ToolkitBackupPanelProps) {
+  const { lang, t } = useI18n();
+
   return (
     <>
       {/* Blocco 3.0-J (E): Backup Campagna — Export / Import Snapshot JSON Stanza Live */}
       <section
-        aria-label="Backup Campagna Snapshot Stanza Live"
+        aria-label={t('master.toolkit.backup.sectionAria')}
         className="pr-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -43,22 +62,30 @@ export function ToolkitBackupPanel({
                 className="h-4 w-4 text-[var(--pr-accent-sky)]"
                 aria-hidden="true"
               />
-              <span>Backup Campagna — Snapshot Stanza Live</span>
+              <span>{t('master.toolkit.backup.title')}</span>
             </h2>
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Salva o ripristina l&apos;intero stato della Stanza Live (giocatori, squadre, selvatici, PNG, diario, prove estese e gara).
+              {t('master.toolkit.backup.subtitle')}
             </p>
           </div>
           {isLive && roomCode && (
             <span className="font-mono-num rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)]">
-              Stanza: {roomCode}
+              {t('master.toolkit.backup.roomBadge', { code: roomCode })}
             </span>
           )}
         </div>
 
         {!isLive ? (
           <div className="pr-panel-inset p-3 text-xs text-[var(--pr-text-muted)]">
-            ℹ️ Sei in modalità <strong className="text-[var(--pr-text)]">Locale</strong>: il backup completo della tua sessione locale è già disponibile nella barra di navigazione in alto con <strong className="text-[var(--pr-text)]">Esporta / Importa JSON</strong>. Connettiti a una Stanza Live come Master per esportare o ripristinare uno Snapshot di gruppo.
+            {t('master.toolkit.backup.localNoticeStart')}
+            <strong className="text-[var(--pr-text)]">
+              {t('master.toolkit.backup.localNoticeMode')}
+            </strong>
+            {t('master.toolkit.backup.localNoticeMid')}
+            <strong className="text-[var(--pr-text)]">
+              {t('master.toolkit.backup.localNoticeAction')}
+            </strong>
+            {t('master.toolkit.backup.localNoticeEnd')}
           </div>
         ) : (
           <div className="pr-panel-inset space-y-3 p-3.5 text-xs">
@@ -72,8 +99,8 @@ export function ToolkitBackupPanel({
                 <Download className="h-4 w-4" aria-hidden="true" />
                 <span>
                   {snapshotExporting
-                    ? 'Esportazione in corso...'
-                    : 'Esporta Snapshot Stanza Live (.json)'}
+                    ? t('master.toolkit.backup.exportingBtn')
+                    : t('master.toolkit.backup.exportBtn')}
                 </span>
               </button>
 
@@ -87,7 +114,7 @@ export function ToolkitBackupPanel({
                   className="h-4 w-4 text-[var(--pr-accent-gold)]"
                   aria-hidden="true"
                 />
-                <span>Importa / Ripristina Snapshot (.json)</span>
+                <span>{t('master.toolkit.backup.importBtn')}</span>
               </FileUploadButton>
             </div>
 
@@ -121,40 +148,54 @@ export function ToolkitBackupPanel({
                   (snap.roomData.campaignJournal?.entries?.length ?? 0) > 0,
               );
               const hasContest = Boolean(snap.roomData.activeContest);
+              const naLabel = t('master.toolkit.backup.na');
               return (
                 <div className="space-y-3 rounded-xl border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-chip-gold-bg)] p-3.5">
                   <div className="font-bold text-[var(--pr-accent-gold-text)]">
-                    ⚠️ Anteprima Snapshot pronto per il ripristino
+                    {t('master.toolkit.backup.previewTitle')}
                   </div>
                   <div className="grid grid-cols-1 gap-1.5 text-[11px] text-[var(--pr-text)] sm:grid-cols-2 lg:grid-cols-3">
                     <div>
-                      Stanza origine:{' '}
+                      {t('master.toolkit.backup.sourceRoomLabel')}{' '}
                       <strong className="font-mono-num text-[var(--pr-accent-gold-text)]">
-                        {snap.sourceRoomCode || 'N/D'}
+                        {snap.sourceRoomCode || naLabel}
                       </strong>
                     </div>
                     <div>
-                      Data export:{' '}
+                      {t('master.toolkit.backup.exportDateLabel')}{' '}
                       <strong className="font-mono-num">
-                        {new Date(snap.exportedAt).toLocaleString('it-IT')}
+                        {formatSnapshotExportDate(snap.exportedAt, lang, naLabel)}
                       </strong>
                     </div>
                     <div>
-                      Giocatori: <strong className="font-mono-num">{playersCount}</strong> •
-                      Selvatici: <strong className="font-mono-num">{wildCount}</strong> •
-                      PNG: <strong className="font-mono-num">{npcCount}</strong>
+                      {t('master.toolkit.backup.playersLabel')}{' '}
+                      <strong className="font-mono-num">{playersCount}</strong> •{' '}
+                      {t('master.toolkit.backup.wildLabel')}{' '}
+                      <strong className="font-mono-num">{wildCount}</strong> •{' '}
+                      {t('master.toolkit.backup.npcLabel')}{' '}
+                      <strong className="font-mono-num">{npcCount}</strong>
                     </div>
                     <div>
-                      Diario Campagna:{' '}
-                      <strong>{hasJournal ? 'Presente' : 'Vuoto'}</strong>
+                      {t('master.toolkit.backup.journalLabel')}{' '}
+                      <strong>
+                        {hasJournal
+                          ? t('master.toolkit.backup.journalPresent')
+                          : t('master.toolkit.backup.journalEmpty')}
+                      </strong>
                     </div>
                     <div>
-                      Gara Pokémon:{' '}
-                      <strong>{hasContest ? 'Attiva nello snapshot' : 'Nessuna'}</strong>
+                      {t('master.toolkit.backup.contestLabel')}{' '}
+                      <strong>
+                        {hasContest
+                          ? t('master.toolkit.backup.contestActive')
+                          : t('master.toolkit.backup.contestNone')}
+                      </strong>
                     </div>
                   </div>
                   <p className="text-[11px] text-[var(--pr-accent-gold-text)]">
-                    Il ripristino sostituirà tutti i dati della stanza corrente mantenendo il codice stanza attuale (<strong>{roomCode}</strong>).
+                    {t('master.toolkit.backup.restoreWarningStart')}
+                    <strong>{roomCode}</strong>
+                    {t('master.toolkit.backup.restoreWarningEnd')}
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -164,8 +205,8 @@ export function ToolkitBackupPanel({
                       className="rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
                     >
                       {snapshotRestoring
-                        ? 'Ripristino in corso...'
-                        : '✅ Conferma Ripristino Snapshot'}
+                        ? t('master.toolkit.backup.restoringBtn')
+                        : t('master.toolkit.backup.confirmRestoreBtn')}
                     </button>
                     <button
                       type="button"
@@ -173,7 +214,7 @@ export function ToolkitBackupPanel({
                       onClick={() => setPendingSnapshot(null)}
                       className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                     >
-                      Annulla
+                      {t('master.toolkit.backup.cancelBtn')}
                     </button>
                   </div>
                 </div>
