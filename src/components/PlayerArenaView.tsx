@@ -50,7 +50,7 @@ export function PlayerArenaView(
     onDismissResolveHitError?: () => void;
   },
 ) {
-  const { lang, t } = useI18n();
+  const { t } = useI18n();
   const ctx = usePlayerArenaController(p);
   const {
     panel,
@@ -73,11 +73,7 @@ export function PlayerArenaView(
 
   return (
     <div className="mx-auto max-w-4xl space-y-4 rounded-2xl p-1 sm:p-2">
-      {lang === 'en' ? (
-        <h1 className="sr-only">{t('playerArena.title')}</h1>
-      ) : (
-        <h1 className="sr-only">Arena di Battaglia</h1>
-      )}
+      <h1 className="sr-only">{t('playerArena.title')}</h1>
       <img
         src={battleSketchImg}
         alt=""

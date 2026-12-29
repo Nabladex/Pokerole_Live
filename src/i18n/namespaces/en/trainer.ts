@@ -11,6 +11,8 @@ export const trainerEnMessages: Record<TrainerTranslationKey, string> = {
   "trainer.tab.milestones": "Badges, Ribbons & Milestones",
   "trainer.decreaseStatAria": "Decrease {label}",
   "trainer.increaseStatAria": "Increase {label}",
+  "trainer.rollCheckAria": "Roll check {label}",
+  "trainer.rollCheckTitle": "Roll check: {label}",
   "trainer.identityHeading": "Trainer Identity",
   "trainer.avatarTitle": "Profile Photo / Map Token",
   "trainer.avatarHint": "Automatically compressed (~10 KB) and also used on linked Map tokens.",

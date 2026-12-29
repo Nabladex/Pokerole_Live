@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { useItalianFallbackLangProps } from '../../i18n';
 import { CheckboxField } from '../ui/CheckboxField';
 import {
   RANK_CONFIGS,
@@ -55,6 +56,7 @@ export function CombatantCard({
   modifierChannels,
   ctx,
 }: CombatantCardProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     data,
     trainer,
@@ -172,7 +174,10 @@ export function CombatantCard({
     );
 
     return (
-      <div className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4">
+      <div
+        {...italianFallbackLangProps}
+        className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span

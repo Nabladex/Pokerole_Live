@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useI18n, type TranslationKey } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import {
   cellKey,
   clampPercent,
@@ -1527,6 +1528,7 @@ export const MapCanvas = memo(function MapCanvas({
 
   return (
     <section
+      {...getLocalizedSubtreeLangProps(lang)}
       aria-label={t('map.canvas.sectionAria')}
       className="flex flex-col overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm"
     >

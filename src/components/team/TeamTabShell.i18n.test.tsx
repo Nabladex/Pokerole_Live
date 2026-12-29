@@ -556,9 +556,14 @@ describe('Team tab shell, helpers, and controller i18n (PR 1/2)', () => {
       expect(enHtml).toContain('1 ready');
       expect(enHtml).toContain('aria-label="Pokémon Team sections"');
       // All four team sub-tabs are migrated: no lang="it" fallback wrapper on root or sub-tabs
+      // (only the unlocalized ManageMovesModal and EvolutionModal <dialog>s emit lang="it" in EN)
       const withoutPreloads = enHtml.replace(/^(?:<link\b[^>]*\/?>)+/i, '');
       expect(withoutPreloads.startsWith('<div class=')).toBe(true);
-      expect(enHtml).not.toContain('lang="it"');
+      const withoutUnlocalizedDialogs = enHtml.replace(
+        /<dialog\b[^>]*\blang="it"[^>]*>[\s\S]*?<\/dialog>/g,
+        '',
+      );
+      expect(withoutUnlocalizedDialogs).not.toContain('lang="it"');
 
       setLanguage('it');
       const itHtml = renderToStaticMarkup(

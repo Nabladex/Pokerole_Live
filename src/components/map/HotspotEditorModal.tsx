@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { MapPin, Trash2, X } from 'lucide-react';
 import { getLocalizedItemCategoryLabel, useI18n } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import { generateMapEntityId } from '../../services/roomHelpers';
 import type {
   ItemCategory,
@@ -52,6 +53,7 @@ export function HotspotEditorModal({
 }: HotspotEditorModalProps) {
   const titleId = useId();
   const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
 
   const [label, setLabel] = useState('');
   const [kind, setKind] = useState<MapHotspotActionKind>('info');
@@ -144,6 +146,7 @@ export function HotspotEditorModal({
 
   return (
     <dialog
+      {...localizedLangProps}
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={handleCancel}

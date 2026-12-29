@@ -12,6 +12,7 @@ import {
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
 } from '../../engine';
+import { useItalianFallbackLangProps } from '../../i18n';
 import {
   D6SuccessIcon,
   MoveCategoryIcon,
@@ -38,6 +39,7 @@ export function TurnBannerTopSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     panel,
     setPanel,
@@ -69,6 +71,7 @@ export function TurnBannerTopSection({
       {/* Banner celebrativo Vittoria! Incontro concluso */}
       {p.victoryBanner && (
         <section
+          {...italianFallbackLangProps}
           role="region"
           aria-label="Vittoria incontro"
           className="pr-card-editorial border-2 border-[var(--pr-accent-emerald)]/65"
@@ -140,6 +143,7 @@ export function TurnBannerTopSection({
       {/* Toast 1-clic Abilità d'Ingresso */}
       {pendingEntryAbilities.length > 0 && (
         <section
+          {...italianFallbackLangProps}
           role="region"
           aria-label="Abilità d'ingresso in attesa"
           className="space-y-2"
@@ -187,6 +191,7 @@ export function TurnBannerTopSection({
 
       {masterReq && (
         <section
+          {...italianFallbackLangProps}
           role="region"
           aria-label="Richiesta del Master in Arena"
           className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
@@ -387,6 +392,7 @@ export function TurnBannerTopSection({
           : null;
         return (
           <section
+            {...italianFallbackLangProps}
             role="region"
             aria-label="Regia Turno — A chi tocca adesso?"
             className={`pr-card space-y-2 p-3 transition-colors ${bannerMeta.containerClass}`}
@@ -583,6 +589,7 @@ export function TurnBannerTopSection({
       {/* Striscia Turni Compatta (Battle HUD) sopra il Campo */}
       {turnTracker?.active && sortedTurnEntries.length > 0 ? (
         <section
+          {...italianFallbackLangProps}
           aria-label="Striscia Turni"
           className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-xs"
         >
@@ -857,6 +864,7 @@ export function KoPivotAlertsSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     panel,
     setPanel,
@@ -881,6 +889,7 @@ export function KoPivotAlertsSection({
         playerMultiKoSlots.length > 0 &&
         p.onDeployMultiKoReplacements && (
           <section
+            {...italianFallbackLangProps}
             role="region"
             aria-label="Subentro rapido Multi-KO"
             className="pr-card-editorial border-2 border-[var(--pr-accent-crimson)]/65"
@@ -970,6 +979,7 @@ export function KoPivotAlertsSection({
       {/* Banner Pivot d'Emergenza (Fuggifuggi / Passoindietro) */}
       {isLocalEmergencyPivot && p.pendingEmergencyPivot && (
         <section
+          {...italianFallbackLangProps}
           role="region"
           aria-label="Uscita d'Emergenza"
           className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
@@ -1018,6 +1028,7 @@ export function KoPivotAlertsSection({
         playerMultiKoSlots.length === 0 &&
         panel !== 'team' && (
           <div
+            {...italianFallbackLangProps}
             className={`pr-card-editorial border-2 ${
               ownsPivotSource && p.pendingPivotSwitch?.isBatonPass
                 ? 'border-[var(--pr-accent-violet)]/65'
@@ -1084,6 +1095,7 @@ export function ReactionAndTurnAlertsSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     setPanel,
     setRolledMoveMeta,
@@ -1104,7 +1116,7 @@ export function ReactionAndTurnAlertsSection({
     <>
       {/* Finestra di Reazione Automatica Live 1-tocco (parallela, non bloccante) */}
       {evaluatedPendingReactions.length > 0 && (
-        <div className="space-y-2.5">
+        <div {...italianFallbackLangProps} className="space-y-2.5">
           {evaluatedPendingReactions.map(({ prompt, permission }) => {
             const succText = prompt.isNeverMiss
               ? 'colpo sicuro'
@@ -1335,6 +1347,7 @@ export function ReactionAndTurnAlertsSection({
         (p.lastMultiTargetSummary.rows.length > 0 ||
           p.lastMultiTargetSummary.redirectionNote) && (
           <section
+            {...italianFallbackLangProps}
             role="status"
             aria-label="Riepilogo colpo multi-bersaglio"
             className="pr-card-editorial border border-[var(--pr-accent-emerald)]/55"
@@ -1407,6 +1420,7 @@ export function ReactionAndTurnAlertsSection({
       {/* Banner 1-tocco Mossa a 2 Turni pronta (Turno 2/2) */}
       {attackerPendingTwoTurn && p.attacker && (
         <section
+          {...italianFallbackLangProps}
           role="region"
           aria-label="Mossa a 2 turni pronta"
           className={`pr-card-editorial border-2 ${

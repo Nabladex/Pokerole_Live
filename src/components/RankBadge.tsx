@@ -1,5 +1,6 @@
 import { RANK_CONFIGS } from '../engine';
 import { getLocalizedRankLabel, useI18n } from '../i18n';
+import { getLocalizedSubtreeLangProps } from '../i18n/unlocalizedLang';
 import type { RankId } from '../types';
 import { RankIcon } from './icons';
 
@@ -17,6 +18,7 @@ export function RankBadge({
   size = 'md',
 }: RankBadgeProps) {
   const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const cfg = RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter;
   const label = getLocalizedRankLabel(cfg.id, lang);
   const iconSize = size === 'sm' ? 13 : 15;
@@ -25,6 +27,7 @@ export function RankBadge({
 
   return (
     <span
+      {...localizedLangProps}
       title={t('badges.rankLabel', { rank: label })}
       className={`font-display inline-flex shrink-0 items-center rounded-md font-bold tracking-wide text-[var(--pr-text)] shadow-xs ${paddingClass}`}
       style={{

@@ -7,6 +7,7 @@ import {
   resolveArenaSwitchInHazards,
 } from '../../engine';
 import {
+  getItalianFallbackLangProps,
   getLocalizedHazardLabel,
   getLocalizedScreenLabel,
   getLocalizedTerrainLabel,
@@ -455,6 +456,7 @@ export function BattlefieldQuickEditSheet({
 
   return (
     <dialog
+      {...getItalianFallbackLangProps(lang)}
       ref={dialogRef}
       aria-labelledby="battlefield-quick-edit-title"
       style={desktopPopoverStyle}

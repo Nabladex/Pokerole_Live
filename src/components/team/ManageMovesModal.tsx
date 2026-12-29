@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useItalianFallbackLangProps } from '../../i18n';
 import { CheckboxField } from '../ui/CheckboxField';
 import { StatusMessage } from '../ui/StatusMessage';
 import { ArrowLeftRight, RotateCcw, Search, X } from 'lucide-react';
@@ -39,6 +40,7 @@ interface PendingSwapState {
 }
 
 export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     derived,
     effectiveMasterMoveOverride,
@@ -219,6 +221,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     <>
       {/* Manage Moves Modal */}
       <dialog
+        {...italianFallbackLangProps}
         ref={movesDialogRef}
         aria-labelledby={movesTitleId}
         onCancel={handleMovesDialogCancel}

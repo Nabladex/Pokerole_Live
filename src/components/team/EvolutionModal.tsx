@@ -1,6 +1,7 @@
 import { Sparkles, X } from 'lucide-react';
 import { RANK_CONFIGS, getInventoryCount } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import { getItalianFallbackLangProps, getLanguage } from '../../i18n';
 import { RankIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
@@ -14,6 +15,7 @@ interface EvolutionModalProps {
 }
 
 export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
+  const italianFallbackLangProps = getItalianFallbackLangProps(getLanguage());
   const {
     evolutionCandidates,
     evolutionItemStatus,
@@ -47,6 +49,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     <>
       {/* Evolution Modal */}
       <dialog
+        {...italianFallbackLangProps}
         ref={evolveDialogRef}
         aria-labelledby={evolveTitleId}
         onCancel={handleEvolveDialogCancel}

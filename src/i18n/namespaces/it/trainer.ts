@@ -9,6 +9,8 @@ export const trainerItMessages = {
   "trainer.tab.milestones": "Medaglie, Fiocchi & Traguardi",
   "trainer.decreaseStatAria": "Riduci {label}",
   "trainer.increaseStatAria": "Aumenta {label}",
+  "trainer.rollCheckAria": "Tira prova {label}",
+  "trainer.rollCheckTitle": "Tira prova: {label}",
   "trainer.identityHeading": "Identità Allenatore",
   "trainer.avatarTitle": "Foto Profilo / Token Mappa",
   "trainer.avatarHint": "Compressa automaticamente (~10 KB) e usata anche sui token collegati in Mappa.",

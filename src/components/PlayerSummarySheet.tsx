@@ -39,6 +39,7 @@ import {
   getLocalizedTypeLabel,
   useI18n,
 } from '../i18n';
+import { getLocalizedSubtreeLangProps } from '../i18n/unlocalizedLang';
 import {
   areAbilityDetailsLoaded,
   ensureAbilityDetails,
@@ -342,6 +343,7 @@ export function PlayerSummarySheet({
 
   return (
     <section
+      {...getLocalizedSubtreeLangProps(lang)}
       aria-label={t('summary.sectionAria', { name: pokemon.nickname })}
       className="grid grid-cols-1 gap-4 lg:grid-cols-[340px_1fr]"
     >
@@ -698,12 +700,12 @@ export function PlayerSummarySheet({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[9px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                      Gestisci strumento tenuto
+                      {t('summary.manageHeldItemTitle')}
                     </span>
                     <button
                       type="button"
                       onClick={() => closeHeldItemPopover(true)}
-                      aria-label="Chiudi menu strumento tenuto"
+                      aria-label={t('summary.closeHeldItemMenuAria')}
                       className="pr-btn-compact inline-flex min-h-6 min-w-6 items-center justify-center rounded text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                     >
                       <X className="h-3 w-3" aria-hidden="true" />
@@ -722,7 +724,7 @@ export function PlayerSummarySheet({
                           className="pr-btn-compact inline-flex min-h-6 shrink-0 items-center gap-1 rounded-md border border-[#B82525]/45 bg-[#B82525]/10 px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:bg-[#B82525]/20"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
-                          <span>Rimuovi</span>
+                          <span>{t('summary.removeHeldItem')}</span>
                         </button>
                       </div>
                       {localizedHeldItemEffect && (
@@ -742,14 +744,14 @@ export function PlayerSummarySheet({
                       accentClassName="accent-[var(--pr-accent-gold)]"
                       className="text-[10px] text-[var(--pr-accent-gold-text)]"
                     >
-                      <span>Override Master (catalogo completo)</span>
+                      <span>{t('summary.heldItemMasterOverride')}</span>
                     </CheckboxField>
                   )}
 
                   {showHeldItemSearch && (
                     <div className="relative">
                       <label htmlFor={heldItemSearchId} className="sr-only">
-                        Cerca strumento tenuto
+                        {t('summary.searchHeldItemLabel')}
                       </label>
                       <Search
                         className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-muted)]"
@@ -762,8 +764,8 @@ export function PlayerSummarySheet({
                         onChange={(e) => setHeldItemQuery(e.target.value)}
                         placeholder={
                           effectiveHeldMasterOverride
-                            ? 'Cerca nel catalogo...'
-                            : 'Cerca nello Zaino...'
+                            ? t('summary.searchHeldCatalogPlaceholder')
+                            : t('summary.searchHeldBagPlaceholder')
                         }
                         className="pr-input w-full py-1 pl-7 pr-6 text-[11px]"
                       />
@@ -771,7 +773,7 @@ export function PlayerSummarySheet({
                         <button
                           type="button"
                           onClick={() => setHeldItemQuery('')}
-                          aria-label="Cancella ricerca strumento tenuto"
+                          aria-label={t('summary.clearHeldSearchAria')}
                           className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
                         >
                           <X className="h-3 w-3" aria-hidden="true" />
@@ -784,10 +786,10 @@ export function PlayerSummarySheet({
                     {visibleEquippableItems.length === 0 ? (
                       <p className="rounded-md border border-dashed border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-2 text-center text-[10px] text-[var(--pr-text-muted)]">
                         {normalizedHeldQuery
-                          ? 'Nessuno strumento corrisponde alla ricerca.'
+                          ? t('summary.noHeldSearchMatch')
                           : effectiveHeldMasterOverride
-                            ? 'Nessuno strumento equipaggiabile trovato.'
-                            : 'Nessuno strumento equipaggiabile nello Zaino.'}
+                            ? t('summary.noHeldEquippableCatalog')
+                            : t('summary.noHeldEquippableBag')}
                       </p>
                     ) : (
                       visibleEquippableItems.map((it) => {
@@ -809,7 +811,9 @@ export function PlayerSummarySheet({
                           >
                             <span className="min-w-0 truncate">
                               {itemName}
-                              {it.tradeEvolutionItem ? ' (Scambio)' : ''}
+                              {it.tradeEvolutionItem
+                                ? t('summary.tradeEvoSuffix')
+                                : ''}
                             </span>
                             <span className="font-mono-num flex shrink-0 items-center gap-1 text-[10px]">
                               {qty > 0 ? (
@@ -818,7 +822,7 @@ export function PlayerSummarySheet({
                                 </span>
                               ) : (
                                 <span className="text-[9px] text-[var(--pr-text-muted)]">
-                                  Catalogo
+                                  {t('summary.catalogBadge')}
                                 </span>
                               )}
                               {isCurrent && (
@@ -849,7 +853,7 @@ export function PlayerSummarySheet({
                   <button
                     type="button"
                     onClick={() => setHeldItemFeedbackState(null)}
-                    aria-label="Chiudi avviso strumento tenuto"
+                    aria-label={t('summary.closeHeldItemFeedbackAria')}
                     className="pr-btn-compact inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded opacity-75 hover:opacity-100"
                   >
                     <X className="h-3 w-3" aria-hidden="true" />
@@ -1053,7 +1057,7 @@ export function PlayerSummarySheet({
                           skill: 'none',
                         })
                       }
-                      title={`Tira prova: ${attrLabel}`}
+                      title={t('summary.rollCheckTitle', { label: attrLabel })}
                       className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all"
                     >
                       {barContent}
@@ -1116,7 +1120,7 @@ export function PlayerSummarySheet({
                           skill: key,
                         })
                       }
-                      title={`Tira prova: ${skillLabel}`}
+                      title={t('summary.rollCheckTitle', { label: skillLabel })}
                       className="group flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-white/15"
                     >
                       {rowContent}
@@ -1333,7 +1337,7 @@ export function PlayerSummarySheet({
                         skill: 'none',
                       })
                     }
-                    title={`Tira prova: ${socialLabel}`}
+                    title={t('summary.rollCheckTitle', { label: socialLabel })}
                     className="pr-social-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left shadow-2xs transition-all hover:brightness-110"
                   >
                     {socialContent}

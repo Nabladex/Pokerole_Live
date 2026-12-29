@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, RotateCcw, ShieldAlert, X } from 'lucide-react';
+import { useItalianFallbackLangProps } from '../../i18n';
 import { useModalDialog } from '../ui/useModalDialog';
 import {
   STATUS_LABELS_IT,
@@ -62,6 +63,7 @@ export function CombatantQuickEditSheet({
   onClose,
   ctx,
 }: CombatantQuickEditSheetProps) {
+  const italianFallbackLangProps = useItalianFallbackLangProps();
   const {
     data,
     trainer,
@@ -406,6 +408,7 @@ export function CombatantQuickEditSheet({
 
   return (
     <dialog
+      {...italianFallbackLangProps}
       ref={dialogRef}
       role="dialog"
       aria-labelledby="quick-edit-sheet-title"

@@ -17,6 +17,7 @@ import {
   getLocalizedTypeLabel,
   useI18n,
 } from '../../i18n';
+import { getLocalizedSubtreeLangProps } from '../../i18n/unlocalizedLang';
 import {
   formatCoordLabel,
   getVisibleMapHotspots,
@@ -172,6 +173,7 @@ export const MapSidebar = memo(function MapSidebar({
   onEditHotspot,
 }: MapSidebarProps) {
   const { lang, t } = useI18n();
+  const localizedLangProps = getLocalizedSubtreeLangProps(lang);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<{
     tokenId: string;
@@ -260,6 +262,7 @@ export const MapSidebar = memo(function MapSidebar({
 
   return (
     <aside
+      {...localizedLangProps}
       aria-label={t('map.sidebar.asideAria')}
       className="flex flex-col gap-3"
     >
