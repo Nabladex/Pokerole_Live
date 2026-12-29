@@ -1242,6 +1242,10 @@ export const useRoomStore = create<RoomStoreState>()(
         setOnlineStatus: (online) => {
           const cur = get();
           if (!online) {
+            if (loadedRuntimeActions) {
+              loadedRuntimeActions.setOnlineStatus(false);
+              return;
+            }
             loadedRuntimeModule?.cancelReconnectRetryTimer();
             const nextStatus: RoomConnectionStatus =
               cur.roomCode &&
@@ -1265,6 +1269,7 @@ export const useRoomStore = create<RoomStoreState>()(
 
           set({ isOnline: true });
           void getRuntimeActionsOrSetError(set, get).then((runtime) => {
+            if (!get().isOnline) return;
             runtime?.setOnlineStatus(true);
           });
         },
