@@ -1,9 +1,10 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import {
   CheckCircle2,
   Circle,
   MapPin,
   ScrollText,
+  Search,
   Target,
   X,
 } from 'lucide-react';
@@ -29,6 +30,16 @@ interface CampaignJournalDialogProps {
   open: boolean;
   onClose: () => void;
 }
+
+type JournalCategoryFilter = 'all' | CampaignJournalEntry['category'];
+
+const JOURNAL_CATEGORY_ORDER: ReadonlyArray<CampaignJournalEntry['category']> = [
+  'note',
+  'recap',
+  'npc',
+  'location',
+  'quest',
+];
 
 const CATEGORY_META: Record<
   CampaignJournalEntry['category'],
@@ -93,6 +104,9 @@ export function CampaignJournalDialog({
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
+  const [categoryFilter, setCategoryFilter] =
+    useState<JournalCategoryFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const localJournal = useGameStore((s) => s.campaignJournal);
   const uiRole = useGameStore((s) => s.uiRole);
@@ -121,6 +135,37 @@ export function CampaignJournalDialog({
 
   const activeObjectives = journal.objectives.filter((o) => !o.completed);
   const completedObjectives = journal.objectives.filter((o) => o.completed);
+  const categoryCounts: Record<CampaignJournalEntry['category'], number> = {
+    note: 0,
+    recap: 0,
+    npc: 0,
+    location: 0,
+    quest: 0,
+  };
+  for (const entry of journal.entries) {
+    categoryCounts[entry.category] += 1;
+  }
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const hasActiveFilter = categoryFilter !== 'all' || normalizedSearch.length > 0;
+  const filteredEntries = journal.entries.filter((entry) => {
+    if (categoryFilter !== 'all' && entry.category !== categoryFilter) {
+      return false;
+    }
+    if (!normalizedSearch) {
+      return true;
+    }
+    const meta = CATEGORY_META[entry.category] ?? CATEGORY_META.note;
+    const categoryLabel = t(meta.labelKey).toLowerCase();
+    return (
+      entry.title.toLowerCase().includes(normalizedSearch) ||
+      entry.body.toLowerCase().includes(normalizedSearch) ||
+      categoryLabel.includes(normalizedSearch)
+    );
+  });
+  const handleResetFilters = () => {
+    setCategoryFilter('all');
+    setSearchQuery('');
+  };
   const isEmpty =
     !journal.pinnedSummary.trim() &&
     journal.objectives.length === 0 &&
@@ -302,53 +347,134 @@ export function CampaignJournalDialog({
 
               {journal.entries.length > 0 && (
                 <section aria-label={t('journal.entriesAriaLabel')} className="space-y-2.5">
-                  <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                    <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{t('journal.entriesTitle', { count: journal.entries.length })}</span>
-                  </h3>
-                  <div className="space-y-2.5">
-                    {journal.entries.map((entry) => {
-                      const meta = CATEGORY_META[entry.category] ?? CATEGORY_META.note;
-                      const formattedDate = formatJournalDate(entry.updatedAt, lang);
-                      return (
-                        <article
-                          key={entry.id}
-                          className="pr-card-editorial"
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-display flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                      <ScrollText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t('journal.entriesTitle', { count: journal.entries.length })}</span>
+                    </h3>
+                    {hasActiveFilter && (
+                      <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
+                        {filteredEntries.length} di {journal.entries.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-pressed={categoryFilter === 'all'}
+                        onClick={() => setCategoryFilter('all')}
+                        className={`min-h-6 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          categoryFilter === 'all'
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]'
+                        }`}
+                      >
+                        Tutte ({journal.entries.length})
+                      </button>
+                      {JOURNAL_CATEGORY_ORDER.map((category) => {
+                        const meta = CATEGORY_META[category];
+                        const isActive = categoryFilter === category;
+                        return (
+                          <button
+                            key={category}
+                            type="button"
+                            aria-pressed={isActive}
+                            onClick={() => setCategoryFilter(category)}
+                            className={`min-h-6 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                              isActive
+                                ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]'
+                            }`}
+                          >
+                            {t(meta.labelKey)} ({categoryCounts[category]})
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="relative w-full sm:w-56">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--pr-text-subtle)]"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Cerca nelle voci..."
+                        aria-label="Cerca nelle voci del diario"
+                        className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery('')}
+                          aria-label="Pulisci ricerca"
+                          className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]"
                         >
-                          <div className="p-3.5">
-                            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
-                                  style={{
-                                    borderColor: `color-mix(in oklab, ${meta.color} 45%, transparent)`,
-                                    backgroundColor: `color-mix(in oklab, ${meta.color} 14%, transparent)`,
-                                    color: meta.color,
-                                  }}
-                                >
-                                  <CategoryIcon category={entry.category} />
-                                  <span>{t(meta.labelKey)}</span>
-                                </span>
-                                <h4 className="font-display text-sm font-bold text-[var(--pr-text)]">
-                                  {entry.title}
-                                </h4>
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {filteredEntries.length === 0 ? (
+                    <div className="pr-panel-inset space-y-2 border-dashed border-[var(--pr-border-strong)] px-4 py-6 text-center">
+                      <p className="text-xs text-[var(--pr-text-muted)]">
+                        Nessuna voce corrisponde ai filtri attivi.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="pr-btn-secondary inline-flex min-h-6 items-center gap-1 px-3 py-1.5 text-xs"
+                      >
+                        Mostra tutte le voci
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5">
+                      {filteredEntries.map((entry) => {
+                        const meta = CATEGORY_META[entry.category] ?? CATEGORY_META.note;
+                        const formattedDate = formatJournalDate(entry.updatedAt, lang);
+                        return (
+                          <article
+                            key={entry.id}
+                            className="pr-card-editorial"
+                          >
+                            <div className="p-3.5">
+                              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide"
+                                    style={{
+                                      borderColor: `color-mix(in oklab, ${meta.color} 45%, transparent)`,
+                                      backgroundColor: `color-mix(in oklab, ${meta.color} 14%, transparent)`,
+                                      color: meta.color,
+                                    }}
+                                  >
+                                    <CategoryIcon category={entry.category} />
+                                    <span>{t(meta.labelKey)}</span>
+                                  </span>
+                                  <h4 className="font-display text-sm font-bold text-[var(--pr-text)]">
+                                    {entry.title}
+                                  </h4>
+                                </div>
+                                {formattedDate && (
+                                  <span className="font-mono-num text-[11px] text-[var(--pr-text-subtle)]">
+                                    {formattedDate}
+                                  </span>
+                                )}
                               </div>
-                              {formattedDate && (
-                                <span className="font-mono-num text-[11px] text-[var(--pr-text-subtle)]">
-                                  {formattedDate}
-                                </span>
+                              {entry.body.trim() && (
+                                <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--pr-text-muted)]">
+                                  {entry.body.trim()}
+                                </p>
                               )}
                             </div>
-                            {entry.body.trim() && (
-                              <p className="whitespace-pre-wrap text-xs leading-relaxed text-[var(--pr-text-muted)]">
-                                {entry.body.trim()}
-                              </p>
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
               )}
             </>
