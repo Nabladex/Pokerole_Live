@@ -714,7 +714,7 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     is_up = bool(re.search(r"\b(aumenta|aumentano|aumentare|incrementa|incrementare)\b", s))
     is_down = bool(re.search(r"\b(riduce|riducono|ridurre|diminuisce|diminuiscono|diminuire|abbassa|abbassare|cala|calare)\b", s))
     m_acc_penalty = re.search(
-        r"\brimuov(?:e|ono|ere)\s+(\d+)\s+success[oi]\s+da\s+tutti\s+i\s+tiri\s+di\s+precisione\b",
+        r"\brimuov(?:e|ono|ere)\s+(\d+)\s+success[oi]\s+(?:da|a)\s+tutti\s+i\s+tiri\s+(?:di\s+)?precisione\b",
         s,
     )
     if not (is_up or is_down or m_acc_penalty):
@@ -794,7 +794,7 @@ def parse_status_from_text(clause: str) -> str | None:
         return "burn1"
     if re.search(r"paraliz", s):
         return "paralysis"
-    if re.search(r"intossic|avvelenament\w*\s*grav", s):
+    if re.search(r"intossic|avvelenament\w*\s*grav|gravemente\s+avvelenat\w*", s):
         return "badlyPoisoned"
     if re.search(r"avvelen", s):
         return "poison"
@@ -804,6 +804,8 @@ def parse_status_from_text(clause: str) -> str | None:
         return "confusion"
     if re.search(r"congel|gela", s):
         return "frozen"
+    if re.search(r"infatuat\w*", s):
+        return "infatuation"
     return None
 
 
@@ -832,7 +834,9 @@ def parse_move_mechanics(
         or re.search(r"^cura\s", eff_low)
     ):
         target = "self"
-    elif re.search(r"bersaglia il campo|sul campo|meteo|lato dell'utilizzatore|lato dell'avversario|trappola", eff_low):
+    elif re.match(r"^(?:bersaglio\s+singolo|bersaglia\s+avversario\s+casuale)\b", eff_low):
+        target = "single"
+    elif re.search(r"bersaglia il campo|sul campo|meteo|lato dell'utilizzatore|lato dell'avversario|\btrappol[ae]\b", eff_low):
         target = "battlefield"
     elif re.search(r"un alleato|bersaglia un alleato", eff_low):
         target = "ally"
@@ -933,7 +937,7 @@ def parse_move_mechanics(
         if chance_matches:
             for cm in chance_matches:
                 dice = int(cm.group(1))
-                clause = cm.group(2).strip()
+                clause = re.sub(r"^[,;:\-–—\s]+", "", cm.group(2)).strip()
                 st = parse_status_from_text(clause)
                 sc_list = parse_stat_change_phrase(clause)
                 desc_clause = clause[:1].upper() + clause[1:] if clause else sent
@@ -965,17 +969,18 @@ def parse_move_mechanics(
         )
         if has_conditional and not re.search(r"\bquando\s+inizia\s+a\s+caricarsi\b", slow):
             # Avoid misparsing conditional / explanatory clauses like "se il bersaglio..." unless it's guaranteed status
-            if not re.search(r"^(?:paralizza|addormenta|confonde|avvelena|intossica|infligge)", slow):
+            if not re.search(r"^(?:paralizza|addormenta|confond[ei]|avvelena|intossica|infligg[ei])", slow):
                 continue
 
         # Guaranteed status check
         if guaranteed_status is None:
             m_g = re.search(
-                r"\b(infligge\s+(?:bruciatura(?:\s+di\s+\d+°?\s*grado)?|paralisi|avvelenamento|intossicazione|sonno|congelamento|confusione)|"
-                r"paralizza(?:\s+il\s+bersaglio)?|addormenta(?:\s+il\s+bersaglio)?|confonde(?:\s+il\s+bersaglio)?|avvelena(?:\s+il\s+bersaglio)?)\b",
+                r"\b(infligg[ei]\s+(?:bruciatura(?:\s+di\s+\d+°?\s*grado)?|paralisi|avvelenamento|intossicazione|sonno|congelamento|confusione)|"
+                r"paralizza(?:\s+il\s+bersaglio)?|addormenta(?:\s+il\s+bersaglio)?|confond[ei](?:\s+il\s+bersaglio)?|avvelena(?:\s+il\s+bersaglio)?|"
+                r"diventa\s+infatuat\w*)\b",
                 slow,
             )
-            if m_g and not re.search(r"non infligge|immune|cura", slow):
+            if m_g and not slow.startswith("*") and not re.search(r"non infligg[ei]|immune|cura|con\s+attributi\s+aumentati", slow):
                 st = parse_status_from_text(m_g.group(0))
                 if st and st != "flinch":
                     guaranteed_status = st

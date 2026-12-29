@@ -144,6 +144,7 @@ interface ExtractorTestResult {
   isRanged?: boolean;
   healHp?: number;
   costsWillPoint?: boolean;
+  guaranteedStatus?: string;
   statChanges?: Array<{ target: string; stat: string; delta: number }>;
   chanceEffects?: Array<{
     dice: number;
@@ -292,6 +293,50 @@ describe('moves.json repaired Corebook v3.0 ITA entries and stub guard', () => {
       .map((move) => move.id);
 
     expect(collapsedStubs).toEqual([]);
+  });
+
+  it('preserves repaired guaranteedStatus, fielepunte chanceEffects, and accuracy statChanges in public/data/moves.json', () => {
+    const expectedGuaranteedStatus: ReadonlyArray<readonly [string, string]> = [
+      ['fuocofatuo', 'burn1'],
+      ['marchiatura', 'burn3'],
+      ['fiammabam', 'burn1'],
+      ['stordiraggio', 'confusion'],
+      ['attrazione', 'infatuation'],
+    ];
+
+    for (const [id, status] of expectedGuaranteedStatus) {
+      const move = movesById.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      expect(
+        move?.guaranteedStatus,
+        `${id} must have guaranteedStatus "${status}"`,
+      ).toBe(status);
+    }
+
+    const fielepunte = movesById.get('fielepunte');
+    expect(fielepunte).toBeDefined();
+    expect(fielepunte?.chanceEffects).toEqual([
+      {
+        dice: 1,
+        descriptionIt:
+          '1 Dado Opp.: Se ha successo, sono invece gravemente avvelenati',
+        status: 'badlyPoisoned',
+      },
+    ]);
+
+    for (const id of [
+      'sand-attack',
+      'smokescreen',
+      'flash',
+      'cinesi',
+      'fangata',
+    ] as const) {
+      const move = movesById.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      expect(move?.statChanges, `${id} must apply -1 foe accuracy`).toEqual([
+        { target: 'foe', stat: 'accuracy', delta: -1 },
+      ]);
+    }
   });
 });
 
@@ -502,5 +547,119 @@ describe('scripts/extract_pokerole_ita.py parse_move_mechanics regression tests'
     });
     expect(missingHeader.ok).toBe(false);
     expect(missingHeader.error).toContain('Cantoantico');
+  });
+
+  it('extracts guaranteedStatus, fielepunte badlyPoisoned chanceEffects, and accuracy statChanges for all 11 repaired moves', () => {
+    const guaranteedStatusCases: ReadonlyArray<readonly [string, string]> = [
+      ['fuocofatuo', 'burn1'],
+      ['marchiatura', 'burn3'],
+      ['fiammabam', 'burn1'],
+      ['stordiraggio', 'confusion'],
+      ['attrazione', 'infatuation'],
+    ];
+    const accuracyDebuffIds = [
+      'sand-attack',
+      'smokescreen',
+      'flash',
+      'cinesi',
+      'fangata',
+    ] as const;
+
+    const allIds = [
+      ...guaranteedStatusCases.map(([id]) => id),
+      'fielepunte',
+      ...accuracyDebuffIds,
+      'fiamminvidia',
+    ];
+
+    const inputs: ExtractorTestInput[] = allIds.map((id) => {
+      const move = movesById.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      return {
+        nameIt: move!.nameIt,
+        moveType: move!.type,
+        category: move!.category,
+        effectIt: move!.effectIt,
+        iconLines: [],
+      };
+    });
+
+    const results = runParseMoveMechanics(inputs);
+
+    for (let i = 0; i < guaranteedStatusCases.length; i++) {
+      const entry = guaranteedStatusCases[i];
+      const res = results[i];
+      expect(entry).toBeDefined();
+      expect(res).toBeDefined();
+      expect(
+        res?.guaranteedStatus,
+        `${entry![0]} must parse guaranteedStatus "${entry![1]}"`,
+      ).toBe(entry![1]);
+    }
+
+    const fielepunteRes = results[guaranteedStatusCases.length];
+    expect(fielepunteRes).toBeDefined();
+    expect(fielepunteRes?.target).toBe('battlefield');
+    expect(fielepunteRes?.chanceEffects).toEqual([
+      {
+        dice: 1,
+        descriptionIt:
+          '1 Dado Opp.: Se ha successo, sono invece gravemente avvelenati',
+        status: 'badlyPoisoned',
+      },
+    ]);
+
+    const accStartIdx = guaranteedStatusCases.length + 1;
+    for (let i = 0; i < accuracyDebuffIds.length; i++) {
+      const id = accuracyDebuffIds[i];
+      const res = results[accStartIdx + i];
+      expect(res).toBeDefined();
+      expect(
+        res?.statChanges,
+        `${id} must parse -1 foe accuracy statChange`,
+      ).toEqual([{ target: 'foe', stat: 'accuracy', delta: -1 }]);
+    }
+
+    // Conditional status clause (*Infliggi Bruciatura ... con Attributi Aumentati) must not become guaranteedStatus
+    const fiamminvidiaRes = results[accStartIdx + accuracyDebuffIds.length];
+    expect(fiamminvidiaRes).toBeDefined();
+    expect(fiamminvidiaRes?.guaranteedStatus).toBeUndefined();
+  });
+
+  it('parses opening single-target clauses as single even with secondary field/ally/intrappolato text while preserving legitimate battlefield and ally targets', () => {
+    const targetCases: ReadonlyArray<readonly [string, string]> = [
+      ['tuono', 'single'],
+      ['fragortempo', 'single'],
+      ['baraonda', 'single'],
+      ['coro', 'single'],
+      ['sferapolline', 'single'],
+      ['pioggiadanza', 'battlefield'],
+      ['fielepunte', 'battlefield'],
+      ['altruismo', 'ally'],
+    ];
+
+    const inputs: ExtractorTestInput[] = targetCases.map(([id]) => {
+      const move = movesById.get(id);
+      expect(move, `Expected move ${id} to exist`).toBeDefined();
+      return {
+        nameIt: move!.nameIt,
+        moveType: move!.type,
+        category: move!.category,
+        effectIt: move!.effectIt,
+        iconLines: [],
+      };
+    });
+
+    const results = runParseMoveMechanics(inputs);
+
+    for (let i = 0; i < targetCases.length; i++) {
+      const entry = targetCases[i];
+      const res = results[i];
+      expect(entry).toBeDefined();
+      expect(res).toBeDefined();
+      expect(res?.target, `${entry![0]} must parse target "${entry![1]}"`).toBe(
+        entry![1],
+      );
+    }
   });
 });
