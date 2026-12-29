@@ -30,6 +30,13 @@ import {
   type GroupRewardPayload,
 } from '../engine';
 import {
+  MAX_PLAYER_ARENA_LOG_TEXT_BYTES,
+  PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS,
+  PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS,
+  PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+  sanitizeAndClampPlayerArenaLogText,
+} from './roomHelpers/combatValidation';
+import {
   clampPokemonCombatVitals,
 } from './roomHelpers/normalize';
 import { formatLocalizedTime } from '../i18n/locale';
@@ -5528,13 +5535,20 @@ export function subscribeToRoomIntents(
 // are imported from `./roomHelpers` (`isPokemonOwnedByPlayerInRoomDoc`,
 // `isPlayerActiveBattleParticipantInRoomDoc`) so client and Master rules stay in sync.
 
-const PLAYER_SAFE_ARENA_LOG_KINDS: ReadonlySet<CombatLogEntry['kind']> = new Set([
-  'info',
-  'check',
-  'reaction',
-]);
+const PLAYER_SAFE_ARENA_LOG_KINDS: ReadonlySet<CombatLogEntry['kind']> = new Set(
+  PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+);
 
-const MAX_PLAYER_ARENA_LOG_TEXT_LENGTH = 240;
+const PLAYER_ACTIVE_BATTLE_ARENA_LOG_KIND_SET: ReadonlySet<
+  CombatLogEntry['kind']
+> = new Set(PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS);
+
+const PLAYER_ALLOWED_ARENA_APPEND_LOG_KIND_SET: ReadonlySet<
+  CombatLogEntry['kind']
+> = new Set(PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS);
+
+const MAX_PLAYER_ARENA_LOG_TEXT_LENGTH = MAX_PLAYER_ARENA_LOG_TEXT_BYTES;
+const MAX_PLAYER_REACTION_SUMMARY_LENGTH = 240;
 const MAX_PLAYER_REACTION_SUCCESSES = 20;
 const MAX_PLAYER_REACTION_DAMAGE_REDUCTION = 20;
 const MAX_PLAYER_CLASH_DAMAGE_TO_ATTACKER = 3;
@@ -5558,25 +5572,11 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function stripControlChars(raw: string): string {
-  let out = '';
-  for (let i = 0; i < raw.length; i += 1) {
-    const code = raw.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      out += ' ';
-    } else {
-      out += raw[i];
-    }
-  }
-  return out;
-}
-
 function sanitizePlayerArenaText(
   raw: unknown,
   maxLength: number = MAX_PLAYER_ARENA_LOG_TEXT_LENGTH,
 ): string {
-  if (typeof raw !== 'string') return '';
-  return stripControlChars(raw).trim().slice(0, maxLength).trim();
+  return sanitizeAndClampPlayerArenaLogText(raw, maxLength);
 }
 
 function attributePlayerArenaLogText(text: string, trainerName?: string): string {
@@ -5587,8 +5587,10 @@ function attributePlayerArenaLogText(text: string, trainerName?: string): string
     return cleanText;
   }
   const prefix = `${cleanName}: `;
-  const maxBody = Math.max(0, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH - prefix.length);
-  return `${prefix}${cleanText.slice(0, maxBody)}`.trim();
+  return sanitizePlayerArenaText(
+    `${prefix}${cleanText}`,
+    MAX_PLAYER_ARENA_LOG_TEXT_LENGTH,
+  );
 }
 
 function sanitizePlayerOptionalLogEntry(
@@ -5665,7 +5667,7 @@ function sanitizePlayerReactionResolution(
 
   const summary =
     raw.summary !== undefined
-      ? sanitizePlayerArenaText(raw.summary, MAX_PLAYER_ARENA_LOG_TEXT_LENGTH)
+      ? sanitizePlayerArenaText(raw.summary, MAX_PLAYER_REACTION_SUMMARY_LENGTH)
       : '';
 
   const resolution: ResolvePendingReactionByIdInput = {
@@ -7272,11 +7274,15 @@ export async function validateAndApplyRoomIntent(
         const rawKind = payload.kind === undefined ? 'info' : payload.kind;
         if (
           typeof rawKind !== 'string' ||
-          !PLAYER_SAFE_ARENA_LOG_KINDS.has(rawKind as CombatLogEntry['kind'])
+          !PLAYER_ALLOWED_ARENA_APPEND_LOG_KIND_SET.has(
+            rawKind as CombatLogEntry['kind'],
+          )
         ) {
           return reject('Tipo di log non consentito per il giocatore.');
         }
         const kind = rawKind as CombatLogEntry['kind'];
+        const requiresActiveBattle =
+          PLAYER_ACTIVE_BATTLE_ARENA_LOG_KIND_SET.has(kind);
         const text = sanitizePlayerArenaText(
           payload.text,
           MAX_PLAYER_ARENA_LOG_TEXT_LENGTH,
@@ -7285,7 +7291,15 @@ export async function validateAndApplyRoomIntent(
           return reject('Testo log vuoto.');
         }
         await appendRoomCombatLogTransaction(roomCode, kind, text, {
-          ...withTxValidation(),
+          ...withTxValidation((txRoomDoc) => {
+            if (requiresActiveBattle && !isBattleActiveInRoomDoc(txRoomDoc)) {
+              return {
+                ok: false,
+                reason: 'Tipo di log non consentito fuori dalla battaglia attiva.',
+              };
+            }
+            return { ok: true };
+          }),
           attributeLogToPlayerId: intent.playerId,
         });
         return finishApplied();

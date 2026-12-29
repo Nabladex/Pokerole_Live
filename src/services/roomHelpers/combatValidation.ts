@@ -217,11 +217,75 @@ const VALID_HAZARD_IDS: ReadonlySet<EntryHazardId> = new Set([
   'sticky-web',
 ]);
 
+export const PLAYER_IDLE_SAFE_ARENA_LOG_KINDS = [
+  'info',
+  'check',
+  'reaction',
+] as const satisfies ReadonlyArray<CombatLogEntry['kind']>;
+
+export const PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS = [
+  'attack',
+  'damage',
+  'status',
+  'capture',
+] as const satisfies ReadonlyArray<CombatLogEntry['kind']>;
+
+export const PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS = [
+  ...PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+  ...PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS,
+] as const satisfies ReadonlyArray<CombatLogEntry['kind']>;
+
+export const MAX_PLAYER_ARENA_LOG_TEXT_BYTES = 600;
+
+function utf8CodePointByteLength(codePoint: number): number {
+  if (codePoint <= 0x7f) return 1;
+  if (codePoint <= 0x7ff) return 2;
+  if (codePoint <= 0xffff) return 3;
+  return 4;
+}
+
+/**
+ * Strips ASCII control characters, trims whitespace, and truncates text on
+ * Unicode code point boundaries so its UTF-8 byte length never exceeds
+ * `maxBytes` (matching Firestore Security Rules `string.size()`).
+ */
+export function sanitizeAndClampPlayerArenaLogText(
+  raw: unknown,
+  maxBytes: number = MAX_PLAYER_ARENA_LOG_TEXT_BYTES,
+): string {
+  if (typeof raw !== 'string' || maxBytes <= 0) return '';
+  let stripped = '';
+  for (let i = 0; i < raw.length; i += 1) {
+    const code = raw.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      stripped += ' ';
+    } else {
+      stripped += raw[i];
+    }
+  }
+  const cleaned = stripped.trim();
+  if (!cleaned) return '';
+
+  let out = '';
+  let bytes = 0;
+  for (const char of cleaned) {
+    const cp = char.codePointAt(0);
+    if (cp === undefined) break;
+    const charBytes = utf8CodePointByteLength(cp);
+    if (bytes + charBytes > maxBytes) {
+      break;
+    }
+    out += char;
+    bytes += charBytes;
+  }
+  return out.trim();
+}
+
 const PLAYER_ALLOWED_COMBAT_LOG_KINDS: ReadonlySet<CombatLogEntry['kind']> =
   new Set(['attack', 'damage', 'reaction', 'status', 'check', 'info']);
 
 const MAX_PLAYER_COMBAT_LOG_ENTRIES = 20;
-const MAX_PLAYER_COMBAT_LOG_TEXT_LENGTH = 600;
+const MAX_PLAYER_COMBAT_LOG_TEXT_LENGTH = MAX_PLAYER_ARENA_LOG_TEXT_BYTES;
 const MAX_PLAYER_ACTION_NUMBER = 20;
 const MAX_PLAYER_EFFECT_ROUNDS = 8;
 const MAX_PLAYER_TAILWIND_ROUNDS = 4;

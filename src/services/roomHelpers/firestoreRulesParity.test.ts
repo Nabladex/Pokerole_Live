@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import firestoreRulesSource from '../../../firestore.rules?raw';
 import {
+  MAX_PLAYER_ARENA_LOG_TEXT_BYTES,
+  PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS,
+  PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS,
   PLAYER_ALLOWED_COMBAT_HIT_BATTLEFIELD_KEYS,
   PLAYER_ALLOWED_COMBAT_HIT_DAMAGE_RESULT_KEYS,
+  PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+  sanitizeAndClampPlayerArenaLogText,
   sanitizePlayerCombatHitPayload,
 } from './combatValidation';
 import { createEmptyLiveBattle } from './shared';
@@ -109,6 +114,80 @@ describe('firestore.rules <-> client combat & map asset parity', () => {
     expect(rulesKeys.slice().sort()).toEqual(clientKeys.slice().sort());
     expect(rulesKeys).toHaveLength(11);
     expect(rulesKeys).toContain('setThermalExchangeTriggered');
+  });
+
+  it('validPlayerArenaIntent arena_append_log matches PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS and 600-byte limit exactly', () => {
+    const fnBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function validPlayerArenaIntent()',
+    );
+    const appendLogStart = fnBody.indexOf("kind != 'arena_append_log'");
+    expect(appendLogStart).toBeGreaterThan(-1);
+    const appendLogSection = fnBody.slice(appendLogStart);
+
+    expect(appendLogSection).toContain(
+      `payload.text.size() <= ${MAX_PLAYER_ARENA_LOG_TEXT_BYTES}`,
+    );
+
+    const kindsMatch = appendLogSection.match(/payload\.kind in \[([\s\S]*?)\]/);
+    expect(kindsMatch).not.toBeNull();
+    const rulesKinds = extractSingleQuotedList(kindsMatch?.[1] ?? '');
+    const clientKinds = [...PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS];
+
+    expect(new Set(rulesKinds).size).toBe(rulesKinds.length);
+    expect(rulesKinds.slice().sort()).toEqual(clientKinds.slice().sort());
+    expect(rulesKinds).toEqual([
+      ...PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+      ...PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS,
+    ]);
+    expect(rulesKinds).not.toContain('round');
+    expect(rulesKinds).not.toContain('ko');
+  });
+
+  it('sanitizeAndClampPlayerArenaLogText strips controls, preserves >240-byte Italian text, and clamps UTF-8 on code point boundaries without splitting surrogate pairs', () => {
+    const encoder = new TextEncoder();
+
+    // Control-only / whitespace-only inputs collapse to empty string
+    expect(sanitizeAndClampPlayerArenaLogText('\n\t\r\u0000\u007f   ')).toBe('');
+    expect(sanitizeAndClampPlayerArenaLogText(null)).toBe('');
+
+    // Multi-byte Italian combat message (>240 UTF-8 bytes, <=600 UTF-8 bytes) is preserved intact
+    const italianMid =
+      'Charizard usa Lanciafiamme • Colpo critico! Efficacia: Super efficace → 5 danni inflitti (bruciatura applicata: più precisione, così l’avversario è già in difficoltà, perché la velocità cala).';
+    const italianMidLong = `${italianMid} ${italianMid}`;
+    const italianMidBytes = encoder.encode(italianMidLong).length;
+    expect(italianMidBytes).toBeGreaterThan(240);
+    expect(italianMidBytes).toBeLessThanOrEqual(MAX_PLAYER_ARENA_LOG_TEXT_BYTES);
+    expect(sanitizeAndClampPlayerArenaLogText(italianMidLong)).toBe(italianMidLong);
+
+    // Oversized multi-byte Italian message with bullets, accents, and emoji clamps strictly <= 600 UTF-8 bytes
+    const oversizedItalian = `${italianMid} 🔥⚡🎯 `.repeat(6);
+    expect(encoder.encode(oversizedItalian).length).toBeGreaterThan(
+      MAX_PLAYER_ARENA_LOG_TEXT_BYTES,
+    );
+    const clamped = sanitizeAndClampPlayerArenaLogText(oversizedItalian);
+    expect(clamped.length).toBeGreaterThan(0);
+    expect(encoder.encode(clamped).length).toBeLessThanOrEqual(
+      MAX_PLAYER_ARENA_LOG_TEXT_BYTES,
+    );
+    // No lone UTF-16 surrogate code units
+    expect(clamped).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+
+    // Boundary test: 598 ASCII bytes + 4-byte emoji '🔥' must not split the surrogate pair
+    const boundaryInput = `${'A'.repeat(598)}🔥`;
+    expect(encoder.encode(boundaryInput).length).toBe(602);
+    const boundaryClamped = sanitizeAndClampPlayerArenaLogText(boundaryInput);
+    expect(boundaryClamped).toBe('A'.repeat(598));
+    expect(encoder.encode(boundaryClamped).length).toBe(598);
+
+    // Boundary test: 596 ASCII bytes + 4-byte emoji '🔥' fits exactly at 600 bytes
+    const exactBoundaryInput = `${'A'.repeat(596)}🔥`;
+    expect(encoder.encode(exactBoundaryInput).length).toBe(600);
+    expect(sanitizeAndClampPlayerArenaLogText(exactBoundaryInput)).toBe(
+      exactBoundaryInput,
+    );
   });
 
   it('sanitizePlayerCombatHitPayload accepts setThermalExchangeTriggered and rejects unknown damageResult keys', () => {

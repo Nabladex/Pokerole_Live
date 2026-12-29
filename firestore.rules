@@ -865,10 +865,10 @@ service cloud.firestore {
                 && 'text' in payload
                 && payload.text is string
                 && payload.text.size() > 0
-                && payload.text.size() <= 240
+                && payload.text.size() <= 600
                 && (
                   !('kind' in payload)
-                  || payload.kind in ['info', 'check', 'reaction']
+                  || payload.kind in ['info', 'check', 'reaction', 'attack', 'damage', 'status', 'capture']
                 )
               )
             )

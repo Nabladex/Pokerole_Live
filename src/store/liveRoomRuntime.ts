@@ -691,10 +691,15 @@ async function emitBestEffortCombatLogIntent(
 ): Promise<void> {
   if (!logEntry?.text?.trim()) return;
   try {
+    const { validation } = await loadCombatValidationHelpers();
+    const sanitizedText = validation.sanitizeAndClampPlayerArenaLogText(
+      logEntry.text,
+    );
+    if (!sanitizedText) return;
     await submitRoomIntent(roomCode, {
       kind: 'arena_append_log',
       playerId,
-      payload: { kind: logEntry.kind, text: logEntry.text },
+      payload: { kind: logEntry.kind, text: sanitizedText },
     });
   } catch {
     // Best-effort: player mutation already committed to /players/{playerId}.
@@ -4342,10 +4347,13 @@ export function createLiveRoomRuntimeActions(
         const state = get();
         return runRoomMutation(get, set, async (roomCode) => {
           if (state.role !== 'master') {
+            const { validation } = await loadCombatValidationHelpers();
+            const sanitizedText = validation.sanitizeAndClampPlayerArenaLogText(text);
+            if (!sanitizedText) return;
             const res = await submitRoomIntent(roomCode, {
               kind: 'arena_append_log',
               playerId: state.playerId,
-              payload: { kind, text },
+              payload: { kind, text: sanitizedText },
             });
             if (!res.ok) {
               throw new Error(res.reason ?? 'Errore invio log.');
