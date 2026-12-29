@@ -1374,6 +1374,116 @@ describe('Master-only map secrets isolation', () => {
         writtenSecrets.scenes[activeMapId]?.hiddenTokens?.['tok-snap-fog']?.name,
       ).toBe(FOG_TOKEN_MARKER);
     });
+
+    it('overwrites /masterPrivate/mapSecrets with empty scenes and resets public mapState to defaults when restoring a legacy v3.0 snapshot without mapState', async () => {
+      const now = 6200;
+      const roomCode = 'SNAP-LEGACY-SECRETS';
+      const roomDoc = makeRoomDoc(roomCode, now);
+      let fullMapState = createDefaultRoomMapState(now);
+      const activeMapId = fullMapState.activeMapId;
+
+      fullMapState = applyUpsertMapHotspot(
+        fullMapState,
+        activeMapId,
+        {
+          id: 'hs-pre-restore-secret',
+          label: HIDDEN_HOTSPOT_MARKER,
+          kind: 'info',
+          x: 20,
+          y: 25,
+          gmNotes: GM_NOTE_MARKER,
+          hiddenFromPlayers: true,
+        },
+        now + 1,
+      );
+      fullMapState = applyUpsertMapToken(
+        fullMapState,
+        activeMapId,
+        {
+          id: 'tok-pre-restore-hidden',
+          kind: 'pokemon',
+          name: HIDDEN_TOKEN_MARKER,
+          affiliation: 'enemy',
+          x: 35,
+          y: 40,
+          size: 1,
+          currentHp: 12,
+          maxHp: 12,
+          movementCells: 5,
+          initiative: 7,
+          statuses: [],
+          hiddenFromPlayers: true,
+        },
+        now + 2,
+      );
+
+      const { publicMapState, secrets: preRestoreSecrets } =
+        splitMapStateForPersistence(fullMapState, now + 2);
+      const publicRoomDoc: RoomDocument = { ...roomDoc, mapState: publicMapState };
+
+      // Build a valid legacy v3.0 snapshot with roomData.mapState omitted
+      const rawExported = JSON.parse(
+        exportLiveRoomSnapshotJson(publicRoomDoc),
+      ) as { roomData: Record<string, unknown> };
+      delete rawExported.roomData.mapState;
+      const parsedLegacy = parseLiveRoomSnapshotJson(JSON.stringify(rawExported));
+      expect(parsedLegacy.ok).toBe(true);
+      if (!parsedLegacy.ok) return;
+      expect(parsedLegacy.snapshot.roomData.mapState).toBeUndefined();
+
+      const writtenDocs = new Map<string, Record<string, unknown>>([
+        [
+          `rooms/${roomCode}/masterPrivate/mapSecrets`,
+          structuredClone(preRestoreSecrets) as unknown as Record<string, unknown>,
+        ],
+      ]);
+
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({
+              exists: () => true,
+              data: () => structuredClone(publicRoomDoc),
+            }),
+            set: (ref: unknown, data: Record<string, unknown>) => {
+              writtenDocs.set(getDocPath(ref), structuredClone(data));
+            },
+          }),
+      );
+
+      const restoreRes = await restoreRoomFromSnapshotTransaction(
+        roomCode,
+        parsedLegacy.snapshot,
+      );
+      expect(restoreRes.ok).toBe(true);
+
+      const writtenPublicRoom = writtenDocs.get(`rooms/${roomCode}`) as
+        | (RoomDocument & { updatedAt: number })
+        | undefined;
+      const writtenSecrets = writtenDocs.get(
+        `rooms/${roomCode}/masterPrivate/mapSecrets`,
+      ) as unknown as RoomMapSecretsDocument | undefined;
+
+      expect(writtenPublicRoom).toBeDefined();
+      expect(writtenSecrets).toBeDefined();
+      if (!writtenPublicRoom || !writtenSecrets) return;
+
+      // /masterPrivate/mapSecrets must be overwritten with empty scenes
+      expect(writtenSecrets).toEqual({
+        version: 1,
+        scenes: {},
+        updatedAt: expect.any(Number),
+      });
+      const secretsJson = JSON.stringify(writtenSecrets);
+      expect(secretsJson).not.toContain(GM_NOTE_MARKER);
+      expect(secretsJson).not.toContain(HIDDEN_HOTSPOT_MARKER);
+      expect(secretsJson).not.toContain(HIDDEN_TOKEN_MARKER);
+
+      // Public room mapState must be reset to default preset maps with zero tokens/hotspots
+      expect(writtenPublicRoom.mapState).toEqual(
+        createDefaultRoomMapState(writtenPublicRoom.updatedAt),
+      );
+    });
   });
 
   describe('prototype-key isolation across map secrets, room normalization, subcollection players, and avatar budgets', () => {

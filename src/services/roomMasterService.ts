@@ -4682,11 +4682,7 @@ export async function restoreRoomFromSnapshotTransaction(
         };
       }
       tx.set(ref, strippedMerged);
-      if (
-        splitResult &&
-        (effectiveSnapshot.roomData.mapState !== undefined || splitResult.hasSecrets) &&
-        typeof tx.set === 'function'
-      ) {
+      if (splitResult && typeof tx.set === 'function') {
         tx.set(secretsRef, stripUndefined(splitResult.secrets));
       }
       const writtenSubPlayerIds = new Set<string>();
