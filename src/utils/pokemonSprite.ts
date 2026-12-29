@@ -649,7 +649,13 @@ function extractCleanBaseSlug(rawBase: string): string {
   return slug;
 }
 
-function finalizeSpeciesFormSlug(baseSlug: string, formSuffix: string): string {
+function finalizeSpeciesFormSlug(
+  baseSlug: string,
+  formSuffix: string,
+): string | null {
+  if (!baseSlug || !formSuffix) {
+    return null;
+  }
   if (baseSlug === 'tauros' && formSuffix === 'paldea') {
     return 'tauros-paldea-combat-breed';
   }
@@ -804,7 +810,8 @@ export function normalizePokeApiFormSlug(
 
   // 6. Custom hyphenated form slug not in base list (e.g. 'pikachu-rock-star', 'eevee-starter', 'zarude-dada')
   if (rawId && rawId.includes('-')) {
-    return slugifyToken(rawId);
+    const slug = slugifyToken(rawId);
+    return slug || null;
   }
 
   return null;
@@ -961,14 +968,22 @@ export async function fetchPokemonFormSprite(
         return null;
       }
 
-      const payload = (await response.json()) as PokeApiPokemonPayload;
-      const spriteUrl =
-        payload.sprites?.front_default ??
-        payload.sprites?.other?.home?.front_default ??
-        payload.sprites?.other?.['official-artwork']?.front_default ??
-        (typeof payload.id === 'number' && payload.id > 0
+      const payload = (await response.json()) as PokeApiPokemonPayload | null;
+      const candidates: unknown[] = [
+        payload?.sprites?.front_default,
+        payload?.sprites?.other?.home?.front_default,
+        payload?.sprites?.other?.['official-artwork']?.front_default,
+        typeof payload?.id === 'number' &&
+        Number.isInteger(payload.id) &&
+        payload.id > 0
           ? getPixelSpriteUrl(payload.id)
-          : null);
+          : null,
+      ];
+      const spriteUrl =
+        candidates.find(
+          (candidate): candidate is string =>
+            isValidCachedSpriteValue(candidate) && /^https:\/\//i.test(candidate),
+        ) ?? null;
 
       if (spriteUrl) {
         setCachedFormSprite(normalized, spriteUrl);

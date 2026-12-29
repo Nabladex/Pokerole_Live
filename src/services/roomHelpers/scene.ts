@@ -46,6 +46,57 @@ import {
   type RoomPlayerEntry,
 } from './shared';
 
+const MAX_SNAPSHOT_COMBAT_LOG_ENTRIES = 40;
+const VALID_COMBAT_LOG_KINDS = new Set<CombatLogEntry['kind']>([
+  'attack',
+  'damage',
+  'reaction',
+  'status',
+  'capture',
+  'round',
+  'check',
+  'info',
+]);
+
+function normalizeCombatLogEntry(raw: unknown): CombatLogEntry | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const timestamp = typeof raw.timestamp === 'string' ? raw.timestamp.trim() : '';
+  const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+  const kind =
+    typeof raw.kind === 'string' &&
+    VALID_COMBAT_LOG_KINDS.has(raw.kind as CombatLogEntry['kind'])
+      ? (raw.kind as CombatLogEntry['kind'])
+      : null;
+  const round =
+    typeof raw.round === 'number' && Number.isFinite(raw.round)
+      ? Math.max(0, Math.trunc(raw.round))
+      : null;
+  if (!id || !timestamp || !text || !kind || round === null) {
+    return null;
+  }
+  return {
+    id,
+    timestamp,
+    round,
+    kind,
+    text,
+  };
+}
+
+function normalizeCombatLogEntries(raw: unknown): CombatLogEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: CombatLogEntry[] = [];
+  for (const item of raw) {
+    if (entries.length >= MAX_SNAPSHOT_COMBAT_LOG_ENTRIES) break;
+    const normalized = normalizeCombatLogEntry(item);
+    if (normalized) {
+      entries.push(normalized);
+    }
+  }
+  return entries;
+}
+
 export function mergeWildRosterBatch(
   prevWild: readonly PokemonInstance[],
   incoming: readonly PokemonInstance[],
@@ -300,9 +351,7 @@ export function parseLiveRoomSnapshotJson(
         campaignJournal: normalizeCampaignJournalState(rawRoomData.campaignJournal),
         extendedCheck: normalizeExtendedCheckState(rawRoomData.extendedCheck),
         activeContest: normalizeContestState(rawRoomData.activeContest),
-        combatLog: Array.isArray(rawRoomData.combatLog)
-          ? rawRoomData.combatLog.filter(isPlainObject) as unknown as CombatLogEntry[]
-          : [],
+        combatLog: normalizeCombatLogEntries(rawRoomData.combatLog),
         ...(defenseMode !== undefined ? { defenseMode } : {}),
         ...(weather !== undefined ? { weather } : {}),
         ...(hideEnemyDetails !== undefined ? { hideEnemyDetails } : {}),
@@ -510,7 +559,9 @@ export function mergeSnapshotIntoRoomDoc(
       pendingReactions: [],
       pendingEntryAbilities: [],
       activeNpcTrainerId: null,
-      combatLog: Array.isArray(data.combatLog) ? data.combatLog : current.arena.combatLog,
+      combatLog: Array.isArray(data.combatLog)
+        ? normalizeCombatLogEntries(data.combatLog)
+        : current.arena.combatLog,
     }),
   };
 

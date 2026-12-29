@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { PokemonInstance, RankId } from '../../types';
+import type { PokemonInstance, RankId, TrainerBadge } from '../../types';
 import { applyMasterUpdatePlayerTrainerInRoomDoc } from './masterEdit';
-import type { RoomDocument } from './shared';
+import { PLAYER_BOUNDS, type RoomDocument } from './shared';
 import {
   normalizeRoomPlayerTrainerSheet,
   resolvePokemonMaxHpBound,
@@ -197,5 +197,52 @@ describe('normalizeRoomPlayerTrainerSheet and rank bound fallbacks', () => {
     const willWithPrevMaster = resolvePokemonMaxWillBound(prevMaster, nextProto);
     const willWithBothProto = resolvePokemonMaxWillBound(prevProto, nextProto);
     expect(willWithPrevMaster - willWithBothProto).toBe(3);
+  });
+
+  it('normalizes trainerPatch.badgeList, drops malformed badges, trims optional gym, and enforces PLAYER_BOUNDS.badgeList cap', () => {
+    const roomDoc = makeRoomDoc();
+    const extraValidBadges = Array.from(
+      { length: PLAYER_BOUNDS.badgeList + 5 },
+      (_, idx) => ({
+        id: ` b-${idx + 1} `,
+        name: ` Medaglia ${idx + 1} `,
+        gym: idx === 0 ? '  Palestra Plumbeopoli  ' : idx === 1 ? '   ' : undefined,
+        extra: 'drop-me',
+      }),
+    );
+
+    const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+      roomDoc,
+      'player-1',
+      {
+        badgeList: [
+          null,
+          'invalid',
+          { id: '', name: 'Senza ID' },
+          { id: '   ', name: 'ID vuoto' },
+          { id: 'no-name', name: '   ' },
+          { id: 'num-name', name: 123 },
+          ...extraValidBadges,
+        ] as unknown as TrainerBadge[],
+      },
+      'patch-badges',
+      2010,
+    );
+
+    expect(res.ok).toBe(true);
+    const saved = res.updatedEntry?.badgeList ?? [];
+    expect(saved).toHaveLength(PLAYER_BOUNDS.badgeList);
+    expect(saved[0]).toEqual({
+      id: 'b-1',
+      name: 'Medaglia 1',
+      gym: 'Palestra Plumbeopoli',
+    });
+    expect('extra' in saved[0]!).toBe(false);
+    expect(saved[1]).toEqual({
+      id: 'b-2',
+      name: 'Medaglia 2',
+    });
+    expect('gym' in saved[1]!).toBe(false);
+    expect(res.updatedEntry?.badges).toBe(PLAYER_BOUNDS.badgeList);
   });
 });

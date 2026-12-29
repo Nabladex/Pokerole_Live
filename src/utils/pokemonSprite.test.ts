@@ -412,5 +412,98 @@ describe('Wave 3 — Blocco 3A: sprite cache validation (P9-N02)', () => {
       ]);
     }
   });
+
+  it('returns null instead of empty or malformed slugs for punctuation-only IDs and names', () => {
+    const malformedTargets = [
+      { dexNumber: 6, id: 'mega----', name: 'Charizard' },
+      { dexNumber: 6, id: '----mega', name: 'Charizard' },
+      { dexNumber: 94, id: 'gigamax-!!!', name: 'Gengar' },
+      { dexNumber: 487, id: 'origin-...', name: 'Giratina' },
+      { dexNumber: 25, id: '---', name: 'Pikachu' },
+      { dexNumber: 25, id: '!@#-...', name: 'Pikachu' },
+      { dexNumber: 6, id: '', name: 'Mega ---' },
+      { dexNumber: 94, id: '', name: 'Gigamax !!!' },
+      { dexNumber: 37, id: '', name: '... (Alola)' },
+    ];
+    for (const target of malformedTargets) {
+      expect(normalizePokeApiFormSlug(target)).toBeNull();
+    }
+  });
+
+  it('validates sprite URLs with fallback and requires positive integer payload.id in fetchPokemonFormSprite', async () => {
+    const homeUrl = `${POKEAPI_HOME_SPRITE_BASE}/10099.png`;
+    const fallbackFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 10099,
+        sprites: {
+          front_default: 'javascript:alert(1)',
+          other: {
+            home: { front_default: homeUrl },
+          },
+        },
+      }),
+    });
+
+    const fellBack = await fetchPokemonFormSprite(
+      'pikachu-bad-front-default',
+      fallbackFetch as unknown as typeof fetch,
+    );
+    expect(fellBack).toBe(homeUrl);
+    expect(getCachedFormSprite('pikachu-bad-front-default')).toBe(homeUrl);
+
+    // Rejects non-HTTPS, non-URL cache sentinels, and non-integer payload IDs
+    for (const [slug, payload] of [
+      [
+        'pikachu-float-id',
+        { id: 100.5, sprites: { front_default: 'http://example.com/a.png' } },
+      ],
+      [
+        'pikachu-inf-id',
+        { id: Number.POSITIVE_INFINITY, sprites: { front_default: '__none__' } },
+      ],
+      [
+        'pikachu-digit-url',
+        { id: -5, sprites: { front_default: '10082' } },
+      ],
+      [
+        'pikachu-zero-id',
+        { id: 0, sprites: { front_default: 'data:image/png;base64,AAAA' } },
+      ],
+    ] as const) {
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => payload,
+      });
+      const result = await fetchPokemonFormSprite(
+        slug,
+        mockFetch as unknown as typeof fetch,
+      );
+      expect(result).toBeNull();
+      expect(getCachedFormSprite(slug)).toBe(SPRITE_CACHE_MISS_TOKEN);
+    }
+
+    // Falls back to positive integer payload.id pixel sprite URL when sprite URLs are invalid
+    const intFallbackFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        id: 10123,
+        sprites: {
+          front_default: 'http://insecure.example.com/10123.png',
+        },
+      }),
+    });
+    const intUrl = await fetchPokemonFormSprite(
+      'pikachu-int-fallback',
+      intFallbackFetch as unknown as typeof fetch,
+    );
+    expect(intUrl).toBe(`${POKEAPI_PIXEL_SPRITE_BASE}/10123.png`);
+    expect(getCachedFormSprite('pikachu-int-fallback')).toBe(
+      `${POKEAPI_PIXEL_SPRITE_BASE}/10123.png`,
+    );
+  });
 });
 

@@ -49,6 +49,22 @@ import {
   type RoomPlayerTrainerSheet,
 } from './shared';
 
+function normalizeTrainerBadge(raw: unknown): TrainerBadge | null {
+  if (!isPlainObject(raw)) return null;
+  const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+  const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+  if (!id || !name) return null;
+  const gym =
+    typeof raw.gym === 'string' && raw.gym.trim().length > 0
+      ? raw.gym.trim()
+      : undefined;
+  return {
+    id,
+    name,
+    ...(gym !== undefined ? { gym } : {}),
+  };
+}
+
 export type MasterPlayerPokemonLocation = 'team' | 'pcBox';
 
 export interface MasterPlayerPokemonAtomicOps {
@@ -670,13 +686,15 @@ export function applyMasterUpdatePlayerTrainerInRoomDoc(
   const clampBadges = (v: unknown): number =>
     clampNonNegativeBoundedInt(v, PLAYER_BOUNDS.badges);
   if (Array.isArray(trainerPatch.badgeList)) {
-    assign(
-      'badgeList',
-      (trainerPatch.badgeList.filter(isPlainObject) as unknown as TrainerBadge[]).slice(
-        0,
-        PLAYER_BOUNDS.badgeList,
-      ),
-    );
+    const normalizedBadges: TrainerBadge[] = [];
+    for (const rawBadge of trainerPatch.badgeList) {
+      if (normalizedBadges.length >= PLAYER_BOUNDS.badgeList) break;
+      const badge = normalizeTrainerBadge(rawBadge);
+      if (badge) {
+        normalizedBadges.push(badge);
+      }
+    }
+    assign('badgeList', normalizedBadges);
     badgeTouched = true;
   } else if (
     isPlainObject(trainerPatch.addBadge) &&

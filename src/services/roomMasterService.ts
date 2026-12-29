@@ -5953,6 +5953,10 @@ export async function validateAndApplyRoomIntent(
               id: existingToken.id,
               ownerPlayerId: existingToken.ownerPlayerId,
             });
+            if (!normalizedPatchedToken) {
+              guardError = 'Dati token mappa non validi.';
+              return null;
+            }
             const candidate: RoomMapState = {
               ...prev,
               maps: prev.maps.map((m) =>
@@ -5960,11 +5964,9 @@ export async function validateAndApplyRoomIntent(
                   ? m
                   : {
                       ...m,
-                      tokens: normalizedPatchedToken
-                        ? m.tokens.map((t) =>
-                            t.id !== tokenId ? t : normalizedPatchedToken,
-                          )
-                        : m.tokens.filter((t) => t.id !== tokenId),
+                      tokens: m.tokens.map((t) =>
+                        t.id !== tokenId ? t : normalizedPatchedToken,
+                      ),
                     },
               ),
             };
