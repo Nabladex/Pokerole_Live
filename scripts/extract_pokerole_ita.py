@@ -150,6 +150,7 @@ SKILL_MAP: dict[str, str] = {
     "charm": "charm",
     "etichetta": "etiquette",
     "etiquette": "etiquette",
+    "ettiquete": "etiquette",
     "intimidire": "intimidate",
     "intimidate": "intimidate",
     "intimidazione": "intimidate",
@@ -770,10 +771,25 @@ def parse_attr_or_skill_tokens(raw: str, lookup: dict[str, str], default: list[s
     return found if found else list(default)
 
 
-def parse_accuracy_field(acc_raw: str) -> tuple[list[str], list[str]]:
+def parse_accuracy_field(acc_raw: str) -> tuple[list[str], list[str], str | None]:
     acc_str = clean_text(acc_raw)
     if acc_str in ("-", "—", ""):
-        return ["dexterity"], ["brawl"]
+        return ["dexterity"], ["brawl"], None
+
+    # Corebook v3.0 ITA missing-social accuracy pools (e.g. "Punti Bellezza mancanti",
+    # "Punti Bellezzamancanti", "Punti Classe mancanti" — pp. 494, 506, 539).
+    acc_low = strip_accents_lower(acc_str)
+    if "mancanti" in acc_low:
+        social_patterns: list[tuple[str, str]] = [
+            (r"bellezz", "beauty"),
+            (r"classe", "cool"),
+            (r"grinta", "tough"),
+            (r"grazia", "cute"),
+            (r"acume", "clever"),
+        ]
+        for pat, attr_key in social_patterns:
+            if re.search(pat, acc_low):
+                return [attr_key], [], "missing_social"
 
     # Typical format: "Attr1/Attr2 + Skill1/Skill2" or "Attr"
     if "+" in acc_str:
@@ -785,12 +801,16 @@ def parse_accuracy_field(acc_raw: str) -> tuple[list[str], list[str]]:
             attrs = parse_attr_or_skill_tokens(acc_str, ATTR_MAP, ["dexterity"])
         if not skills:
             skills = parse_attr_or_skill_tokens(acc_str, SKILL_MAP, ["brawl"])
-        return attrs, skills
+        return attrs, skills, None
 
-    # Single token or unusual form
+    # Single token or attribute-only form (e.g. "Volontà" on Preghiera Vitale [p. 514])
     attrs = parse_attr_or_skill_tokens(acc_str, ATTR_MAP, [])
     skills = parse_attr_or_skill_tokens(acc_str, SKILL_MAP, [])
-    return attrs or ["dexterity"], skills or ["alert"]
+    if attrs and not skills:
+        return attrs, [], None
+    if not attrs and not skills:
+        return ["dexterity"], ["alert"], None
+    return attrs or ["dexterity"], skills, None
 
 
 def parse_damage_attributes(dmg_raw: str, category: str) -> list[str] | None:
@@ -1145,7 +1165,13 @@ def parse_move_mechanics(
         mech["isPowder"] = True
     if re.search(r"tipo vento|mossa vento", eff_low):
         mech["isWind"] = True
-    if re.search(r"danno letale|danni letali|\bletale\b", eff_low):
+    # Exclude conditional "diventa Danno Letale" clauses (e.g. anti-Dynamax moves pp. 457, 459, 472)
+    eff_for_lethal = re.sub(
+        r"\bdivent\w*\s+(?:danno\s+letale|danni\s+letali|letale)\b",
+        "",
+        eff_low,
+    )
+    if re.search(r"danno letale|danni letali|\bletale\b", eff_for_lethal):
         mech["isLethal"] = True
 
     # Reactions & Shields
@@ -1421,7 +1447,7 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
             joined,
             re.IGNORECASE,
         )
-        acc_attrs, acc_skills = parse_accuracy_field(m_acc.group(1) if m_acc else "")
+        acc_attrs, acc_skills, acc_mode = parse_accuracy_field(m_acc.group(1) if m_acc else "")
 
         # Parse Riserva di Danno
         m_dmg = re.search(
@@ -1477,6 +1503,8 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
             "accuracyAttributes": acc_attrs,
             "accuracySkills": acc_skills,
         }
+        if acc_mode:
+            entry["accuracyMode"] = acc_mode
         if dmg_attrs:
             entry["damageAttributes"] = dmg_attrs
         entry.update(mech)

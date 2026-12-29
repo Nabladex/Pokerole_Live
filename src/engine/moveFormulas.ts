@@ -390,6 +390,7 @@ export interface DynamicMoveBonusInput {
   defenderSpecies?: PokemonSpecies;
   attackerMaxHp?: number;
   defenderMaxHp?: number;
+  attackerMaxWill?: number;
   defenseMode?: DefenseRuleMode;
   attackerDexterity: number;
   defenderDexterity: number;
@@ -408,6 +409,7 @@ export interface DynamicMoveBonusInput {
   defenderScreens?: ScreenId[];
   typeEffectivenessModifier?: number;
   faintedAlliesCount?: number;
+  hitIndex?: number;
   rng?: () => number;
   masterOverride?: boolean;
 }
@@ -420,6 +422,7 @@ export interface DynamicMoveBonusResult {
   blockedByMaxImmunity?: boolean;
   blockedReasonIt?: string;
   moveFailed?: boolean;
+  applyLethalDamage?: number;
   warningIt?: string;
 }
 
@@ -658,6 +661,39 @@ function resolveOhkoFormula(
     labelIt: `${move.nameIt} (OHKO/Letale): ${dmg} danni + 1 Danno Letale${
       maxCheck.warningIt ? ` [${maxCheck.warningIt}]` : ''
     }`,
+  };
+}
+
+function resolvePokemonMaxWill(
+  pokemon: PokemonInstance,
+  explicitMaxWill?: number,
+  species?: PokemonSpecies,
+  defenseMode: DefenseRuleMode = 'videogame',
+): number {
+  if (
+    typeof explicitMaxWill === 'number' &&
+    Number.isFinite(explicitMaxWill) &&
+    explicitMaxWill > 0
+  ) {
+    return Math.floor(explicitMaxWill);
+  }
+  if (species) {
+    return calculateDerivedStats(pokemon, species, defenseMode).maxWill;
+  }
+  return Math.max(1, (pokemon.attributes?.insight ?? 1) + 3);
+}
+
+function resolveAntiDynamaxBonus(
+  input: DynamicMoveBonusInput,
+): Partial<DynamicMoveBonusResult> | null {
+  const kind = input.defenderTransform?.kind;
+  if (kind !== 'dynamax' && kind !== 'gigamax') {
+    return null;
+  }
+  return {
+    bonusDice: 4,
+    applyLethalDamage: 1,
+    notes: [`${input.move.nameIt} (+4 e Danno Letale vs Dynamax/Gigamax)`],
   };
 }
 
@@ -1304,7 +1340,7 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
     },
   },
 
-  // --- HP-scaled dynamic power moves (Corebook pp. 458, 464, 489, 498, 508) ---
+  // --- HP-scaled dynamic power moves (Corebook pp. 458, 464, 473, 489, 498, 508, 517, 519) ---
   {
     id: 'eruzione',
     resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
@@ -1319,6 +1355,70 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
     id: 'pressa-dacciaio',
     resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
       resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
+  },
+  {
+    id: 'dragoenergia',
+    resolveDynamicBonus: (input, { resolvedAttackerMaxHp }) =>
+      resolveHpMissingScaledBonus(input, resolvedAttackerMaxHp, 'decrease'),
+  },
+  {
+    id: 'strizzata',
+    resolveDynamicBonus: (input, { resolvedDefenderMaxHp }) => {
+      const missingHp = Math.max(
+        0,
+        resolvedDefenderMaxHp - Math.max(0, input.defender.currentHp),
+      );
+      const penalty = Math.min(4, missingHp);
+      if (penalty <= 0) return null;
+      return {
+        bonusDice: -penalty,
+        notes: [
+          `Strizzata (−${penalty} per ${missingHp} PS mancanti del bersaglio)`,
+        ],
+      };
+    },
+  },
+  {
+    id: 'sbriciolmano',
+    resolveDynamicBonus: (input) => {
+      const currentHp = Math.max(0, Math.floor(input.defender.currentHp));
+      const excessHp = Math.max(0, currentHp - 4);
+      const bonus = Math.min(9, excessHp);
+      if (bonus <= 0) return null;
+      return {
+        bonusDice: bonus,
+        notes: [
+          `Sbriciolmano (+${bonus} per ${currentHp} PS bersaglio oltre 4)`,
+        ],
+      };
+    },
+  },
+  {
+    id: 'asso',
+    resolveDynamicBonus: (input) => {
+      const maxWill = resolvePokemonMaxWill(
+        input.attacker,
+        input.attackerMaxWill,
+        input.attackerSpecies,
+        input.defenseMode,
+      );
+      const currentWill = Math.max(0, Math.floor(input.attacker.currentWill ?? 0));
+      if (currentWill === 0) {
+        return {
+          bonusDice: 8,
+          notes: ['Asso (+8 Punti Volontà esauriti: 0 PV)'],
+        };
+      }
+      if (currentWill * 2 <= maxWill) {
+        return {
+          bonusDice: 2,
+          notes: [
+            `Asso (+2 Punti Volontà a metà o meno: ${currentWill}/${maxWill})`,
+          ],
+        };
+      }
+      return null;
+    },
   },
   {
     id: 'flagello',
@@ -1355,7 +1455,7 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
     resolveDynamicBonus: resolveDefenderStatusBonus,
   },
 
-  // --- Terrain conditional bonus moves (Corebook pp. 476, 487, 527) ---
+  // --- Terrain conditional bonus moves (Corebook pp. 476, 487, 527, 528) ---
   {
     id: 'psicolama',
     resolveDynamicBonus: (input) =>
@@ -1376,6 +1476,64 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
       input.terrain === 'misty'
         ? { bonusDice: 4, notes: ['Nebbioscoppio (+4 Campo Nebbioso)'] }
         : null,
+  },
+  {
+    id: 'vastenergia',
+    resolveDynamicBonus: (input) =>
+      input.terrain === 'psychic'
+        ? {
+            bonusDice: 2,
+            notes: [
+              'Vastenergia (+2 Campo Psichico; puoi aggiungere un secondo bersaglio)',
+            ],
+          }
+        : null,
+  },
+
+  // --- Anti-Dynamax/Gigantamax conditional bonus & lethality moves (Corebook pp. 457, 459, 472) ---
+  {
+    id: 'cannone-dynamax',
+    resolveDynamicBonus: resolveAntiDynamaxBonus,
+  },
+  {
+    id: 'colpo-maestoso',
+    resolveDynamicBonus: resolveAntiDynamaxBonus,
+  },
+  {
+    id: 'taglio-maestoso',
+    resolveDynamicBonus: resolveAntiDynamaxBonus,
+  },
+
+  // --- Multi-hit per-hit escalating damage moves (Corebook pp. 496, 501) ---
+  {
+    id: 'triplo-axel',
+    resolveDynamicBonus: (input) => {
+      if (input.hitIndex === 2) {
+        return {
+          bonusDice: 1,
+          notes: ['Triplo Axel (+1 Danno 2° colpo)'],
+        };
+      }
+      if (input.hitIndex !== undefined && input.hitIndex >= 3) {
+        return {
+          bonusDice: 2,
+          notes: ['Triplo Axel (+2 Danno 3° colpo)'],
+        };
+      }
+      return null;
+    },
+  },
+  {
+    id: 'triplocalcio',
+    resolveDynamicBonus: (input) => {
+      if (input.hitIndex !== undefined && input.hitIndex >= 3) {
+        return {
+          bonusDice: 1,
+          notes: ['Triplocalcio (+1 Danno 3° colpo)'],
+        };
+      }
+      return null;
+    },
   },
 
   // --- Type weakness conditional bonus moves (Corebook pp. 477, 501) ---
@@ -1638,6 +1796,17 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
       return {
         bonusDice: rolledPower,
         notes: [`Irregolaser (Potenza casuale: ${rolledPower} da 1d6)`],
+      };
+    },
+  },
+  {
+    id: 'magnitudo',
+    resolveDynamicBonus: (input) => {
+      const rng = input.rng ?? Math.random;
+      const rolledPower = Math.max(1, Math.min(6, Math.floor(rng() * 6) + 1));
+      return {
+        bonusDice: rolledPower,
+        notes: [`Magnitudo (Potenza casuale: ${rolledPower} da 1d6)`],
       };
     },
   },
@@ -2201,6 +2370,7 @@ export function resolveDynamicMoveBonus(
   let knockOffDefenderItem = false;
   let ignoreBurnPenalty = false;
   let moveFailed = false;
+  let applyLethalDamage: number | undefined;
   let warningIt: string | undefined;
 
   if (spec?.isWeightMove) {
@@ -2265,6 +2435,12 @@ export function resolveDynamicMoveBonus(
       if (delta.moveFailed) {
         moveFailed = true;
       }
+      if (delta.applyLethalDamage) {
+        applyLethalDamage = Math.max(
+          applyLethalDamage ?? 0,
+          delta.applyLethalDamage,
+        );
+      }
       if (delta.warningIt) {
         warningIt = warningIt ? `${warningIt} ${delta.warningIt}` : delta.warningIt;
       }
@@ -2277,6 +2453,7 @@ export function resolveDynamicMoveBonus(
     knockOffDefenderItem,
     ignoreBurnPenalty,
     ...(moveFailed ? { moveFailed: true } : {}),
+    ...(applyLethalDamage ? { applyLethalDamage } : {}),
     ...(warningIt ? { warningIt } : {}),
   };
 }

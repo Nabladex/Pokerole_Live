@@ -54,6 +54,7 @@ export interface MoveData {
   power: number;
   accuracyAttributes: AttributeOrTraitKey[];
   accuracySkills: SkillKey[];
+  accuracyMode?: 'missing_social';
   damageAttributes?: PhysicalAttributeKey[];
   target: MoveTarget;
   lowAccuracy?: number;

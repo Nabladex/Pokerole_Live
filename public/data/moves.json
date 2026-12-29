@@ -2689,7 +2689,6 @@
     ],
     "target": "single",
     "isRanged": true,
-    "isLethal": true,
     "effectIt": "Bersaglio Singolo. *Se il Bersaglio è sotto l'effetto Dynamax, questa Mossa diventa Danno Letale e aggiungi 4 Dadi Extra alla Riserva di Danni.",
     "flavorIt": "Il Pokémon scaglia un proiettile massiccio; se l'avversario è sotto l'effetto del fenomeno Dynamax, tutta l'energia si concentra ed esplode sul bersaglio."
   },
@@ -3339,7 +3338,6 @@
       "strength"
     ],
     "target": "single",
-    "isLethal": true,
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni.",
     "flavorIt": "Il Pokémon si tramuta in un gigantesco scudo di energia che respinge qualsiasi cosa sul suo cammino. Se il bersaglio è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
   },
@@ -4413,15 +4411,14 @@
     "category": "Support",
     "power": 0,
     "accuracyAttributes": [
-      "dexterity"
+      "beauty"
     ],
-    "accuracySkills": [
-      "alert"
-    ],
+    "accuracySkills": [],
     "target": "single",
     "guaranteedStatus": "sleep",
     "effectIt": "Bersaglio Singolo. Addormenta il Bersaglio. Il Pokémon con questa Mossa può rinunciare completamente ai propri Punti Bellezza. Se il Pokémon dimentica questa Mossa, recupera 1 Punto Bellezza.",
-    "flavorIt": "Un bacio di vero amore capace di trasformare qualunque principe in un Froakie e far dormire qualunque principessa per cent'anni."
+    "flavorIt": "Un bacio di vero amore capace di trasformare qualunque principe in un Froakie e far dormire qualunque principessa per cent'anni.",
+    "accuracyMode": "missing_social"
   },
   {
     "id": "desiderio",
@@ -6946,12 +6943,11 @@
     "accuracyAttributes": [
       "cool"
     ],
-    "accuracySkills": [
-      "alert"
-    ],
+    "accuracySkills": [],
     "target": "battlefield",
     "effectIt": "Bersaglia il Campo di Lotta. Sostituzione dell'Utilizzatore. Attiva il Meteo Neve. Durata 4 Round. I Pokémon può rinunciare completamente ai propri Punti di Classe. Se il Pokémon dimentica questa Mossa, recupera 1 Punto di Classe.",
-    "flavorIt": "“Cosa dice un Lickitung quando evita un attacco? Hai fatto ci-lecca!” L'Utilizzatore fa una battuta così terribile da far calare il gelo sul campo di battaglia. Dopodiché, si ritira per la vergogna."
+    "flavorIt": "“Cosa dice un Lickitung quando evita un attacco? Hai fatto ci-lecca!” L'Utilizzatore fa una battuta così terribile da far calare il gelo sul campo di battaglia. Dopodiché, si ritira per la vergogna.",
+    "accuracyMode": "missing_social"
   },
   {
     "id": "frusta-di-fuoco",
@@ -12259,9 +12255,7 @@
     "accuracyAttributes": [
       "will"
     ],
-    "accuracySkills": [
-      "alert"
-    ],
+    "accuracySkills": [],
     "target": "ally",
     "effectIt": "Bersaglia Un Alleato. L'Utilizzatore spende tutti i Punti Volontà che ha; se non ha più Punti Volontà, la Mossa Fallisce. Fai recuperare conoscenza e 2 PS ad un Alleato Svenuto. Se nessun Alleato è svenuto questa Mossa fallisce. L'Alleato non deve essere per forza in Campo.",
     "flavorIt": "Il Pokémon prega il cielo con tale fervore e autentica devozione che gli viene concesso un miracolo."
@@ -12957,7 +12951,7 @@
       "cute"
     ],
     "accuracySkills": [
-      "brawl"
+      "etiquette"
     ],
     "target": "battlefield",
     "effectIt": "Bersaglia il Campo di Lotta. Rimuove i Sostituti e Tagliacoda diversivi e le Trappole all'Entrata in Campo. (es. Rete Vischiosa, Punte, Fielepunte, ecc.). Aumenta di 1 la Forza e la Destrezza dell'Utilizzatore.",
@@ -14282,15 +14276,14 @@
     "accuracyAttributes": [
       "beauty"
     ],
-    "accuracySkills": [
-      "alert"
-    ],
+    "accuracySkills": [],
     "target": "single",
     "lowAccuracy": 1,
     "isRanged": true,
     "effectIt": "Bersaglio Singolo. Bassa Precisione 1. Tipo Suono. L'Utilizzatore deve mangiare una bacca o qualcosa di simile durante il Round prima di usare questa Mossa, diversamente fallisce. Questo effetto funziona solo una volta per bacca/alimento ingerito.",
     "flavorIt": "Le cattive maniere erano già gravi di per sé, ma puntare apposta il dito in faccia all'avversario è davvero meschino.",
-    "isSound": true
+    "isSound": true,
+    "accuracyMode": "missing_social"
   },
   {
     "id": "sabbiaccumulo",
@@ -16777,7 +16770,6 @@
     ],
     "target": "single",
     "isCutter": true,
-    "isLethal": true,
     "effectIt": "Bersaglio Singolo. Tipo Taglio. Mossa Esclusiva. *Se l'Avversario è sotto l'effetto Dynamax/ Gigamax, questa Mossa diventa Danno Letale e aggiunge 4 Dadi Extra alla Riserva di Danni.",
     "flavorIt": "Il Pokémon si tramuta in una gigantesca spada affilatissima. Se l'avversario è sotto l'effetto del fenomeno Dynamax, tutta la sua energia verrà spazzata via."
   },

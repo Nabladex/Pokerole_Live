@@ -639,6 +639,7 @@ export interface AccuracyInput {
   ignorePainWithWill?: boolean;
   ignoredPainSuccesses?: number;
   extraDice?: number;
+  hitIndex?: number;
   preferredAttribute?: AttributeOrTraitKey;
   preferredSkill?: SkillKey;
   weather?: WeatherId;
@@ -674,6 +675,7 @@ export interface AccuracyBreakdown {
   blockedByGoodAsGold?: boolean;
   blockedByExtremeWeather?: boolean;
   blockedReasonIt?: string;
+  notes?: string[];
   formulaText: string;
 }
 
@@ -765,7 +767,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     }
   }
 
-  const attributeValue = chosenAttr
+  const rawAttributeValue = chosenAttr
     ? (getAttributeScore(
         attacker,
         attackerSpecies,
@@ -778,6 +780,19 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
         attrExtra,
       ) ?? 0)
     : 0;
+  const isMissingSocialMode = move.accuracyMode === 'missing_social';
+  const MISSING_SOCIAL_CEILING = 5;
+  const attributeValue =
+    isMissingSocialMode && chosenAttr
+      ? Math.max(0, MISSING_SOCIAL_CEILING - rawAttributeValue)
+      : rawAttributeValue;
+  const accuracyNotes: string[] = [];
+  if (isMissingSocialMode && chosenAttr) {
+    const attrLabel = ATTRIBUTE_LABELS_IT[chosenAttr] ?? chosenAttr;
+    accuracyNotes.push(
+      `Punti ${attrLabel} mancanti calcolati su tetto standard ${MISSING_SOCIAL_CEILING} (${MISSING_SOCIAL_CEILING} − ${rawAttributeValue} = ${attributeValue}; usa Mod o Override Master se il tavolo adotta un tetto diverso).`,
+    );
+  }
 
   const skillCandidates = move.accuracySkills ?? [];
   let chosenSkill: SkillKey | undefined = skillCandidates[0];
@@ -829,8 +844,19 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     move,
     effectiveWeatherForAttacker,
   );
+  // Corebook v3.0 ITA [p. 496]: Triplo Axel — 1° colpo senza Bassa Precisione,
+  // 2° colpo Bassa Precisione 1, 3° colpo Bassa Precisione 2.
+  const effectiveMoveLowAccuracy =
+    move.id.trim().toLowerCase() === 'triplo-axel' &&
+    input.hitIndex !== undefined
+      ? input.hitIndex <= 1
+        ? 0
+        : input.hitIndex === 2
+          ? 1
+          : 2
+      : effectiveMoveAccuracy.lowAccuracy;
   const compoundEyesBonus =
-    attackerAb === 'compound-eyes' && effectiveMoveAccuracy.lowAccuracy > 0
+    attackerAb === 'compound-eyes' && effectiveMoveLowAccuracy > 0
       ? 2
       : 0;
   const wideLensBonus =
@@ -872,7 +898,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   );
 
   const isKeenEye = attackerAb === 'keen-eye';
-  const rawLowAccuracyPenalty = isKeenEye ? 0 : effectiveMoveAccuracy.lowAccuracy;
+  const rawLowAccuracyPenalty = isKeenEye ? 0 : effectiveMoveLowAccuracy;
   const envLowAccuracyPenalty = getEnvChallengeLowAccuracyPenalty(
     envChallenge,
     { masterOverride: input.masterOverride, moveTarget: move.target },
@@ -972,7 +998,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
 
   const parts: string[] = [
     chosenAttr
-      ? `${attributeValue} ${ATTRIBUTE_LABELS_IT[chosenAttr] ?? chosenAttr}`
+      ? `${attributeValue} ${ATTRIBUTE_LABELS_IT[chosenAttr] ?? chosenAttr}${isMissingSocialMode ? ' mancanti' : ''}`
       : '0 Nessun Attributo',
     chosenSkill
       ? `${skillValue} ${SKILL_LABELS_IT[chosenSkill] ?? chosenSkill}`
@@ -984,6 +1010,9 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   }
 
   let formulaText = `${parts.join(' + ')} = ${dicePool} d6 (Richiesti: ${requiredSuccesses})`;
+  if (accuracyNotes.length > 0) {
+    formulaText += ` [Nota: ${accuracyNotes.join(' ')}]`;
+  }
   if (removedSuccesses > 0) {
     const extraTags: string[] = [];
     if (cursedPenalty > 0) extraTags.push('−1 Maledizione');
@@ -1027,6 +1056,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     ...(blockedByGoodAsGold
       ? { blockedByGoodAsGold: true, blockedReasonIt }
       : {}),
+    ...(accuracyNotes.length > 0 ? { notes: accuracyNotes } : {}),
     formulaText,
   };
 }
@@ -1700,6 +1730,7 @@ export interface DamageInput {
   defenderDamagedByAttackerThisRound?: boolean;
   assistingAlliesCount?: number;
   faintedAlliesCount?: number;
+  hitIndex?: number;
   rng?: () => number;
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
   fieldContext?: AbilityFieldContext;
@@ -2573,6 +2604,7 @@ export function calculateDamagePool(
     defenderSpecies,
     attackerMaxHp: attackerDerived.maxHp,
     defenderMaxHp: input.defenderMaxHp ?? defenderDerived.maxHp,
+    attackerMaxWill: attackerDerived.maxWill,
     defenseMode,
     attackerDexterity: attackerDex,
     defenderDexterity: Math.max(
@@ -2594,6 +2626,7 @@ export function calculateDamagePool(
     defenderScreens: input.defenderScreens,
     typeEffectivenessModifier: typeEffectiveness.modifier,
     faintedAlliesCount: input.faintedAlliesCount,
+    hitIndex: input.hitIndex,
     rng: input.rng,
     masterOverride: input.masterOverride,
   });
@@ -2739,6 +2772,9 @@ export function calculateDamagePool(
       ? { maxDamageCap: specialFormula.maxDamageCap }
       : {}),
     ...(combinedWarningIt ? { warningIt: combinedWarningIt } : {}),
+    ...(dynamicBonus.applyLethalDamage
+      ? { applyLethalDamage: dynamicBonus.applyLethalDamage }
+      : {}),
     ...(dynamicBonus.knockOffDefenderItem ? { knockOffDefenderItem: true } : {}),
     ...(dynamicBonus.bonusDice !== 0 ? { dynamicBonusDice: dynamicBonus.bonusDice } : {}),
     ...(dynamicBonus.notes.length > 0 ? { dynamicBonusNotes: dynamicBonus.notes } : {}),
@@ -3894,16 +3930,33 @@ export function detectMoveMultiHit(move: MoveData): 1 | 2 | 3 | 5 {
   return getMultiHitMoveMaxHits(move);
 }
 
+const CANONICAL_OUT_OF_RANGE_TWO_TURN_IDS: ReadonlySet<string> = new Set([
+  'volo',
+  'fossa',
+  'sub',
+  'rimbalzo',
+  'cadutalibera',
+  'spettrotuffo',
+  'oscurotuffo',
+]);
+
 /** Detects Corebook pp. 80, 84 two-turn Charge / Out-of-Range / Recharge moves. */
 export function detectMoveTwoTurn(
   move: MoveData,
 ): 'charge' | 'outOfRange' | 'recharge' | null {
+  const moveId = (move.id ?? '').trim().toLowerCase();
   const txt = (move.effectIt ?? '').toLowerCase();
-  if (txt.includes('fuori tiro')) return 'outOfRange';
+  if (
+    CANONICAL_OUT_OF_RANGE_TWO_TURN_IDS.has(moveId) ||
+    txt.includes('fuori tiro durante la carica') ||
+    /\b(?:va|diventa|rimane)\s+fuori\s+tiro\b/.test(txt)
+  ) {
+    return 'outOfRange';
+  }
   if (txt.includes('ricarica') || txt.includes('salta il turno')) {
     return 'recharge';
   }
-  if (txt.includes('mossa caricata') || /\bcarica\b/.test(txt)) {
+  if (txt.includes('mossa caricata') || /\bcarica\s+energia\b/.test(txt)) {
     return 'charge';
   }
   return null;
@@ -4154,6 +4207,7 @@ export function resolveMultiHitAttack(
       break;
     }
     hitsAttempted += 1;
+    const hitIndex = i + 1;
     const actionNumber = Math.min(5, baseAccInput.actionNumber + i);
     const acc = rollAccuracy(
       {
@@ -4161,6 +4215,7 @@ export function resolveMultiHitAttack(
         attacker: currentAttacker,
         defender: currentDefender,
         actionNumber,
+        hitIndex,
       },
       rng,
     );
@@ -4178,6 +4233,7 @@ export function resolveMultiHitAttack(
         defender: currentDefender,
         defenderModifiers: currentDefenderModifiers,
         isCriticalHit: acc.isCriticalHit,
+        hitIndex,
       },
       typeChart,
       rng,

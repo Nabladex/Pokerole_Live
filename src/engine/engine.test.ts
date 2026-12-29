@@ -451,7 +451,11 @@ describe('JSON Data Integrity (Corebook 3.0)', () => {
       expect(validCategories.has(mv.category)).toBe(true);
       expect(mv.power).toBeGreaterThanOrEqual(0);
       expect(mv.accuracyAttributes.length).toBeGreaterThanOrEqual(1);
-      expect(mv.accuracySkills.length).toBeGreaterThanOrEqual(1);
+      if (mv.accuracyMode === 'missing_social' || mv.id === 'preghiera-vitale') {
+        expect(mv.accuracySkills).toEqual([]);
+      } else {
+        expect(mv.accuracySkills.length).toBeGreaterThanOrEqual(1);
+      }
       expect(mv.effectIt.trim().length).toBeGreaterThan(0);
     }
   });
