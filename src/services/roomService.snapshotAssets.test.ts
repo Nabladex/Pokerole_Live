@@ -9,6 +9,7 @@ const firestoreMocks = vi.hoisted(() => ({
   deleteDoc: vi.fn(),
   getDoc: vi.fn(),
   getDocs: vi.fn(),
+  writeBatch: vi.fn(),
   doc: vi.fn((...args: unknown[]) => ({
     type: 'document',
     path: args.filter((a) => typeof a === 'string').join('/'),
@@ -32,7 +33,7 @@ vi.mock('firebase/firestore', () => ({
   setDoc: firestoreMocks.setDoc,
   updateDoc: vi.fn(),
   where: vi.fn(),
-  writeBatch: vi.fn(),
+  writeBatch: firestoreMocks.writeBatch,
 }));
 
 vi.mock('./firebase', () => ({
@@ -165,6 +166,23 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
         };
       }
       return { docs: [] };
+    });
+
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const queuedDeletes: string[] = [];
+      return {
+        delete: vi.fn((ref: unknown) => {
+          queuedDeletes.push(getDocPath(ref));
+        }),
+        commit: vi.fn(async () => {
+          for (const path of queuedDeletes) {
+            const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+            if (match?.[1]) {
+              storedMapAssets.delete(match[1]);
+            }
+          }
+        }),
+      };
     });
 
     firestoreMocks.runTransaction.mockImplementation(
@@ -396,7 +414,7 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     expect(storedMapAssets.size).toBe(0);
   });
 
-  it('fetches players, mapAssets, and pending intents in parallel before map asset uploads and returns commit metadata with deleted intent IDs', async () => {
+  it('fetches mapAssets before uploads, defers players and pending intents until after map asset uploads complete, and returns commit metadata with deleted intent IDs', async () => {
     const pendingIntents = new Map<string, Record<string, unknown>>([
       [
         'int-before-upload',
@@ -412,42 +430,28 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     ]);
     const timeline: string[] = [];
     const deletedPaths: string[] = [];
-    const startedPreReads = new Set<string>();
-    let releasePreReads: (() => void) | null = null;
-    const allPreReadsStarted = new Promise<void>((resolve) => {
-      releasePreReads = resolve;
+    const startedPostUploadReads = new Set<string>();
+    let releasePostUploadReads: (() => void) | null = null;
+    const allPostUploadReadsStarted = new Promise<void>((resolve) => {
+      releasePostUploadReads = resolve;
     });
 
     firestoreMocks.setDoc.mockImplementation(
       async (ref: unknown, data: RoomMapAssetDocument) => {
         const path = getDocPath(ref);
         const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
-        if (match) {
+        if (match?.[1]) {
           timeline.push(`upload:${data.sceneId}`);
           storedMapAssets.set(match[1], structuredClone(data));
         }
       },
     );
 
+    let preTxPlayersFetchDone = false;
     firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
       const path = getDocPath(ref);
-      const bucket = path.endsWith('/players')
-        ? 'players'
-        : path.endsWith('/mapAssets')
-          ? 'mapAssets'
-          : path.endsWith('/intents')
-            ? 'intents'
-            : null;
-      if (bucket) {
-        timeline.push(`fetch-start:${bucket}`);
-        startedPreReads.add(bucket);
-        if (startedPreReads.size === 3) {
-          releasePreReads?.();
-        }
-        // Only resolves once all 3 pre-reads have been initiated concurrently
-        await allPreReadsStarted;
-      }
       if (path === `rooms/${roomCode}/mapAssets`) {
+        timeline.push('fetch-start:mapAssets');
         return {
           docs: Array.from(storedMapAssets.entries()).map(([id, data]) => ({
             id,
@@ -455,7 +459,24 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
           })),
         };
       }
+      if (path === `rooms/${roomCode}/players` && !preTxPlayersFetchDone) {
+        preTxPlayersFetchDone = true;
+        timeline.push('fetch-start:players');
+        startedPostUploadReads.add('players');
+        if (startedPostUploadReads.size === 2) {
+          releasePostUploadReads?.();
+        }
+        // Only resolves once both post-upload reads (players & intents) start concurrently
+        await allPostUploadReadsStarted;
+        return { docs: [] };
+      }
       if (path === `rooms/${roomCode}/intents`) {
+        timeline.push('fetch-start:intents');
+        startedPostUploadReads.add('intents');
+        if (startedPostUploadReads.size === 2) {
+          releasePostUploadReads?.();
+        }
+        await allPostUploadReadsStarted;
         return {
           docs: Array.from(pendingIntents.entries()).map(([id, data]) => ({
             id,
@@ -504,12 +525,365 @@ describe('restoreRoomFromSnapshotTransaction — map asset offloading & cleanup'
     expect(res.deletedIntentIds).toEqual(['int-before-upload']);
     expect(onTransactionCommitted).toHaveBeenCalledWith(['int-before-upload']);
     expect(deletedPaths).toContain(`rooms/${roomCode}/intents/int-before-upload`);
-    expect(startedPreReads.size).toBe(3);
+    expect(startedPostUploadReads.size).toBe(2);
     const uploadIdx = timeline.indexOf('upload:scene-upload');
-    expect(timeline.indexOf('fetch-start:players')).toBeLessThan(uploadIdx);
+    const txIdx = timeline.indexOf('runTransaction');
     expect(timeline.indexOf('fetch-start:mapAssets')).toBeLessThan(uploadIdx);
-    expect(timeline.indexOf('fetch-start:intents')).toBeLessThan(uploadIdx);
-    expect(uploadIdx).toBeLessThan(timeline.indexOf('runTransaction'));
+    expect(uploadIdx).toBeLessThan(timeline.indexOf('fetch-start:players'));
+    expect(uploadIdx).toBeLessThan(timeline.indexOf('fetch-start:intents'));
+    expect(timeline.indexOf('fetch-start:players')).toBeLessThan(txIdx);
+    expect(timeline.indexOf('fetch-start:intents')).toBeLessThan(txIdx);
+  });
+
+  it('deletes a player added to /players during map asset uploads so they are absent from the restored room', async () => {
+    const subPlayers = new Map<string, Record<string, unknown>>([
+      ['host-1', structuredClone(baseDoc.players['host-1'] as unknown as Record<string, unknown>)],
+    ]);
+
+    firestoreMocks.setDoc.mockImplementation(
+      async (ref: unknown, data: RoomMapAssetDocument) => {
+        const path = getDocPath(ref);
+        const match = path.match(/^rooms\/[^/]+\/mapAssets\/([^/]+)$/);
+        if (match?.[1]) {
+          storedMapAssets.set(match[1], structuredClone(data));
+          // Simulate a new player joining /players while map images are uploading
+          subPlayers.set('player-joined-during-upload', {
+            ...structuredClone(baseDoc.players['host-1'] as unknown as Record<string, unknown>),
+            playerId: 'player-joined-during-upload',
+            authUid: 'uid-late-joiner',
+            trainerName: 'Intruso',
+            role: 'player',
+            joinedAt: Date.now() - 10,
+          });
+        }
+      },
+    );
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      const path = getDocPath(ref);
+      if (path === `rooms/${roomCode}/mapAssets`) {
+        return {
+          docs: Array.from(storedMapAssets.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      if (path === `rooms/${roomCode}/players`) {
+        return {
+          docs: Array.from(subPlayers.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      return { docs: [] };
+    });
+
+    const txDeletedPaths: string[] = [];
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async (ref: unknown) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(baseDoc),
+              };
+            }
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1] && subPlayers.has(playerMatch[1])) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(subPlayers.get(playerMatch[1])),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: (ref: unknown, data: Record<string, unknown>) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              writtenRootDoc = structuredClone(data);
+            }
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1]) {
+              subPlayers.set(playerMatch[1], structuredClone(data));
+            }
+          },
+          delete: (ref: unknown) => {
+            const path = getDocPath(ref);
+            txDeletedPaths.push(path);
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1]) {
+              subPlayers.delete(playerMatch[1]);
+            }
+          },
+        }),
+    );
+
+    const snapshot = makeSnapshot(baseDoc, [
+      makeImageScene('scene-upload', 'Bosco', 'data:image/png;base64,AAAA'),
+    ]);
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot);
+
+    expect(res.ok).toBe(true);
+    expect(txDeletedPaths).toContain(
+      `rooms/${roomCode}/players/player-joined-during-upload`,
+    );
+    expect(subPlayers.has('player-joined-during-upload')).toBe(false);
+    expect(writtenRootDoc).not.toBeNull();
+    const writtenPlayers = (writtenRootDoc?.players ?? {}) as Record<string, unknown>;
+    expect('player-joined-during-upload' in writtenPlayers).toBe(false);
+  });
+
+  it('sweeps stale pre-commit /players docs added after pre-tx fetch while preserving legitimate post-commit joiners', async () => {
+    const subPlayers = new Map<string, Record<string, unknown>>([
+      ['host-1', structuredClone(baseDoc.players['host-1'] as unknown as Record<string, unknown>)],
+    ]);
+    const batchDeletedPaths: string[] = [];
+
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const queuedDeletes: string[] = [];
+      return {
+        delete: vi.fn((ref: unknown) => {
+          queuedDeletes.push(getDocPath(ref));
+        }),
+        commit: vi.fn(async () => {
+          for (const path of queuedDeletes) {
+            batchDeletedPaths.push(path);
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1]) {
+              subPlayers.delete(playerMatch[1]);
+            }
+          }
+        }),
+      };
+    });
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      const path = getDocPath(ref);
+      if (path === `rooms/${roomCode}/players`) {
+        return {
+          docs: Array.from(subPlayers.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      return { docs: [] };
+    });
+
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        const result = await cb({
+          get: async (ref: unknown) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(baseDoc),
+              };
+            }
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1] && subPlayers.has(playerMatch[1])) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(subPlayers.get(playerMatch[1])),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: (ref: unknown, data: Record<string, unknown>) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              writtenRootDoc = structuredClone(data);
+            }
+          },
+          delete: vi.fn(),
+        });
+        // Simulate two players not visible in pre-tx fetch:
+        // 1) raced during transaction (joinedAt <= commitTimestamp) -> must be swept
+        // 2) joined legitimately after commit (joinedAt > commitTimestamp) -> must be kept
+        const now = Date.now();
+        subPlayers.set('player-raced-pre-commit', {
+          playerId: 'player-raced-pre-commit',
+          authUid: 'uid-raced',
+          trainerName: 'Raced',
+          role: 'player',
+          joinedAt: now - 5_000,
+        });
+        subPlayers.set('player-joined-post-commit', {
+          playerId: 'player-joined-post-commit',
+          authUid: 'uid-post',
+          trainerName: 'PostCommit',
+          role: 'player',
+          joinedAt: now + 60_000,
+        });
+        return result;
+      },
+    );
+
+    const snapshot = makeSnapshot(baseDoc, []);
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot);
+
+    expect(res.ok).toBe(true);
+    expect(batchDeletedPaths).toEqual([
+      `rooms/${roomCode}/players/player-raced-pre-commit`,
+    ]);
+    expect(subPlayers.has('player-raced-pre-commit')).toBe(false);
+    expect(subPlayers.has('player-joined-post-commit')).toBe(true);
+    expect(subPlayers.has('host-1')).toBe(true);
+  });
+
+  it('caps runTransaction at 500 writes under >500 pending intents and deletes overflow intents in 500-operation write batches', async () => {
+    const totalIntents = 1050;
+    const allIntentIds = Array.from(
+      { length: totalIntents },
+      (_, idx) => `int-backlog-${idx}`,
+    );
+    const pendingIntents = new Map<string, Record<string, unknown>>(
+      allIntentIds.map((id, idx) => [
+        id,
+        {
+          id,
+          kind: 'map_ping',
+          playerId: 'player-1',
+          authUid: 'uid-p1',
+          status: 'pending',
+          createdAt: 1000 + idx,
+        },
+      ]),
+    );
+    const subPlayers = new Map<string, Record<string, unknown>>([
+      ['host-1', structuredClone(baseDoc.players['host-1'] as unknown as Record<string, unknown>)],
+      [
+        'player-stale-1',
+        {
+          ...structuredClone(baseDoc.players['host-1'] as unknown as Record<string, unknown>),
+          playerId: 'player-stale-1',
+          authUid: 'uid-stale-1',
+          trainerName: 'Stale',
+          role: 'player',
+          joinedAt: 900,
+        },
+      ],
+    ]);
+
+    const committedBatchSizes: number[] = [];
+    const batchDeletedPaths: string[] = [];
+    firestoreMocks.writeBatch.mockImplementation(() => {
+      const queuedDeletes: string[] = [];
+      return {
+        delete: vi.fn((ref: unknown) => {
+          queuedDeletes.push(getDocPath(ref));
+        }),
+        commit: vi.fn(async () => {
+          committedBatchSizes.push(queuedDeletes.length);
+          for (const path of queuedDeletes) {
+            batchDeletedPaths.push(path);
+            const intentMatch = path.match(/^rooms\/[^/]+\/intents\/([^/]+)$/);
+            if (intentMatch?.[1]) {
+              pendingIntents.delete(intentMatch[1]);
+            }
+          }
+        }),
+      };
+    });
+
+    firestoreMocks.getDocs.mockImplementation(async (ref: unknown) => {
+      const path = getDocPath(ref);
+      if (path === `rooms/${roomCode}/players`) {
+        return {
+          docs: Array.from(subPlayers.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      if (path === `rooms/${roomCode}/intents`) {
+        return {
+          docs: Array.from(pendingIntents.entries()).map(([id, data]) => ({
+            id,
+            data: () => structuredClone(data),
+          })),
+        };
+      }
+      return { docs: [] };
+    });
+
+    let txSetCount = 0;
+    let txDeleteCount = 0;
+    const txDeletedIntentPaths: string[] = [];
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async (ref: unknown) => {
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(baseDoc),
+              };
+            }
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1] && subPlayers.has(playerMatch[1])) {
+              return {
+                exists: () => true,
+                data: () => structuredClone(subPlayers.get(playerMatch[1])),
+              };
+            }
+            return { exists: () => false, data: () => undefined };
+          },
+          set: (ref: unknown, data: Record<string, unknown>) => {
+            txSetCount += 1;
+            const path = getDocPath(ref);
+            if (path === `rooms/${roomCode}`) {
+              writtenRootDoc = structuredClone(data);
+            }
+          },
+          delete: (ref: unknown) => {
+            txDeleteCount += 1;
+            const path = getDocPath(ref);
+            const playerMatch = path.match(/^rooms\/[^/]+\/players\/([^/]+)$/);
+            if (playerMatch?.[1]) {
+              subPlayers.delete(playerMatch[1]);
+            }
+            const intentMatch = path.match(/^rooms\/[^/]+\/intents\/([^/]+)$/);
+            if (intentMatch?.[1]) {
+              txDeletedIntentPaths.push(path);
+              pendingIntents.delete(intentMatch[1]);
+            }
+          },
+        }),
+    );
+
+    const onTransactionCommitted = vi.fn();
+    const snapshot = makeSnapshot(baseDoc, []);
+    const res = await restoreRoomFromSnapshotTransaction(roomCode, snapshot, {
+      onTransactionCommitted,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(res.committed).toBe(true);
+
+    // Non-intent writes: root (1) + mapSecrets (1) + host-1 (1) + stale player delete (1) = 4
+    // In-transaction intent deletes: 500 - 4 = 496; total tx writes = 500
+    expect(txSetCount + txDeleteCount).toBe(500);
+    expect(txDeletedIntentPaths).toHaveLength(496);
+
+    // Overflow intents: 1050 - 496 = 554 -> 2 writeBatch commits (500 + 54)
+    expect(committedBatchSizes).toEqual([500, 54]);
+    expect(batchDeletedPaths).toHaveLength(554);
+    expect(pendingIntents.size).toBe(0);
+
+    // Both onTransactionCommitted and returned deletedIntentIds include all 1050 pre-restore intents
+    expect(onTransactionCommitted).toHaveBeenCalledTimes(1);
+    expect(onTransactionCommitted.mock.calls[0]?.[0]).toHaveLength(totalIntents);
+    expect(new Set(onTransactionCommitted.mock.calls[0]?.[0] as string[])).toEqual(
+      new Set(allIntentIds),
+    );
+    expect(res.deletedIntentIds).toHaveLength(totalIntents);
   });
 
   it('uploads multiple inline map images concurrently up to limit 4 while preserving deterministic scene and asset order', async () => {

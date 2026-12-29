@@ -8271,6 +8271,7 @@ export function createLiveRoomRuntimeActions(
                   for (const id of deletedIntentIds) {
                     restoreDeletedIntentIds.add(id);
                     preRestoreObservedIntentIds.add(id);
+                    discardedPreRestoreIntentIds.add(id);
                   }
                 },
               },
@@ -8351,11 +8352,11 @@ export function createLiveRoomRuntimeActions(
                 }
                 const snapshotSeqBeforeCleanup = intentSnapshotSeq;
                 if (survivingStaleIds.length > 0) {
-                  const { deleteRoomIntentDoc: cleanupIntentDoc } = await loadRoomMasterService();
-                  await Promise.allSettled(
-                    survivingStaleIds.map((id) =>
-                      cleanupIntentDoc(state.roomCode!, id),
-                    ),
+                  const { deleteRoomIntentDocsInBatches: cleanupIntentDocsInBatches } =
+                    await loadRoomMasterService();
+                  await cleanupIntentDocsInBatches(
+                    state.roomCode!,
+                    survivingStaleIds,
                   );
                 }
                 if (
