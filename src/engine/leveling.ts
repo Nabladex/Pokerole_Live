@@ -591,6 +591,87 @@ export function generateWildPokemon(
   return wildPokemon;
 }
 
+/**
+ * Generates a randomized rank-valid moveset from the species learnset without
+ * altering any other field on the wild Pokémon instance.
+ */
+export function rerollWildMoves(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  movesMap: Record<string, MoveData>,
+  rng: () => number = Math.random,
+): string[] {
+  const rankIdx = getRankIndex(pokemon.rank);
+  const pool: string[] = [];
+  const seen = new Set<string>();
+  for (const entry of species.learnset ?? []) {
+    if (getRankIndex(entry.rank) > rankIdx) continue;
+    if (!movesMap[entry.moveId]) continue;
+    if (seen.has(entry.moveId)) continue;
+    seen.add(entry.moveId);
+    pool.push(entry.moveId);
+  }
+
+  const currentIds = pokemon.knownMoveIds ?? [];
+  if (pool.length === 0) {
+    return [...currentIds];
+  }
+
+  const insight =
+    pokemon.attributes?.insight ?? species.attributes?.insight?.min ?? 1;
+  const maxMoves = Math.max(1, insight + 3);
+  const targetCount = Math.min(maxMoves, pool.length);
+
+  const safeRand = (): number => {
+    const raw = rng();
+    return Number.isFinite(raw)
+      ? Math.max(0, Math.min(0.999999999999, raw))
+      : 0;
+  };
+
+  const shuffle = (items: readonly string[]): string[] => {
+    const arr = [...items];
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(safeRand() * (i + 1));
+      const tmp = arr[i]!;
+      arr[i] = arr[j]!;
+      arr[j] = tmp;
+    }
+    return arr;
+  };
+
+  const currentSet = new Set(currentIds);
+  const isSameMoveSet = (candidate: readonly string[]): boolean => {
+    if (candidate.length !== currentSet.size) return false;
+    return candidate.every((id) => currentSet.has(id));
+  };
+
+  let picked = shuffle(pool).slice(0, targetCount);
+
+  // Guarantee a different valid learnset moveset whenever extra valid moves exist.
+  if (pool.length > targetCount && isSameMoveSet(picked)) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const next = shuffle(pool).slice(0, targetCount);
+      if (!isSameMoveSet(next)) {
+        picked = next;
+        break;
+      }
+    }
+    if (isSameMoveSet(picked)) {
+      const pickedSet = new Set(picked);
+      const unused = pool.filter((id) => !pickedSet.has(id));
+      if (unused.length > 0 && picked.length > 0) {
+        const replaceIdx = Math.floor(safeRand() * picked.length);
+        const unusedIdx = Math.floor(safeRand() * unused.length);
+        picked = [...picked];
+        picked[replaceIdx] = unused[unusedIdx]!;
+      }
+    }
+  }
+
+  return picked;
+}
+
 // ---------------------------------------------------------------------------
 // Evoluzione Pokémon (Corebook 3.0 ITA pp. 112-113, 129)
 // ---------------------------------------------------------------------------
