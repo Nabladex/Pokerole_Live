@@ -722,7 +722,7 @@ describe('i18n language boundary helpers and component contracts', () => {
       expect(itHtml).not.toContain('lang="it"');
     });
 
-    it('MasterTab scopes italianFallbackLangProps strictly to the 8 unlocalized subpanel TabPanels and omits it from localized Players and Scene panels', () => {
+    it('MasterTab scopes italianFallbackLangProps strictly to the 5 unlocalized subpanel TabPanels and omits it from localized Players, Scene, and Toolkit panels', () => {
       const masterTabSource = COMPONENT_SOURCES['../components/MasterTab.tsx'];
       expect(masterTabSource).toBeDefined();
 
@@ -737,10 +737,10 @@ describe('i18n language boundary helpers and component contracts', () => {
         (tag) => !tag.includes('{...italianFallbackLangProps}'),
       );
 
-      expect(withFallback).toHaveLength(8);
-      expect(withoutFallback).toHaveLength(6);
+      expect(withFallback).toHaveLength(5);
+      expect(withoutFallback).toHaveLength(9);
       for (const tag of withoutFallback) {
-        expect(tag).toMatch(/-(players|scene)/);
+        expect(tag).toMatch(/-(players|scene|toolkit)/);
       }
     });
   });
@@ -1419,6 +1419,9 @@ describe('i18n language boundary helpers and component contracts', () => {
       '../components/MasterTab.tsx->../components/master/SceneClockPanel.tsx',
       '../components/MasterTab.tsx->../components/master/SceneExtendedPanel.tsx',
       '../components/MasterTab.tsx->../components/master/SceneJournalPanel.tsx',
+      '../components/MasterTab.tsx->../components/master/ToolkitBackupPanel.tsx',
+      '../components/MasterTab.tsx->../components/master/ToolkitGeneratorsPanel.tsx',
+      '../components/MasterTab.tsx->../components/master/ToolkitRequestsPanel.tsx',
       '../components/team/PokemonEditorPanel.tsx->../components/team/EditorIdentitySection.tsx',
       '../components/team/PokemonEditorPanel.tsx->../components/team/EditorStatsSection.tsx',
       '../components/arena/MasterActionsTab.tsx->../components/arena/MasterFightTab.tsx',

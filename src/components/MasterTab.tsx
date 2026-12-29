@@ -621,7 +621,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="requests"
               activeTab={toolkitSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <ToolkitRequestsPanel {...ctrl} />
             </TabPanel>
@@ -631,7 +630,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="generators"
               activeTab={toolkitSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <ToolkitGeneratorsPanel {...ctrl} />
             </TabPanel>
@@ -641,7 +639,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="backup"
               activeTab={toolkitSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <ToolkitBackupPanel {...ctrl} />
             </TabPanel>
