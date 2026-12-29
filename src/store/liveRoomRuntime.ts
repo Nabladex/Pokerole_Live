@@ -994,6 +994,11 @@ async function flushPendingLocalSync(
     return { ok: true };
   }
 
+  if (!options?.allowWhileDisconnecting && !roomState.isOnline) {
+    hasPendingLocalSync = true;
+    return { ok: true };
+  }
+
   const previousRemote = roomState.roomDoc?.players?.[roomState.playerId];
   if (!previousRemote) {
     hasPendingLocalSync = true;
@@ -2552,6 +2557,11 @@ export function createLiveRoomRuntimeActions(
         if (!online) {
           cancelReconnectRetryTimer();
           cancelLocalSyncRetryTimer();
+          if (syncDebounceTimer !== null) {
+            clearTimeout(syncDebounceTimer);
+            syncDebounceTimer = null;
+            hasPendingLocalSync = true;
+          }
           const nextStatus: RoomConnectionStatus =
             cur.roomCode &&
             (cur.status === 'connected' || cur.status === 'reconnecting')

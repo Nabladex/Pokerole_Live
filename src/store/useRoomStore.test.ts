@@ -1923,6 +1923,176 @@ describe('useRoomStore hydration gate on offline reload', () => {
     });
   });
 
+  it('cancels armed syncDebounceTimer on setOnlineStatus(false), defers offline flushPendingSync without Firestore writes or errorMessage, and flushes queued edits on reconnect', async () => {
+    const doc = makeRoomDoc('HYDR-9004', 'player-1', 'Ash');
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({ exists: () => true, data: () => doc }),
+          update: vi.fn(),
+          set: vi.fn(),
+        }),
+    );
+
+    const joined = await useRoomStore.getState().joinRoom('HYDR-9004', 'Ash');
+    expect(joined).toBe(true);
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+
+    // Edit trainer state while online -> arms 250ms syncDebounceTimer
+    useGameStore.setState((state) => ({
+      trainer: {
+        ...state.trainer,
+        money: 777,
+        inventory: { 'ultra-ball': 5 },
+      },
+    }));
+
+    // Go offline before the 250ms debounce fires
+    useRoomStore.getState().setOnlineStatus(false);
+    expect(useRoomStore.getState().isOnline).toBe(false);
+    expect(useRoomStore.getState().status).toBe('reconnecting');
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+
+    // Advancing timers past 250ms must not write to Firestore or set errorMessage
+    await vi.advanceTimersByTimeAsync(500);
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+
+    // Explicit flushPendingSync while offline (e.g., visibilitychange/pagehide) defers cleanly
+    const offlineFlush = await useRoomStore.getState().flushPendingSync();
+    expect(offlineFlush).toEqual({ ok: true });
+    expect(firestoreMocks.updateDoc).not.toHaveBeenCalled();
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+
+    // Connectivity returns -> queued edits flush cleanly to Firestore
+    useRoomStore.getState().setOnlineStatus(true);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(useRoomStore.getState().isOnline).toBe(true);
+    expect(useRoomStore.getState().status).toBe('connected');
+    expect(useRoomStore.getState().errorMessage).toBeNull();
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+    const writtenFields = firestoreMocks.updateDoc.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(writtenFields['money']).toBe(777);
+    expect(writtenFields['inventory']).toEqual({ 'ultra-ball': 5 });
+  });
+
+  it('cancels an armed localSyncRetryTimer on setOnlineStatus(false) and flushes queued edits cleanly on setOnlineStatus(true)', async () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      const doc = makeRoomDoc('HYDR-9005', 'player-1', 'Ash');
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => true, data: () => doc }),
+            update: vi.fn(),
+            set: vi.fn(),
+          }),
+      );
+
+      const joined = await useRoomStore.getState().joinRoom('HYDR-9005', 'Ash');
+      expect(joined).toBe(true);
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc
+        .mockRejectedValueOnce(
+          Object.assign(new Error('Transient unavailable'), {
+            code: 'unavailable',
+          }),
+        )
+        .mockResolvedValueOnce(undefined);
+
+      // Edit trainer state and let the 250ms debounce attempt fail, arming localSyncRetryTimer (1000ms)
+      useGameStore.setState((state) => ({
+        trainer: {
+          ...state.trainer,
+          money: 654,
+        },
+      }));
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(useRoomStore.getState().status).toBe('reconnecting');
+      expect(useRoomStore.getState().errorMessage).toBeTruthy();
+
+      // Going offline cancels the armed localSyncRetryTimer
+      useRoomStore.getState().setOnlineStatus(false);
+      expect(useRoomStore.getState().isOnline).toBe(false);
+
+      // Advancing well past the retry backoff must not trigger another Firestore write
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+      // Reconnecting flushes the retained dirty edit and clears errorMessage
+      useRoomStore.getState().setOnlineStatus(true);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+      expect(useRoomStore.getState().status).toBe('connected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+      const retryFields = firestoreMocks.updateDoc.mock.calls[1][1] as Record<
+        string,
+        unknown
+      >;
+      expect(retryFields['money']).toBe(654);
+    } finally {
+      randomSpy.mockRestore();
+    }
+  });
+
+  it('does not overwrite offline state when setOnlineStatus(false) runs during lazy runtime loading for setOnlineStatus(true)', async () => {
+    let resolveRuntimeLoad!: () => void;
+    const runtimeLoadGate = new Promise<void>((resolve) => {
+      resolveRuntimeLoad = resolve;
+    });
+    const mockSetOnlineStatus = vi.fn();
+    const mockCancelReconnectRetryTimer = vi.fn();
+
+    try {
+      vi.resetModules();
+      vi.doMock('./liveRoomRuntime', async () => {
+        await runtimeLoadGate;
+        return {
+          cancelReconnectRetryTimer: mockCancelReconnectRetryTimer,
+          createLiveRoomRuntimeActions: () => ({
+            setOnlineStatus: mockSetOnlineStatus,
+          }),
+        };
+      });
+
+      const { useRoomStore: freshRoomStore } = await import('./useRoomStore');
+      freshRoomStore.setState({
+        savedRoomCode: 'LAZY-9006',
+        roomCode: null,
+        status: 'disconnected',
+        isOnline: false,
+        errorMessage: null,
+      });
+
+      // Rapid online -> offline toggle while liveRoomRuntime chunk is still loading
+      freshRoomStore.getState().setOnlineStatus(true);
+      expect(freshRoomStore.getState().isOnline).toBe(true);
+      freshRoomStore.getState().setOnlineStatus(false);
+      expect(freshRoomStore.getState().isOnline).toBe(false);
+
+      resolveRuntimeLoad();
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(freshRoomStore.getState().isOnline).toBe(false);
+      expect(mockSetOnlineStatus).not.toHaveBeenCalled();
+    } finally {
+      vi.doUnmock('./liveRoomRuntime');
+    }
+  });
+
   it('persists, updates via onSnapshot, uses savedRoomTrainerName on reconnectSavedRoom, and clears it on room deletion', async () => {
     const doc = makeRoomDoc('NAME-4201', 'player-1', 'Misty');
     doc.players['host-1'].trainerName = 'Alex'; // matches offline default
