@@ -47,8 +47,10 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
     activePendingReactions,
     defenderDerived,
     emergencyPivotCandidates,
+    resolveCombatantByRef,
     resolveActivePendingReaction,
     handleQuickResolveParallelReaction,
+    handlePlayerResolvePendingReactionById,
     handleClearParallelReactions,
     handleSwitchCombatant,
     handleCompleteEmergencyPivot,
@@ -235,13 +237,98 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     ),
                   });
 
+                  const promptDefender =
+                    resolveCombatantByRef?.(pr.defenderRefId) ??
+                    (pr.defenderRefId === defender?.instanceId
+                      ? defender
+                      : null);
+                  const promptAttacker =
+                    resolveCombatantByRef?.(pr.attackerRefId) ??
+                    (pr.attackerRefId === attacker?.instanceId
+                      ? attacker
+                      : null);
+                  const promptAttackerSpecies = promptAttacker
+                    ? data.speciesMap[promptAttacker.speciesId]
+                    : attackerSpecies;
+                  const promptMove = data.movesMap[pr.moveId] ?? selectedMove;
+                  const promptAttackerTransform =
+                    activeBattlefield.transformsByRefId?.[pr.attackerRefId] ??
+                    (pr.attackerRefId === activeArena.attackerId ||
+                    pr.attackerRefId === attacker?.instanceId
+                      ? activeBattlefield.attackerTransform
+                      : pr.attackerRefId === activeArena.defenderId ||
+                          pr.attackerRefId === defender?.instanceId
+                        ? activeBattlefield.defenderTransform
+                        : undefined);
+                  const promptAttackerEffectiveTypes: PokemonType[] =
+                    promptAttackerTransform?.kind === 'terastallize' &&
+                    promptAttackerTransform.teraType
+                      ? [promptAttackerTransform.teraType]
+                      : promptAttacker?.transformedState?.copiedTypes?.length
+                        ? promptAttacker.transformedState.copiedTypes
+                        : (promptAttackerSpecies?.types ?? []);
+                  const promptDefenderMaxHp =
+                    promptDefender && promptDefender === defender
+                      ? defenderDerived?.maxHp
+                      : undefined;
+                  const promptReactionEntries = promptDefender
+                    ? Array.from(new Set(promptDefender.knownMoveIds))
+                        .map((id) => data.movesMap[id])
+                        .filter((m): m is MoveData => Boolean(m))
+                        .map((m) => {
+                          const prCheck = canUseMoveAsPriorityReaction(
+                            { ...promptDefender, maxHp: promptDefenderMaxHp },
+                            m,
+                            promptAttackerEffectiveTypes,
+                          );
+                          return { move: m, pr: prCheck };
+                        })
+                        .filter(
+                          ({ move: m, pr: prCheck }) =>
+                            Boolean(
+                              m.reaction ||
+                                m.lateReaction ||
+                                m.isShield ||
+                                prCheck.canReact ||
+                                prCheck.targetImmune,
+                            ),
+                        )
+                    : [];
+                  const hasKnownShieldMove = promptReactionEntries.some(
+                    ({ move: m }) => Boolean(m.isShield),
+                  );
+                  const defenderHasOffensiveMove = promptDefender
+                    ? promptDefender.knownMoveIds.some((id) => {
+                        const mv = data.movesMap[id];
+                        return Boolean(mv && mv.category !== 'Support');
+                      })
+                    : false;
+                  const canClashPrompt =
+                    defenderHasOffensiveMove &&
+                    promptMove?.category !== 'Support' &&
+                    !pr.isNeverMiss;
+                  const isPromptDefenderFlinched = Boolean(
+                    promptDefender?.flinched,
+                  );
+
                   const actionButtons = (
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={Boolean(pr.isNeverMiss)}
+                        disabled={Boolean(pr.isNeverMiss) || resolveHitBusy}
                         onClick={() =>
-                          handleQuickResolveParallelReaction(pr, 'evasion')
+                          handlePlayerResolvePendingReactionById
+                            ? handlePlayerResolvePendingReactionById(
+                                pr,
+                                'dodge',
+                                undefined,
+                                { masterOverride: true },
+                              )
+                            : handleQuickResolveParallelReaction(
+                                pr,
+                                'evasion',
+                                { masterOverride: true },
+                              )
                         }
                         className="pr-btn-compact rounded-lg bg-[var(--pr-accent-sky)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-on-sky)] hover:opacity-90 disabled:opacity-40"
                       >
@@ -249,21 +336,118 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                       </button>
                       <button
                         type="button"
+                        disabled={!canClashPrompt || resolveHitBusy}
                         onClick={() =>
-                          handleQuickResolveParallelReaction(pr, 'shield')
+                          handlePlayerResolvePendingReactionById?.(
+                            pr,
+                            'clash',
+                            undefined,
+                            { masterOverride: true },
+                          )
                         }
-                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-sky)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                       >
-                        {t('masterArena.reactions.btnShield')}
+                        {t('masterArena.reactions.btnClash')}
                       </button>
+                      {promptReactionEntries.map(({ move: rm, pr: prCheck }) => {
+                        const hasNativeReaction = Boolean(
+                          rm.reaction || rm.lateReaction,
+                        );
+                        const priorityTag =
+                          !hasNativeReaction && prCheck.abilityId === 'burla'
+                            ? t('masterArena.reactions.abilityPranksterTag')
+                            : !hasNativeReaction &&
+                                prCheck.abilityId === 'aliraffica'
+                              ? t('masterArena.reactions.abilityGaleWingsTag')
+                              : null;
+                        const isSoftWarning = Boolean(
+                          prCheck.targetImmune || isPromptDefenderFlinched,
+                        );
+                        const tooltipParts = [
+                          prCheck.reasonIt,
+                          isPromptDefenderFlinched
+                            ? `${t('masterArena.blocking.flinched')} (${t('masterArena.reactions.masterOverrideSummary')})`
+                            : undefined,
+                        ].filter(Boolean);
+                        return (
+                          <button
+                            key={`parallel-rm-${pr.id}-${rm.id}`}
+                            type="button"
+                            disabled={resolveHitBusy}
+                            title={
+                              tooltipParts.length > 0
+                                ? tooltipParts.join(' • ')
+                                : undefined
+                            }
+                            onClick={() =>
+                              handlePlayerResolvePendingReactionById?.(
+                                pr,
+                                'reaction_move',
+                                rm,
+                                { masterOverride: true },
+                              )
+                            }
+                            className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-[11px] font-bold disabled:opacity-40 ${
+                              isSoftWarning
+                                ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
+                                : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20'
+                            }`}
+                          >
+                            {getLocalizedMoveName(rm, lang)}
+                            {priorityTag ? ` ${priorityTag}` : ''}
+                            {prCheck.targetImmune
+                              ? ` ${t('masterArena.reactions.darkImmuneTag')}`
+                              : ''}
+                          </button>
+                        );
+                      })}
+                      {!hasKnownShieldMove && (
+                        <button
+                          type="button"
+                          disabled={resolveHitBusy}
+                          onClick={() =>
+                            handleQuickResolveParallelReaction(pr, 'shield', {
+                              masterOverride: true,
+                            })
+                          }
+                          className={`pr-btn-compact rounded-lg border px-2.5 py-1 text-[11px] font-bold disabled:opacity-40 ${
+                            isPromptDefenderFlinched
+                              ? 'border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25'
+                              : 'border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20'
+                          }`}
+                        >
+                          {t('masterArena.reactions.btnShield')}
+                        </button>
+                      )}
                       <button
                         type="button"
+                        disabled={resolveHitBusy}
                         onClick={() =>
-                          handleQuickResolveParallelReaction(pr, 'take_hit')
+                          handlePlayerResolvePendingReactionById
+                            ? handlePlayerResolvePendingReactionById(
+                                pr,
+                                'take_hit',
+                                undefined,
+                                {
+                                  masterOverride: true,
+                                  summary: perm.isMasterOverride
+                                    ? t(
+                                        'masterArena.reactions.summaryProceedNoReaction',
+                                      )
+                                    : t('masterArena.reactions.summaryTakeHit'),
+                                },
+                              )
+                            : handleQuickResolveParallelReaction(
+                                pr,
+                                'take_hit',
+                                { masterOverride: true },
+                              )
                         }
-                        className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                        className="pr-btn-compact rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                       >
-                        {t('masterArena.reactions.btnTakeHit')}
+                        {perm.isMasterOverride
+                          ? t('masterArena.reactions.btnProceedNoReaction')
+                          : t('masterArena.reactions.btnTakeHit')}
                       </button>
                     </div>
                   );
@@ -279,19 +463,35 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         {isPending && perm.isPrimaryResponder ? (
-                          <span className="font-bold text-[var(--pr-accent-crimson-text)]">
-                            {t('masterArena.reactions.yourTurnMaster')}{' '}
-                            <span className="text-[var(--pr-text)]">
-                              {pr.defenderName}
+                          <>
+                            <span className="font-bold text-[var(--pr-accent-crimson-text)]">
+                              {t('masterArena.reactions.yourTurnMaster')}{' '}
+                              <span className="text-[var(--pr-text)]">
+                                {pr.defenderName}
+                              </span>
                             </span>
-                          </span>
+                            {isPromptDefenderFlinched && (
+                              <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
+                                ⚠️ {t('masterArena.blocking.flinched')}
+                              </span>
+                            )}
+                          </>
                         ) : isPending && perm.isMasterOverride ? (
-                          <span className="font-medium text-[var(--pr-text)]">
-                            {t('masterArena.reactions.waitingForPlayerBefore')}{' '}
-                            <strong>{perm.waitingForLabel}</strong>{' '}
-                            {t('masterArena.reactions.waitingForPlayerFor')}{' '}
-                            <strong>{pr.defenderName}</strong>...
-                          </span>
+                          <>
+                            <span className="font-medium text-[var(--pr-text)]">
+                              {t(
+                                'masterArena.reactions.waitingForPlayerBefore',
+                              )}{' '}
+                              <strong>{perm.waitingForLabel}</strong>{' '}
+                              {t('masterArena.reactions.waitingForPlayerFor')}{' '}
+                              <strong>{pr.defenderName}</strong>...
+                            </span>
+                            {isPromptDefenderFlinched && (
+                              <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
+                                ⚠️ {t('masterArena.blocking.flinched')}
+                              </span>
+                            )}
+                          </>
                         ) : (
                           <>
                             <span className="font-bold text-[var(--pr-text)]">

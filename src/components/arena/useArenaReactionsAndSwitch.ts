@@ -368,6 +368,9 @@ export function useArenaReactionsAndSwitch({
   const handleQuickResolveParallelReaction = (
     prompt: PendingReactionPrompt,
     action: 'evasion' | 'take_hit' | 'shield',
+    options?: {
+      masterOverride?: boolean;
+    },
   ) => {
     const targetMon = resolveCombatantByRef(prompt.defenderRefId);
     const targetSp = targetMon ? data.speciesMap[targetMon.speciesId] : undefined;
@@ -414,6 +417,7 @@ export function useArenaReactionsAndSwitch({
             ignoredPainSuccesses: defIgnoredPain,
             isZMove: Boolean(prompt.isZMove),
             itemsMap: data.itemsMap,
+            masterOverride: options?.masterOverride,
           }),
           activePokemon: activeBattlefieldPokemon,
         },
@@ -507,6 +511,7 @@ export function useArenaReactionsAndSwitch({
             (prompt.attackerRefId === attackerRefId
               ? activeBattlefield.attackerTransform
               : undefined),
+          masterOverride: options?.masterOverride,
         });
         if (!shieldRes.allowed) {
           logCombatEvent(
@@ -611,6 +616,10 @@ export function useArenaReactionsAndSwitch({
     prompt: PendingReactionPrompt,
     choice: 'dodge' | 'clash' | 'reaction_move' | 'take_hit',
     reactionMove?: MoveData,
+    options?: {
+      masterOverride?: boolean;
+      summary?: string;
+    },
   ) => {
     const targetMon = resolveCombatantByRef(prompt.defenderRefId);
     const targetSp = targetMon ? data.speciesMap[targetMon.speciesId] : undefined;
@@ -674,6 +683,7 @@ export function useArenaReactionsAndSwitch({
             clashMove: resolvedClashMove,
             isZMove: Boolean(prompt.isZMove),
             itemsMap: data.itemsMap,
+            masterOverride: options?.masterOverride,
           }),
           activePokemon: activeBattlefieldPokemon,
         },
@@ -795,6 +805,43 @@ export function useArenaReactionsAndSwitch({
           ? effectiveDefenderActionNumber
           : 1;
 
+      const defenderTransform =
+        activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
+        (prompt.defenderRefId === defenderRefId
+          ? activeBattlefield.defenderTransform
+          : prompt.defenderRefId === attackerRefId
+            ? activeBattlefield.attackerTransform
+            : undefined);
+      const attackerTransform =
+        activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
+        (prompt.attackerRefId === attackerRefId
+          ? activeBattlefield.attackerTransform
+          : prompt.attackerRefId === defenderRefId
+            ? activeBattlefield.defenderTransform
+            : undefined);
+      const attackerEffectiveTypes: PokemonType[] =
+        attackerTransform?.kind === 'terastallize' && attackerTransform.teraType
+          ? [attackerTransform.teraType]
+          : atkMon?.transformedState?.copiedTypes?.length
+            ? atkMon.transformedState.copiedTypes
+            : (atkSp?.types ?? []);
+      const priorityCheck = targetMon
+        ? canUseMoveAsPriorityReaction(
+            {
+              ...targetMon,
+              maxHp:
+                prompt.defenderRefId === defenderRefId
+                  ? defenderDerived?.maxHp
+                  : undefined,
+            },
+            reactionMove,
+            attackerEffectiveTypes,
+          )
+        : { canReact: false };
+      const immuneNote = priorityCheck.targetImmune
+        ? ' — ⚠️ Bersaglio Buio immune'
+        : '';
+
       if (reactionMove.isShield && targetMon && targetSp) {
         const shieldRes = resolveShieldReaction({
           defender: targetMon,
@@ -809,16 +856,9 @@ export function useArenaReactionsAndSwitch({
           weather: activeWeather,
           terrain: activeBattlefield.terrain,
           envChallenge: activeBattlefield.envChallenge,
-          defenderTransform:
-            activeBattlefield.transformsByRefId?.[prompt.defenderRefId] ??
-            (prompt.defenderRefId === defenderRefId
-              ? activeBattlefield.defenderTransform
-              : undefined),
-          attackerTransform:
-            activeBattlefield.transformsByRefId?.[prompt.attackerRefId] ??
-            (prompt.attackerRefId === attackerRefId
-              ? activeBattlefield.attackerTransform
-              : undefined),
+          defenderTransform,
+          attackerTransform,
+          masterOverride: options?.masterOverride,
         });
         if (!shieldRes.allowed) {
           logCombatEvent(
@@ -855,18 +895,23 @@ export function useArenaReactionsAndSwitch({
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
-            text: `${shieldRes.summaryText}${
+            text: `${shieldRes.summaryText}${immuneNote}${
               shieldRes.negatesAdditionalEffects ? additionalEffectsNote : ''
             }`,
           },
         };
       } else {
+        let flinchOverrideNote = '';
         if (targetMon?.flinched) {
-          logCombatEvent(
-            'reaction',
-            `⚠️ ${targetMon.nickname} sta tentennando e non può usare ${reactionMove.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`,
-          );
-          return;
+          if (!options?.masterOverride) {
+            logCombatEvent(
+              'reaction',
+              `⚠️ ${targetMon.nickname} sta tentennando e non può usare ${reactionMove.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`,
+            );
+            return;
+          }
+          flinchOverrideNote =
+            ' • ⚠️ Tentennamento ignorato (Override Master [p. 89, p. 91])';
         }
         const willNotes: string[] = [];
         let accSummary = '';
@@ -883,12 +928,16 @@ export function useArenaReactionsAndSwitch({
             weather: activeWeather,
             terrain: activeBattlefield.terrain,
             envChallenge: activeBattlefield.envChallenge,
+            attackerTransform: defenderTransform,
+            defenderTransform: attackerTransform,
+            masterOverride: options?.masterOverride,
           });
           accSummary = ` (${acc.summaryText})`;
           const willRes = resolveWillPointOnAccuracy({
             pokemon: targetMon,
             move: reactionMove,
             accuracySucceeded: acc.hit,
+            masterOverride: options?.masterOverride,
           });
           if (willRes.spent) {
             replaceCombatantPokemon(prompt.defenderRefId, willRes.updatedPokemon);
@@ -928,11 +977,12 @@ export function useArenaReactionsAndSwitch({
             kind: 'reaction',
             text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${accSummary}${
               reduction > 0 ? ` (−${reduction} danni)` : ''
-            }${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`,
+            }${immuneNote}${flinchOverrideNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`,
           },
         };
       }
     } else {
+      const resolvedTakeHitSummary = options?.summary ?? 'Incassa il colpo';
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -941,10 +991,12 @@ export function useArenaReactionsAndSwitch({
         choice: 'take_hit',
         reactionNegatedHit: false,
         reactionDamageReduction: 0,
-        summary: 'Incassa il colpo',
+        summary: resolvedTakeHitSummary,
         logEntry: {
           kind: 'reaction',
-          text: `${prompt.defenderName} incassa il colpo.`,
+          text: options?.summary
+            ? `${prompt.defenderName}: ${options.summary}.`
+            : `${prompt.defenderName} incassa il colpo.`,
         },
       };
     }

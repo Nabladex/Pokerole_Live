@@ -319,6 +319,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       handleDeployNpcReplacement,
       handleQuickResolveParallelReaction,
       handleClearParallelReactions,
+      handlePlayerResolvePendingReactionById,
       handleDeployAllMultiKoReplacements,
       handleSwitchCombatant,
       emergencyPivotCandidates,
@@ -375,6 +376,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
     handleDeployNpcReplacement,
     handleQuickResolveParallelReaction,
     handleClearParallelReactions,
+    handlePlayerResolvePendingReactionById,
     handleDeployAllMultiKoReplacements,
     handleSwitchCombatant,
     handleCompleteEmergencyPivot,
@@ -419,6 +421,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
     handleDeployNpcReplacement,
     handleQuickResolveParallelReaction,
     handleClearParallelReactions,
+    handlePlayerResolvePendingReactionById,
     handleDeployAllMultiKoReplacements,
     handleSwitchCombatant,
     handleCompleteEmergencyPivot,
@@ -558,6 +561,10 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
         latestActionHandlersRef.current.handleClearParallelReactions(
           ...args,
         )) as typeof handleClearParallelReactions,
+      handlePlayerResolvePendingReactionById: ((...args) =>
+        latestActionHandlersRef.current.handlePlayerResolvePendingReactionById(
+          ...args,
+        )) as typeof handlePlayerResolvePendingReactionById,
       handleDeployAllMultiKoReplacements: ((...args) =>
         latestActionHandlersRef.current.handleDeployAllMultiKoReplacements(
           ...args,
@@ -946,9 +953,12 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       activePendingReactions,
       defenderDerived,
       emergencyPivotCandidates,
+      resolveCombatantByRef,
       resolveActivePendingReaction,
       handleQuickResolveParallelReaction:
         stableHandlers.handleQuickResolveParallelReaction,
+      handlePlayerResolvePendingReactionById:
+        stableHandlers.handlePlayerResolvePendingReactionById,
       handleClearParallelReactions: stableHandlers.handleClearParallelReactions,
       handleSwitchCombatant: stableHandlers.handleSwitchCombatant,
       handleCompleteEmergencyPivot: stableHandlers.handleCompleteEmergencyPivot,
@@ -983,6 +993,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       activePendingReactions,
       defenderDerived,
       emergencyPivotCandidates,
+      resolveCombatantByRef,
       resolveActivePendingReaction,
       isMasterViewAdmin,
       isMasterPromptDefenderNpcOrWild,
