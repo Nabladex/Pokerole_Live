@@ -12,6 +12,7 @@ import {
   createDefaultTurnTracker,
   createEmptyBattlefield,
   getCombatDisobedienceInfo,
+  getEffectiveAvailableMoveIds,
   getNextActionNumberForEntry,
   lockStanceForRound,
   normalizeSceneClock,
@@ -846,19 +847,31 @@ export function useArenaDerivedState(data: GameData) {
     ? (effectiveSceneIgnoredPain[defender.instanceId] ?? 0)
     : 0;
 
+  const attackerAvailableMoveIds = useMemo(
+    () =>
+      attacker
+        ? getEffectiveAvailableMoveIds(
+            attacker,
+            activeBattlefield.attackerTransform,
+          )
+        : [],
+    [attacker, activeBattlefield.attackerTransform],
+  );
+
   const activeMoveId =
-    attacker && attacker.knownMoveIds.includes(effectiveSelectedMoveId)
+    attackerAvailableMoveIds.includes(effectiveSelectedMoveId)
       ? effectiveSelectedMoveId
-      : attacker?.knownMoveIds[0] ?? '';
+      : attackerAvailableMoveIds[0] ?? '';
 
   const defenderAttackMoves = useMemo(
     () =>
       defender
-        ? defender.knownMoveIds.filter(
-            (id) => data.movesMap[id]?.category !== 'Support',
-          )
+        ? getEffectiveAvailableMoveIds(
+            defender,
+            activeBattlefield.defenderTransform,
+          ).filter((id) => data.movesMap[id]?.category !== 'Support')
         : [],
-    [defender, data.movesMap],
+    [defender, activeBattlefield.defenderTransform, data.movesMap],
   );
 
   const activeClashMoveId = defenderAttackMoves.includes(clashMoveId)

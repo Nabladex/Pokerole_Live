@@ -138,14 +138,23 @@ export function applyStatusEffect(
 }
 
 /**
- * Resolves a move's effective type using both active weather and terrain
- * (Corebook v3.0: Palla Clima, Campopulsar [p. 504]).
+ * Resolves a move's effective type using active weather, terrain, and
+ * Terastallization transform (Corebook v3.0: Palla Clima, Campopulsar [p. 504],
+ * Terascoppio & Teracluster [p. 520, 624]).
  */
 export function resolveEffectiveMoveTypeWithContext(
   move: Pick<MoveData, 'id' | 'type'>,
-  context: Pick<BattleResolutionContext, 'weather' | 'terrain'>,
+  context: Pick<
+    BattleResolutionContext,
+    'weather' | 'terrain' | 'activeTransform'
+  >,
 ): PokemonType {
-  return getEffectiveMoveType(move, context.weather, context.terrain);
+  return getEffectiveMoveType(
+    move,
+    context.weather,
+    context.terrain,
+    context.activeTransform,
+  );
 }
 
 export interface ApplyMoveHealingParams {

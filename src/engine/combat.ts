@@ -118,6 +118,8 @@ import {
 } from './statuses';
 import {
   checkMaxImmunity,
+  isMaxTransformation,
+  mapMoveToDynamaxMove,
   resolveCombatStatCap,
   resolveTransformationCombatModifiers,
   type MaxImmunityAction,
@@ -752,6 +754,7 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
     move,
     effectiveWeatherForAttacker,
     terrain,
+    attackerTransform,
   );
   const transformMods = resolveTransformationCombatModifiers({
     attacker,
@@ -1110,6 +1113,25 @@ export function resolveReaction(
     ? maxReactionImmunity.warningIt
     : undefined;
 
+  // Corebook v3.0 ITA [p. 617]: Le Mosse Max (Dynamax/Gigamax) non possono essere Contrastate (salvo Override Master)
+  let incomingMaxClashWarningIt: string | undefined;
+  if (
+    reactionType === 'clash' &&
+    isMaxTransformation(options?.attackerTransform)
+  ) {
+    const maxMoveName = mapMoveToDynamaxMove(
+      incomingMove,
+      options?.attackerTransform?.kind === 'gigamax',
+    ).dynamaxNameIt;
+    if (!options?.masterOverride) {
+      return blockedReaction(
+        `Una Mossa Max (${maxMoveName}) non può essere Contrastata [p. 617] (Override Master disponibile).`,
+        'Contrasto non consentito (Mossa Max).',
+      );
+    }
+    incomingMaxClashWarningIt = `⚠️ Override Master: Contrasto contro la Mossa Max ${maxMoveName} consentito a discrezione del Narratore [p. 617].`;
+  }
+
   // Corebook v3.0 ITA [p. 626]: Una Mossa Z non può essere Schivata né Contrastata, e non può essere usata per Contrastare (salvo Override Master)
   const zMoveWarnings: string[] = [];
   if (options?.isZMove) {
@@ -1150,6 +1172,7 @@ export function resolveReaction(
 
   const combinedReactionWarningIt = [
     ...(maxReactionWarningIt ? [maxReactionWarningIt] : []),
+    ...(incomingMaxClashWarningIt ? [incomingMaxClashWarningIt] : []),
     ...zMoveWarnings,
     ...(flinchReactionWarningIt ? [flinchReactionWarningIt] : []),
   ].join(' ');
@@ -1406,6 +1429,7 @@ export function resolveReaction(
       incomingMove,
       incomingEffectiveWeather,
       options?.terrain,
+      options?.attackerTransform,
     );
     const effectiveDefenderAbility = getDefenderEffectiveAbilityForAttack(
       options?.attacker,
@@ -1435,6 +1459,7 @@ export function resolveReaction(
         clashMove,
         effectiveReactionWeather,
         options?.terrain,
+        options?.defenderTransform,
       );
       const effectiveAttackerAbility = options?.attacker
         ? getDefenderEffectiveAbilityForAttack(
@@ -1779,6 +1804,7 @@ export function calculateDamagePool(
     move,
     effectiveWeatherAttacker,
     input.terrain,
+    input.attackerTransform,
   );
   const secondaryDamageType = getMoveSecondaryDamageType(move);
   const moveFlags = getEffectiveMoveFlags(move);
@@ -2730,6 +2756,7 @@ export function resolveDamageRollWithDice(
       input.move,
       effectiveWeatherForRoll,
       input.terrain,
+      input.attackerTransform,
     );
     const postRollAbilityMods = resolvePostRollAbilityDamageModifiers({
       attacker: input.attacker,
@@ -3114,6 +3141,7 @@ export function resolveDamageRollWithDice(
       input.move,
       effectiveWeatherForRoll,
       input.terrain,
+      input.attackerTransform,
     );
     if (dmg > 0 && effectiveMoveType === 'Dark' && defAb === 'giustizia') {
       recordDefenderStatBoost('strength', 1, true);
@@ -4844,6 +4872,12 @@ export interface PostMoveEffectsResult {
   defenderStatBoosts?: Partial<StatModifiers>;
   cureDefenderStatuses?: StatusAilmentId[];
   defenderNeutralDamage?: number;
+  isMaxMove?: boolean;
+  maxMoveNameIt?: string;
+  isDynabarriera?: boolean;
+  dynabarrieraReactionPriority?: number;
+  maxMoveRequiresMasterRuling?: boolean;
+  maxMoveMasterRulingPromptIt?: string;
   warningIt?: string;
   eventsIt: string[];
 }
@@ -4897,6 +4931,226 @@ export function resolvePostMoveEffects(
   const safeDamage = Math.max(0, Math.floor(input.damageDealt));
   const eventsIt: string[] = [];
 
+  const activeAttackerItem = isHeldItemActive(attacker)
+    ? attacker.heldItem
+    : undefined;
+  const attackerHeldMeta = getHeldItemBattleMetadata(
+    activeAttackerItem,
+    itemsMap,
+  );
+  const postMoveActivePokemon =
+    input.activePokemon ?? [attacker, ...(defender ? [defender] : [])];
+
+  // Corebook v3.0 ITA [p. 616-619]: Dynamax/Gigamax Max Moves suppress base move
+  // secondary effects and execute the registered Max Move effect (or Dynabarriera
+  // Shield / Reaction 5 for Support moves), while preserving held-item triggers.
+  if (isMaxTransformation(input.attackerTransform)) {
+    const maxMapping = mapMoveToDynamaxMove(
+      move,
+      input.attackerTransform?.kind === 'gigamax',
+    );
+    const maxEffect = maxMapping.effect;
+    const MAX_BATTLE_HEAL_PER_ROUND = 3;
+    const rawShellBellHealHp =
+      !maxMapping.isBarrier && safeDamage > 0
+        ? attackerHeldMeta.shellBellHealHp
+        : 0;
+    const alreadyHealedThisRound = Math.max(
+      0,
+      Math.floor(attacker.battleHpHealedThisRound ?? 0),
+    );
+    const remainingRoundBudget = Math.max(
+      0,
+      MAX_BATTLE_HEAL_PER_ROUND - alreadyHealedThisRound,
+    );
+    let shellBellHealHp = rawShellBellHealHp;
+    if (rawShellBellHealHp > remainingRoundBudget) {
+      if (input.masterOverride) {
+        eventsIt.push(
+          `⚠️ Override Master: ${attacker.nickname} supera il limite di cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round; già curati ${alreadyHealedThisRound} PS, cura applicata +${rawShellBellHealHp} PS).`,
+        );
+      } else {
+        shellBellHealHp = Math.min(rawShellBellHealHp, remainingRoundBudget);
+        eventsIt.push(
+          remainingRoundBudget === 0
+            ? `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): ${attacker.nickname} ha già raggiunto il massimo in questo Round (cura ridotta da ${rawShellBellHealHp} a 0 PS; Override Master disponibile).`
+            : `⚠️ Limite cura in lotta (${MAX_BATTLE_HEAL_PER_ROUND} PS/Round): cura di ${attacker.nickname} ridotta da ${rawShellBellHealHp} a ${shellBellHealHp} PS in questo Round (Override Master disponibile).`,
+        );
+      }
+    }
+    if (shellBellHealHp > 0) {
+      eventsIt.push(
+        `${attacker.nickname} recupera ${shellBellHealHp} PS grazie a Conchinella!`,
+      );
+    }
+
+    let nextWeather: WeatherId | null = null;
+    let weatherRockBonusRounds = 0;
+    let weatherRounds = 0;
+    let nextTerrain: TerrainId | null = null;
+    let terrainRounds = 0;
+    const rawAttackerStatChanges: Partial<StatModifiers> = {};
+    const defenderStatBoosts: Partial<StatModifiers> = {};
+    let maxWarningIt: string | undefined;
+
+    if (maxMapping.isBarrier) {
+      eventsIt.push(
+        `🛡️ ${maxMapping.dynamaxNameIt} (${attacker.nickname}): Scudo, Reazione ${maxMapping.reactionPriority ?? 5} [p. 616] — protegge l'utilizzatore dagli attacchi (anche da altre Mosse Max).`,
+      );
+    } else if (maxEffect.weather) {
+      const overwriteCheck = canOverwriteWeather(weather, maxEffect.weather, {
+        masterOverride: input.masterOverride,
+        activePokemon: postMoveActivePokemon,
+      });
+      if (!overwriteCheck.allowed) {
+        eventsIt.push(
+          `⚠️ ${maxMapping.dynamaxNameIt} non può cambiare il meteo: ${overwriteCheck.reasonIt}`,
+        );
+      } else {
+        nextWeather = maxEffect.weather;
+        weatherRockBonusRounds = getWeatherRockBonusRounds(
+          activeAttackerItem,
+          nextWeather,
+          itemsMap,
+        );
+        weatherRounds = BASE_WEATHER_ROUNDS + weatherRockBonusRounds;
+        eventsIt.push(
+          `${maxMapping.dynamaxNameIt} attiva il Meteo ${WEATHER_LABELS_IT[nextWeather]} per ${weatherRounds} Round${
+            weatherRockBonusRounds > 0
+              ? ` (+${weatherRockBonusRounds} da Roccia Meteo)`
+              : ''
+          }.`,
+        );
+      }
+    } else if (maxEffect.terrain) {
+      nextTerrain = maxEffect.terrain;
+      terrainRounds = BASE_TERRAIN_ROUNDS;
+      eventsIt.push(
+        `${maxMapping.dynamaxNameIt} attiva ${TERRAIN_LABELS_IT[nextTerrain]} (${terrainRounds} Round).`,
+      );
+    } else if (maxEffect.allyStatChanges) {
+      Object.assign(rawAttackerStatChanges, maxEffect.allyStatChanges);
+      eventsIt.push(`${maxMapping.dynamaxNameIt}: ${maxEffect.summaryIt}`);
+    } else if (maxEffect.targetStatChanges) {
+      Object.assign(defenderStatBoosts, maxEffect.targetStatChanges);
+      eventsIt.push(`${maxMapping.dynamaxNameIt}: ${maxEffect.summaryIt}`);
+    } else if (maxEffect.requiresMasterRuling) {
+      maxWarningIt =
+        maxEffect.masterRulingPromptIt ??
+        `⚠️ ${maxMapping.dynamaxNameIt} [p. 619]: richiede ruling manuale del Master.`;
+      eventsIt.push(maxWarningIt);
+    }
+
+    // Preserve defender reactive abilities on damaging Max Moves
+    let reactiveWeather = nextWeather;
+    let reactiveWeatherRounds = weatherRounds;
+    let reactiveTerrain = nextTerrain;
+    let reactiveTerrainRounds = terrainRounds;
+    const postMoveDefenderResolved = defender
+      ? resolvePokemonFieldContext({
+          subject: defender,
+          activePokemon: postMoveActivePokemon,
+          weather,
+          itemsMap,
+          masterOverride: input.masterOverride,
+        })
+      : undefined;
+    const postMoveDefenderAb = defender
+      ? getEffectiveAbilityId(defender, postMoveDefenderResolved?.fieldContext)
+      : '';
+    if (defender && safeDamage > 0 && !maxMapping.isBarrier) {
+      if (!reactiveTerrain && postMoveDefenderAb === 'spargisemi') {
+        reactiveTerrain = 'grassy';
+        reactiveTerrainRounds = BASE_TERRAIN_ROUNDS;
+        eventsIt.push(
+          `Spargispora/Spargisemi (${defender.nickname}): attiva Campo Erboso (${BASE_TERRAIN_ROUNDS} Round)!`,
+        );
+      }
+      if (
+        !reactiveWeather &&
+        weather !== 'sandstorm' &&
+        move.category === 'Physical' &&
+        !move.isRanged &&
+        postMoveDefenderAb === 'sputasabbia'
+      ) {
+        const overwriteCheck = canOverwriteWeather(weather, 'sandstorm', {
+          masterOverride: input.masterOverride,
+          activePokemon: postMoveActivePokemon,
+        });
+        if (!overwriteCheck.allowed) {
+          eventsIt.push(
+            `⚠️ Sputasabbia (${defender.nickname}): ${overwriteCheck.reasonIt}`,
+          );
+        } else {
+          reactiveWeather = 'sandstorm';
+          reactiveWeatherRounds = BASE_WEATHER_ROUNDS;
+          eventsIt.push(
+            `Sputasabbia (${defender.nickname}): attiva Tempesta di Sabbia (${BASE_WEATHER_ROUNDS} Round)!`,
+          );
+        }
+      }
+    }
+
+    const batonPassLockCheck = checkBatonPassSelfBoostLock(attacker, {
+      isSelfInflicted: true,
+      changes: rawAttackerStatChanges,
+      masterOverride: input.masterOverride,
+    });
+    let effectiveAttackerStatChanges: Partial<StatModifiers> =
+      rawAttackerStatChanges;
+    if (batonPassLockCheck.warningIt) {
+      eventsIt.push(batonPassLockCheck.warningIt);
+    }
+    if (batonPassLockCheck.blocked) {
+      effectiveAttackerStatChanges = {};
+    }
+
+    const combinedMaxWarningIt = [maxWarningIt, batonPassLockCheck.warningIt]
+      .filter(Boolean)
+      .join(' ');
+
+    return {
+      drainHealHp: 0,
+      shellBellHealHp,
+      attackerHealHp: shellBellHealHp,
+      nextWeather: reactiveWeather,
+      weatherRounds: reactiveWeatherRounds,
+      weatherRockBonusRounds,
+      nextTerrain: reactiveTerrain,
+      terrainRounds: reactiveTerrainRounds,
+      addAttackerScreen: null,
+      screenRounds: 0,
+      addDefenderHazard: null,
+      triggersPivotSwitch: false,
+      passesStatBoosts: false,
+      preservesInitiativeAndActions: false,
+      applyFlinchToDefender: false,
+      applyTrappedRoundsToDefender: 0,
+      ...(Object.keys(effectiveAttackerStatChanges).length > 0
+        ? { attackerStatChanges: effectiveAttackerStatChanges }
+        : {}),
+      ...(Object.keys(defenderStatBoosts).length > 0
+        ? { defenderStatBoosts }
+        : {}),
+      isMaxMove: true,
+      maxMoveNameIt: maxMapping.dynamaxNameIt,
+      ...(maxMapping.isBarrier
+        ? {
+            isDynabarriera: true,
+            dynabarrieraReactionPriority: maxMapping.reactionPriority ?? 5,
+          }
+        : {}),
+      ...(maxEffect.requiresMasterRuling
+        ? {
+            maxMoveRequiresMasterRuling: true,
+            maxMoveMasterRulingPromptIt: maxWarningIt,
+          }
+        : {}),
+      ...(combinedMaxWarningIt ? { warningIt: combinedMaxWarningIt } : {}),
+      eventsIt,
+    };
+  }
+
   // 1. Drain / Assorbimento PS & 2. Conchinella (Shell Bell)
   // Corebook v3.0 ITA [p. 77, 82]: in-battle recovery is capped at 3 HP/Round unless Master override is enabled.
   const MAX_BATTLE_HEAL_PER_ROUND = 3;
@@ -4906,13 +5160,6 @@ export function resolvePostMoveEffects(
   const rawDrainHealHp =
     isDrainMove && safeDamage > 0 ? Math.floor(safeDamage / 2) : 0;
 
-  const activeAttackerItem = isHeldItemActive(attacker)
-    ? attacker.heldItem
-    : undefined;
-  const attackerHeldMeta = getHeldItemBattleMetadata(
-    activeAttackerItem,
-    itemsMap,
-  );
   const rawShellBellHealHp =
     safeDamage > 0 ? attackerHeldMeta.shellBellHealHp : 0;
 
@@ -4970,8 +5217,6 @@ export function resolvePostMoveEffects(
   let nextWeather: WeatherId | null = null;
   let weatherRockBonusRounds = 0;
   let weatherRounds = 0;
-  const postMoveActivePokemon =
-    input.activePokemon ?? [attacker, ...(defender ? [defender] : [])];
   if (detectedWeather) {
     const overwriteCheck = canOverwriteWeather(weather, detectedWeather, {
       masterOverride: input.masterOverride,
@@ -5556,6 +5801,7 @@ export function getMoveEffectivenessPreview(
   defenderSpecies: Pick<PokemonSpecies, 'types'>,
   typeChart: TypeChart,
   options?: {
+    attackerTransform?: ActiveTransformation | null;
     defenderTransform?: ActiveTransformation;
     attackerAbilityId?: string;
     weather?: WeatherId;
@@ -5645,6 +5891,7 @@ export function getMoveEffectivenessPreview(
         { id: move.id, type: move.type },
         options?.weather,
         options?.terrain,
+        options?.attackerTransform,
       )
     : move.type;
 

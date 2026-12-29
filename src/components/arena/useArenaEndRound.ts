@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import {
   advanceTurn,
   calculateDerivedStats,
+  clearMaxMoveUsedThisRound,
   getEffectiveAbilityId,
   getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
@@ -482,6 +483,13 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             if (tRes.updatedPokemon !== finalAttacker) {
               finalAttacker = tRes.updatedPokemon;
             }
+          } else if (activeBattlefield.attackerTransform.maxMoveUsedThisRound) {
+            const cleared = clearMaxMoveUsedThisRound(
+              activeBattlefield.attackerTransform,
+            );
+            bfPatch.attackerTransform = cleared;
+            transformsByRefIdUpdate[attackerRefId] = cleared;
+            transformsByRefIdChanged = true;
           }
         }
       }
@@ -525,6 +533,13 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             if (tRes.updatedPokemon !== finalDefender) {
               finalDefender = tRes.updatedPokemon;
             }
+          } else if (activeBattlefield.defenderTransform.maxMoveUsedThisRound) {
+            const cleared = clearMaxMoveUsedThisRound(
+              activeBattlefield.defenderTransform,
+            );
+            bfPatch.defenderTransform = cleared;
+            transformsByRefIdUpdate[defenderRefId] = cleared;
+            transformsByRefIdChanged = true;
           }
         }
       }
@@ -884,6 +899,10 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                 if (tRes.updatedPokemon !== nextExtra) {
                   nextExtra = tRes.updatedPokemon;
                 }
+              } else if (extraTransform.maxMoveUsedThisRound) {
+                transformsByRefIdUpdate[refId] =
+                  clearMaxMoveUsedThisRound(extraTransform);
+                transformsByRefIdChanged = true;
               }
             }
           }

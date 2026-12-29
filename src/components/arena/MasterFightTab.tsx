@@ -27,6 +27,7 @@ import {
   doesMoveBypassSubstitute,
   getDefenderShieldReduction,
   getEffectiveAbilityId,
+  getEffectiveAvailableMoveIds,
   getEffectiveTypesWithEnvironment,
   getFreezeIceBlockStats,
   getHeldItemBattleMetadata,
@@ -265,6 +266,7 @@ export function MultiHitTwoTurnButton({
                         buildBattleContext({
                           weather: activeWeather,
                           terrain: activeBattlefield.terrain,
+                          activeTransform: activeBattlefield.attackerTransform,
                         }),
                       ),
                     })
@@ -746,10 +748,14 @@ export const MasterFightTab = memo(function MasterFightTab({
 
   const validAttackerMoveIds = useMemo(
     () =>
-      (attacker?.knownMoveIds ?? []).filter((mId) =>
-        Boolean(data.movesMap[mId]),
-      ),
-    [attacker?.knownMoveIds, data.movesMap],
+      (attacker
+        ? getEffectiveAvailableMoveIds(
+            attacker,
+            activeBattlefield.attackerTransform,
+          )
+        : []
+      ).filter((mId) => Boolean(data.movesMap[mId])),
+    [attacker, activeBattlefield.attackerTransform, data.movesMap],
   );
 
   const [overrideDisabledMove, setOverrideDisabledMove] = useState(false);
@@ -831,6 +837,7 @@ export const MasterFightTab = memo(function MasterFightTab({
         buildBattleContext({
           weather: activeWeather,
           terrain: activeBattlefield.terrain,
+          activeTransform: activeBattlefield.attackerTransform,
         }),
       );
       const breaksIce = /(scongel|sciogl|rompe il ghiaccio|frantuma)/i.test(
@@ -1081,6 +1088,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                     buildBattleContext({
                       weather: activeWeather,
                       terrain: activeBattlefield.terrain,
+                      activeTransform: activeBattlefield.attackerTransform,
                     }),
                   );
                   const eff =
@@ -1092,6 +1100,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                           defenderSpecies,
                           data.typeChart,
                           {
+                            attackerTransform:
+                              activeBattlefield.attackerTransform,
                             defenderTransform:
                               activeBattlefield.defenderTransform,
                             attackerAbilityId: getEffectiveAbilityId(attacker),
@@ -1154,6 +1164,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                   buildBattleContext({
                     weather: activeWeather,
                     terrain: activeBattlefield.terrain,
+                    activeTransform: activeBattlefield.attackerTransform,
                   }),
                 );
                 const extraNotes: MoveBadgeItem[] = [];
@@ -1471,6 +1482,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                     buildBattleContext({
                       weather: activeWeather,
                       terrain: activeBattlefield.terrain,
+                      activeTransform: activeBattlefield.attackerTransform,
                     }),
                   )
                 : null;
@@ -1661,6 +1673,8 @@ export const MasterFightTab = memo(function MasterFightTab({
                                   terrain: activeBattlefield.terrain,
                                   attackerAbilityId:
                                     getEffectiveAbilityId(attacker),
+                                  attackerTransform:
+                                    activeBattlefield.attackerTransform,
                                   defenderTransform:
                                     tId === defenderRefId
                                       ? activeBattlefield.defenderTransform

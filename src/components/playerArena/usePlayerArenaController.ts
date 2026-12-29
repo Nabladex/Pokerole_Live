@@ -15,6 +15,7 @@ import {
   detectMoveMultiHit,
   getAvailableTransformations,
   getDefenderShieldReduction,
+  getEffectiveAvailableMoveIds,
   getNextActionNumberForEntry,
   resolveArenaTurnBannerState,
   resolveDynamicMoveBonus,
@@ -261,8 +262,13 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const isAttackerGigamax = attackerTransform?.kind === 'gigamax';
 
   const moves = useMemo(
-    () => Array.from(new Set(p.attacker?.knownMoveIds ?? [])),
-    [p.attacker?.knownMoveIds],
+    () =>
+      p.attacker
+        ? Array.from(
+            new Set(getEffectiveAvailableMoveIds(p.attacker, attackerTransform)),
+          )
+        : [],
+    [p.attacker, attackerTransform],
   );
   const knownMovesData = useMemo(
     () =>

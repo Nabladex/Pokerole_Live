@@ -242,10 +242,11 @@ export function getEffectiveMoveType(
   move: Pick<MoveData, 'id' | 'type'>,
   weather?: WeatherId,
   terrain?: TerrainId,
+  attackerTransform?: ActiveTransformation | null,
 ): PokemonType {
   const spec = getMoveFormulaSpec(move.id);
   if (spec?.resolveType) {
-    return spec.resolveType({ move, weather, terrain });
+    return spec.resolveType({ move, weather, terrain, attackerTransform });
   }
   return move.type;
 }
@@ -432,6 +433,7 @@ export interface MoveFormulaSpec {
     move: Pick<MoveData, 'id' | 'type'>;
     weather?: WeatherId;
     terrain?: TerrainId;
+    attackerTransform?: ActiveTransformation | null;
   }) => PokemonType;
   resolveSpecialDamage?: (
     input: SpecialDamageFormulaInput,
@@ -878,6 +880,23 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
       input.terrain && input.terrain !== 'none'
         ? { bonusDice: 2, notes: ['Campopulsar (+2 Campo attivo)'] }
         : null,
+  },
+  // --- Terastallization type-shifting moves (Corebook v3.0 ITA [p. 520, 624]) ---
+  {
+    id: 'terascoppio',
+    aliases: ['tera-blast'],
+    resolveType: ({ move, attackerTransform }) =>
+      attackerTransform?.kind === 'terastallize' && attackerTransform.teraType
+        ? attackerTransform.teraType
+        : move.type,
+  },
+  {
+    id: 'teracluster',
+    aliases: ['tera-starstorm'],
+    resolveType: ({ move, attackerTransform }) =>
+      attackerTransform?.kind === 'terastallize' && attackerTransform.teraType
+        ? attackerTransform.teraType
+        : move.type,
   },
 
   // --- Fixed, Fractional, Rank, Endeavor & OHKO formulas ---

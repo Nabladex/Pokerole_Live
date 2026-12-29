@@ -8,6 +8,7 @@ import {
   applyTerrainActivationToCombatants,
   applyTransformToPokemon,
   applyVolatileBadges,
+  checkMaxMoveRoundLimit,
   checkOutOfRangeIntangibility,
   checkPsychicTerrainMoveBlock,
   clearFlinchAfterAction,
@@ -22,6 +23,8 @@ import {
   getEffectiveAbilityId,
   getEffectiveTypesWithEnvironment,
   getNextActionNumberForEntry,
+  isMaxTransformation,
+  markMaxMoveUsedThisRound,
   markTeraFirstMoveUsed,
   recordCombatantAction,
   resolveFreezeIceBlockDamage,
@@ -828,6 +831,27 @@ export function useArenaCombatResolution({
       return;
     }
 
+    // Corebook v3.0 ITA [p. 617]: 1 Mossa Max per Round (avviso morbido + Override Master)
+    const attackerIsMaxForRoll = isMaxTransformation(
+      activeBattlefield.attackerTransform,
+    );
+    if (attackerIsMaxForRoll) {
+      const maxLimitCheck = checkMaxMoveRoundLimit(
+        activeBattlefield.attackerTransform,
+        {
+          masterOverride: Boolean(
+            disabledOverrideActive ||
+              masterBattleOptions?.allowFreeTransformations,
+          ),
+          pokemonName: baseAttacker.nickname,
+          moveName: getDynamaxMoveNameIt(moveToUse.type, moveToUse.category),
+        },
+      );
+      if (maxLimitCheck.warningIt) {
+        logCombatEvent('status', maxLimitCheck.warningIt);
+      }
+    }
+
     const targetsEnemy =
       moveToUse.target !== 'self' &&
       moveToUse.target !== 'ally' &&
@@ -1287,10 +1311,11 @@ export function useArenaCombatResolution({
           buildBattleContext({
             weather: activeWeather,
             terrain: activeBattlefield.terrain,
+            activeTransform: activeBattlefield.attackerTransform,
           }),
         ),
       });
-      if (consumedZMove || consumedTeraFirstMove) {
+      if (consumedZMove || consumedTeraFirstMove || attackerIsMaxForRoll) {
         let nextAtkTransform: ActiveTransformation =
           consumedZMove && zRes
             ? zRes.transform
@@ -1301,6 +1326,9 @@ export function useArenaCombatResolution({
         }
         if (consumedTeraFirstMove) {
           nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
+        }
+        if (attackerIsMaxForRoll) {
+          nextAtkTransform = markMaxMoveUsedThisRound(nextAtkTransform);
         }
         patchBattlefield(
           buildCombatantTransformPatch({
@@ -1327,6 +1355,18 @@ export function useArenaCombatResolution({
         `${moveDisplayName}${consumedZMove ? ' (MOSSA Z!)' : ''} vs ${defender.nickname}: ${nextDamage.formulaSummaryText}${
           damageNotes.length > 0 ? ` • ${damageNotes.join(' • ')}` : ''
         }`,
+      );
+    } else if (acc.hit && attackerIsMaxForRoll) {
+      const nextAtkTransform = markMaxMoveUsedThisRound(
+        activeBattlefield.attackerTransform,
+      );
+      patchBattlefield(
+        buildCombatantTransformPatch({
+          battlefield: activeBattlefield,
+          slot: 'attacker',
+          refId: attackerRefId,
+          transform: nextAtkTransform,
+        }),
       );
     }
 
@@ -1554,10 +1594,14 @@ export function useArenaCombatResolution({
         buildBattleContext({
           weather: activeWeather,
           terrain: activeBattlefield.terrain,
+          activeTransform: activeBattlefield.attackerTransform,
         }),
       ),
     });
-    if (consumedZMove || consumedTeraFirstMove) {
+    const usedMaxMoveOnDamageOnly = isMaxTransformation(
+      activeBattlefield.attackerTransform,
+    );
+    if (consumedZMove || consumedTeraFirstMove || usedMaxMoveOnDamageOnly) {
       let nextAtkTransform: ActiveTransformation = consumedZMove && zRes
         ? zRes.transform
         : (activeBattlefield.attackerTransform ?? createEmptyTransformation());
@@ -1566,6 +1610,9 @@ export function useArenaCombatResolution({
       }
       if (consumedTeraFirstMove) {
         nextAtkTransform = markTeraFirstMoveUsed(nextAtkTransform);
+      }
+      if (usedMaxMoveOnDamageOnly) {
+        nextAtkTransform = markMaxMoveUsedThisRound(nextAtkTransform);
       }
       const transformPatch: Partial<BattlefieldState> =
         buildCombatantTransformPatch({
@@ -1852,8 +1899,15 @@ export function useArenaCombatResolution({
       attackerChanged = true;
     }
 
+    // Corebook v3.0 ITA [p. 617]: Max Moves suppress base move secondary effects
+    // (healing, base stat changes, guaranteed statuses, chance effects); only Max Move
+    // post-effects and defender contact abilities apply.
+    const attackerIsMaxForEffects = isMaxTransformation(
+      activeBattlefield.attackerTransform,
+    );
+
     // Healing move (Corebook v3.0 ITA [p. 77, 82, 484, 487, 512, 528]: 3 HP/Round cap + Cura Completa exception)
-    if (attackerDerived) {
+    if (attackerDerived && !attackerIsMaxForEffects) {
       const healRes = applyMoveHealing({
         pokemon: currentAttacker,
         maxHp: attackerDerived.maxHp,
@@ -1953,7 +2007,7 @@ export function useArenaCombatResolution({
       (currentDefender.substituteHp ?? 0) > 0 && !bypassSubstituteForMove;
 
     // Stat changes (non-stacking per Corebook ITA pp. 78-79)
-    if (selectedMove.statChanges) {
+    if (selectedMove.statChanges && !attackerIsMaxForEffects) {
       for (const sc of selectedMove.statChanges) {
         const side = sc.target === 'self' ? 'attacker' : 'defender';
         if (
@@ -1997,7 +2051,11 @@ export function useArenaCombatResolution({
     }
 
     // Guaranteed status
-    if (selectedMove.guaranteedStatus && !defenderBlockedByShieldEffects) {
+    if (
+      selectedMove.guaranteedStatus &&
+      !defenderBlockedByShieldEffects &&
+      !attackerIsMaxForEffects
+    ) {
       if (defenderProtectedBySub) {
         appliedNotes.push(`Il Sostituto di ${defender.nickname} blocca lo stato.`);
       } else {
@@ -2047,7 +2105,9 @@ export function useArenaCombatResolution({
 
     // Triggered Chance Effects
     if (effectiveDamageResult && !attackDodged) {
-      for (const ch of effectiveDamageResult.chanceResults) {
+      for (const ch of attackerIsMaxForEffects
+        ? []
+        : effectiveDamageResult.chanceResults) {
         if (!ch.roll.triggered) continue;
         const isSelfTarget = ch.statChange?.target === 'self';
         if (!isSelfTarget && (shieldNegatedEffects || defenderProtectedBySub)) {
@@ -2325,6 +2385,7 @@ export function useArenaCombatResolution({
       buildBattleContext({
         weather: activeWeather,
         terrain: activeBattlefield.terrain,
+        activeTransform: activeBattlefield.attackerTransform,
       }),
     );
     const breaksIce = /(scongel|sciogl|rompe il ghiaccio|frantuma)/i.test(

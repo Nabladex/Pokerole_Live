@@ -8,6 +8,7 @@ import {
   applyPerishSongToCombatant,
   applyTerrainActivationToCombatants,
   calculateDerivedStats,
+  checkMaxMoveRoundLimit,
   checkPsychicTerrainMoveBlock,
   clearFlinchAfterAction,
   createEmptyTransformation,
@@ -17,6 +18,8 @@ import {
   getEffectiveAbilityId,
   getEffectiveTypesWithEnvironment,
   getMoveEffectivenessPreview,
+  isMaxTransformation,
+  markMaxMoveUsedThisRound,
   markTeraFirstMoveUsed,
   resolveContactStatusAbilities,
   resolveMoveRecoilDamage,
@@ -837,6 +840,7 @@ export function useArenaOneTapHitResolution({
                   weather: activeWeather,
                   terrain: activeBattlefield.terrain,
                   attackerAbilityId: getEffectiveAbilityId(nextAtk),
+                  attackerTransform: nextBf.attackerTransform,
                   defenderTransform: targetTransform,
                 },
               )
@@ -1077,7 +1081,9 @@ export function useArenaOneTapHitResolution({
           : null;
 
         // Secondary statuses, chance effects & move stat changes (shared Substitute + non-stacking pipeline)
-        if (hitChecklist.applyMoveEffectsAndChance && tSp) {
+        // Corebook v3.0 ITA [p. 617]: Max Moves suppress base move secondary effects.
+        const multiAttackerIsMax = isMaxTransformation(nextBf.attackerTransform);
+        if (hitChecklist.applyMoveEffectsAndChance && tSp && !multiAttackerIsMax) {
           const targetReactionPrompt = pendingReactionsByTargetRefId[item.targetRefId];
           const targetShieldNegatesEffects = Boolean(
             targetReactionPrompt &&
@@ -1274,6 +1280,45 @@ export function useArenaOneTapHitResolution({
                 bfChanged = true;
               }
             }
+            if (postRes.attackerStatChanges) {
+              for (const [k, delta] of Object.entries(
+                postRes.attackerStatChanges,
+              ) as Array<[keyof StatModifiers, number | undefined]>) {
+                if (typeof delta !== 'number' || delta === 0) continue;
+                const appliedAtk = applyStatChangeToChannels({
+                  modifiers: nextAtkMods,
+                  channels: nextAtkChannels,
+                  stat: k,
+                  delta,
+                  sourceLabelIt: postRes.maxMoveNameIt ?? selectedMove.nameIt,
+                });
+                nextAtkMods = appliedAtk.modifiers;
+                nextAtkChannels = appliedAtk.channels;
+                atkModsChanged = true;
+              }
+            }
+            for (const ev of postRes.eventsIt) {
+              if (!batchNotes.includes(ev)) {
+                batchNotes.push(ev);
+              }
+            }
+          }
+          if (postRes.defenderStatBoosts) {
+            for (const [k, delta] of Object.entries(
+              postRes.defenderStatBoosts,
+            ) as Array<[keyof StatModifiers, number | undefined]>) {
+              if (typeof delta !== 'number' || delta === 0) continue;
+              const appliedDef = applyStatChangeToChannels({
+                modifiers: targetMods,
+                channels: targetChannels,
+                stat: k,
+                delta,
+                sourceLabelIt: postRes.maxMoveNameIt ?? selectedMove.nameIt,
+              });
+              targetMods = appliedDef.modifiers;
+              targetChannels = appliedDef.channels;
+              targetModsChanged = true;
+            }
           }
         }
 
@@ -1429,6 +1474,7 @@ export function useArenaOneTapHitResolution({
             buildBattleContext({
               weather: activeWeather,
               terrain: nextBf.terrain,
+              activeTransform: nextBf.attackerTransform,
             }),
           ),
         })
@@ -1439,6 +1485,31 @@ export function useArenaOneTapHitResolution({
           nextBf.transformsByRefId = {
             ...(nextBf.transformsByRefId ?? {}),
             [attackerRefId]: nextTransform,
+          };
+        }
+        bfChanged = true;
+      }
+
+      if (isMaxTransformation(nextBf.attackerTransform)) {
+        const maxLimitCheck = checkMaxMoveRoundLimit(nextBf.attackerTransform, {
+          masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+          pokemonName: nextAtk.nickname,
+          moveName: getDynamaxMoveNameIt(
+            selectedMove.type,
+            selectedMove.category,
+          ),
+        });
+        if (maxLimitCheck.warningIt && !batchNotes.includes(maxLimitCheck.warningIt)) {
+          batchNotes.push(maxLimitCheck.warningIt);
+        }
+        const nextMaxTransform = markMaxMoveUsedThisRound(
+          nextBf.attackerTransform,
+        );
+        nextBf.attackerTransform = nextMaxTransform;
+        if (attackerRefId) {
+          nextBf.transformsByRefId = {
+            ...(nextBf.transformsByRefId ?? {}),
+            [attackerRefId]: nextMaxTransform,
           };
         }
         bfChanged = true;
@@ -1815,10 +1886,32 @@ export function useArenaOneTapHitResolution({
           buildBattleContext({
             weather: activeWeather,
             terrain: nextBattlefield.terrain,
+            activeTransform: nextBattlefield.attackerTransform,
           }),
         ),
       });
-      if (consumedZMove || consumedTeraFirstMove) {
+      const singleUsedMaxMove = isMaxTransformation(
+        nextBattlefield.attackerTransform,
+      );
+      if (singleUsedMaxMove) {
+        const maxLimitCheck = checkMaxMoveRoundLimit(
+          nextBattlefield.attackerTransform,
+          {
+            masterOverride: Boolean(
+              masterBattleOptions?.allowFreeTransformations,
+            ),
+            pokemonName: nextAttacker.nickname,
+            moveName: getDynamaxMoveNameIt(
+              selectedMove.type,
+              selectedMove.category,
+            ),
+          },
+        );
+        if (maxLimitCheck.warningIt && !notes.includes(maxLimitCheck.warningIt)) {
+          notes.push(maxLimitCheck.warningIt);
+        }
+      }
+      if (consumedZMove || consumedTeraFirstMove || singleUsedMaxMove) {
         let nextTransform =
           consumedZMove && singleZRes
             ? singleZRes.transform
@@ -1835,6 +1928,9 @@ export function useArenaOneTapHitResolution({
         }
         if (consumedTeraFirstMove) {
           nextTransform = markTeraFirstMoveUsed(nextTransform);
+        }
+        if (singleUsedMaxMove) {
+          nextTransform = markMaxMoveUsedThisRound(nextTransform);
         }
         nextBattlefield.attackerTransform = nextTransform;
         if (attackerRefId) {
@@ -1994,7 +2090,38 @@ export function useArenaOneTapHitResolution({
     });
 
     // 2. Guaranteed Status, Chance Effects, Volatile Badges, Direct Heal & Atomic Stat Changes
-    if (hitChecklist.applyMoveEffectsAndChance) {
+    const singleAttackerIsMax = isMaxTransformation(
+      nextBattlefield.attackerTransform,
+    );
+    if (singleAttackerIsMax && !rolledDamageNow) {
+      const maxLimitCheck = checkMaxMoveRoundLimit(
+        nextBattlefield.attackerTransform,
+        {
+          masterOverride: Boolean(masterBattleOptions?.allowFreeTransformations),
+          pokemonName: nextAttacker.nickname,
+          moveName: getDynamaxMoveNameIt(
+            selectedMove.type,
+            selectedMove.category,
+          ),
+        },
+      );
+      if (maxLimitCheck.warningIt && !notes.includes(maxLimitCheck.warningIt)) {
+        notes.push(maxLimitCheck.warningIt);
+      }
+      const nextMaxTransform = markMaxMoveUsedThisRound(
+        nextBattlefield.attackerTransform,
+      );
+      nextBattlefield.attackerTransform = nextMaxTransform;
+      if (attackerRefId) {
+        nextBattlefield.transformsByRefId = {
+          ...(nextBattlefield.transformsByRefId ?? {}),
+          [attackerRefId]: nextMaxTransform,
+        };
+      }
+      battlefieldChanged = true;
+    }
+
+    if (hitChecklist.applyMoveEffectsAndChance && !singleAttackerIsMax) {
       const atkHeldMeta = getHeldItemBattleMetadata(
         nextAttacker.heldItem,
         data.itemsMap,
@@ -2304,6 +2431,24 @@ export function useArenaOneTapHitResolution({
             hz,
           ];
           battlefieldChanged = true;
+        }
+      }
+      if (postRes.attackerStatChanges) {
+        for (const [k, delta] of Object.entries(
+          postRes.attackerStatChanges,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (typeof delta === 'number' && delta !== 0) {
+            queueStatChange('attacker', k, delta);
+          }
+        }
+      }
+      if (!attackDodged && postRes.defenderStatBoosts) {
+        for (const [k, delta] of Object.entries(
+          postRes.defenderStatBoosts,
+        ) as Array<[keyof StatModifiers, number | undefined]>) {
+          if (typeof delta === 'number' && delta !== 0) {
+            queueStatChange('defender', k, delta);
+          }
         }
       }
       if (!attackDodged && postRes.triggersPivotSwitch && attackerRefId) {

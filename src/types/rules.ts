@@ -197,6 +197,7 @@ export interface ActiveTransformation {
   teraFirstMoveUsed?: boolean;
   zMoveUsed?: boolean;
   dynamaxHpBonus?: number;
+  maxMoveUsedThisRound?: boolean;
   synchroUsed?: boolean;
   synchroLevelsUsed?: MorphosynchroLevel[];
   synchroChoices?: Partial<Record<1 | 2 | 3 | 4, string>>;
