@@ -702,6 +702,130 @@ def extract_effect_text(name_it: str, joined: str) -> str:
     raise ValueError(msg)
 
 
+MOVE_ABBREV_END_RE = re.compile(r"(?:\b(?:es|pag|ecc|p)|S\.T\.A\.B)\.$", re.IGNORECASE)
+
+# Unambiguous Italian mechanical rule markers that may spill into flavorIt on multi-paragraph cards
+LEAKED_RULE_SENTENCE_RE = re.compile(
+    r"^\*"
+    r"|\bFuori dalla Lotta\b"
+    r"|\bPer l['’]Intera Durata\b"
+    r"|\bper [lL]['’]Intera Scena\b"
+    r"|\bSe (?:il|un) Bersaglio\b"
+    r"|^Non ha effetto\."
+    r"|\bIgnora\b"
+    r"|\bI Pokémon Tipo (?:Buio|Acciaio|Acqua|Fuoco|Erba|Elettro|Ghiaccio|Terra|Roccia|Volante|Psico|Coleottero|Veleno|Spettro|Drago|Folletto|Lotta|Normale)\b"
+    r"|\bQuesta Mossa (?:può|piò) essere utilizzata solo se\b"
+    r"|\bnon viene curat[oa] tramite questo effetto\b"
+    r"|\bAumenta di \d+ la Potenza\b",
+)
+
+# Mechanical rule sentence detector for splitting trailing narrative prose out of concatenated effectIt
+MECHANICAL_RULE_SENTENCE_RE = re.compile(
+    r"^\*"
+    r"|\bFuori dalla Lotta\b"
+    r"|\bPer (?:l['’]Intera|Tutta la) Durata\b"
+    r"|\bper [lL]['’]Intera Scena\b"
+    r"|\bResto della Scena\b"
+    r"|\bSe (?:il Bersaglio|un Bersaglio|il Meteo|il Pokémon dimentica|l['’](?:Utilizzatore|Avversario|Alleato)|qualcosa|nessun|eseguito|ha successo|questa Mossa|il bersaglio viene ritirato|il suo unico Tipo)\b"
+    r"|^Non ha effetto\."
+    r"|\bIgnora\b|\bignoralo\b"
+    r"|\b(?:Tira|Lancia) \d+ Dad|\bTira (?:un numero di Dadi|la sua Lealtà|Lealtà)\b"
+    r"|\bDad[oi] (?:Opportunità|Extra|di Danno|Danno|Offensivi)\b"
+    r"|\bFino a \d+(?: Dadi)? possono essere (?:aggiunti|rimossi)\b"
+    r"|\bRiserva d(?:i|ei) Dann"
+    r"|\bPunt[oi] (?:Volontà|di Classe)\b"
+    r"|\b(?:Aumenta|Riduce) di \d+\b|\bRiduce \d+ Danni\b|\bRiduce la Volontà\b"
+    r"|\b(?:Bersaglio Singolo|Su Sé Stesso|Mossa ad Area|Bersaglia|A Distanza|Danno Letale|Danno Continuo|Danno Neutrale|Danno Super Efficace|Mossa Esclusiva|Mossa Caricata|Ricarica Necessaria|Fuori Tiro|Bassa Precisione|Inevitabile|Critico Elevato|Brutto Colpo|Contraccolpo|Reazione \d|Azione Doppia|Azione Tripla|Azioni Successive|Sostituzione dell['’]Utilizzatore|Cura Semplice|Cura Completa)\b"
+    r"|\b(?:Tipo Proiettile|Tipo Suono|Tipo Pugno|Tipo Taglio|Tipo Vento|Tipo Scudo|Trappole all['’]Entrata|Campo di Forza|Campo di Lotta|Campo attivo|Stadio Finale di Evoluzione|Discrezione del Narratore|Durata (?:di )?\d+ Round)\b"
+    r"|\bS\.T\.A\.B\.|\bVedi (?:i dettagli a )?pag\."
+    r"|\b(?:Condizion[ei] di Stato|Problem[ai] di Stato|Bruciatura|Congelamento|Paralisi|Avvelenamento|Avvelenat[oi]|Tentennare|Confondere|Addormenta|Sviene|Svenire|Svenuto|Schivare|Contrastare|Contrastata|Contrasto|Evasione|Iniziativa|Lealtà|PS\b|Round\b)"
+    r"|\b(?:Attiva il Meteo|Meteo (?:Pioggia|Sole Cocente|Tempesta|Neve|Bufera))\b"
+    r"|\b(?:Cura i Problemi|Cura tutti i Problemi|recupera \d+ PS|recuperano \d+ PS|recupera PS|Fai recuperare conoscenza|Spendi \d+ Punto|spendi \d+ Punto|spende tutti i Punti)\b"
+    r"|\b(?:Rimuove|Rimuovi|Azzera|Scambia ogni|Cambia il Tipo)\b"
+    r"|\b(?:non può essere Contrastat|non termina|fallisce|utilizzata solo se|sono colpiti da questa Mossa|non sono colpiti|può essere usat[ao]|può essere accumulat|colpisce ugualmente|senza immunità|senza giovarne|diventa Fisica|Tiri di Precisione|Attributi|Abilità Esclusive|non può essere curato|non deve essere per forza|Scegli quale è più conveniente|Effetti Aggiuntivi|dimentica questa Mossa|rinunciare completamente|ricevono Denaro|ripete l['’]esatta sequenza|deve aver prima svolto|ha 1 Azione|possono Schivare|può resistere tirando|può terminare|ruba tutti gli Aumenti|ha già ricevuto del Danno|perde il (?:proprio )?Tipo|hanno [Pp]otenza 0|può far Tentennare)\b",
+)
+
+
+def normalize_move_text(text: str) -> str:
+    """Normalize recurring OCR/translation typos in Italian move rules and flavor text."""
+    s = clean_text(text)
+    s = re.sub(r"\bpiò\b", "può", s)
+    s = re.sub(r"\bPiò\b", "Può", s)
+    s = re.sub(r"\band\b", "e", s)
+    return s
+
+
+def _split_move_sentences(text: str) -> list[str]:
+    """Split move text into sentences while respecting abbreviations, parentheses, and quotes."""
+    text = text.strip()
+    if not text:
+        return []
+    # Handle rank-payout table endings lacking a trailing period (e.g. Corsa all'Oro)
+    text = re.sub(r"(Asso o più\s*-\s*1000)\s+(Il Pokémon\b)", r"\1\n\2", text)
+    parts: list[str] = []
+    cur: list[str] = []
+    tokens = re.split(r"(\s+)", text)
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "\n":
+            sentence = "".join(cur).strip()
+            if sentence:
+                parts.append(sentence)
+            cur = []
+            i += 1
+            continue
+        cur.append(tok)
+        if not tok.isspace() and i + 2 < len(tokens):
+            nxt = tokens[i + 2]
+            ends_punct = bool(re.search(r'(?:[.!?][”"\'\)]?|[”"])$', tok))
+            if ends_punct and not tok.endswith("...") and not MOVE_ABBREV_END_RE.search(tok):
+                joined_cur = "".join(cur)
+                if joined_cur.count("(") <= joined_cur.count(")"):
+                    if re.match(r'^[*“"A-ZÀÈÉÌÒÙ]', nxt):
+                        parts.append(joined_cur.strip())
+                        cur = []
+                        i += 2
+                        continue
+            elif tok == "S.T.A.B." and re.match(r"^[A-ZÀÈÉÌÒÙ]", nxt):
+                joined_cur = "".join(cur)
+                if joined_cur.count("(") <= joined_cur.count(")"):
+                    parts.append(joined_cur.strip())
+                    cur = []
+                    i += 2
+                    continue
+        i += 1
+    rem = "".join(cur).strip()
+    if rem:
+        parts.append(rem)
+    return parts
+
+
+def rebalance_effect_and_flavor(effect_it: str, flavor_it: str) -> tuple[str, str]:
+    """Rebalance effectIt and flavorIt after vertical PDF grouping.
+
+    - Normalizes recurring OCR/translation artifacts ('piò' -> 'può', standalone 'and' -> 'e').
+    - Pulls leading mechanical rule sentences that spilled into flavorIt back into effectIt.
+    - Splits trailing narrative flavor prose out of effectIt when vertical gaps failed to break.
+    - Preserves single-sentence stub entries untouched without inventing flavorIt.
+    """
+    eff_sents = _split_move_sentences(normalize_move_text(effect_it))
+    flv_sents = _split_move_sentences(normalize_move_text(flavor_it))
+
+    while flv_sents and LEAKED_RULE_SENTENCE_RE.search(flv_sents[0]):
+        eff_sents.append(flv_sents.pop(0))
+
+    if not flv_sents and len(eff_sents) > 1:
+        split_idx = len(eff_sents)
+        while split_idx > 1 and not MECHANICAL_RULE_SENTENCE_RE.search(eff_sents[split_idx - 1]):
+            split_idx -= 1
+        if split_idx < len(eff_sents):
+            flv_sents = eff_sents[split_idx:]
+            eff_sents = eff_sents[:split_idx]
+
+    return " ".join(eff_sents), " ".join(flv_sents)
+
+
 def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> list[dict[str, Any]]:
     """Parse Italian stat change sentence like 'Aumenta di 1 la Forza e la Difesa dell'Utilizzatore'."""
     s = strip_accents_lower(phrase)
@@ -1169,6 +1293,7 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
 
         # Parse Effetto Aggiuntivo (fail loudly rather than silently substituting a stub)
         effect_it = extract_effect_text(name_it, joined)
+        effect_it, flavor_it = rebalance_effect_and_flavor(effect_it, flavor_it)
 
         # Parse Power from POTENZA box (right side above Tipo) OR Riserva di Danno + N
         power = 0

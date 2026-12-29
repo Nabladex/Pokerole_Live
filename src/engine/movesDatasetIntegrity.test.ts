@@ -242,6 +242,32 @@ function runExtractEffectText(
   }>;
 }
 
+function runRebalanceEffectAndFlavor(
+  cases: ReadonlyArray<{ effectIt: string; flavorIt: string }>,
+): Array<{ effectIt: string; flavorIt: string }> {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'cases = json.loads(sys.argv[2])',
+    'out = []',
+    'for c in cases:',
+    '    eff, flv = ext.rebalance_effect_and_flavor(c["effectIt"], c["flavorIt"])',
+    '    out.append({"effectIt": eff, "flavorIt": flv})',
+    'print(json.dumps(out))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(cases)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as Array<{ effectIt: string; flavorIt: string }>;
+}
+
 describe('moves.json repaired Corebook v3.0 ITA entries and stub guard', () => {
   it('restores cantoantico, granfisico, and lucelunare with full Italian rules, flavor, and mechanics', () => {
     const cantoantico = movesById.get('cantoantico');
@@ -661,5 +687,77 @@ describe('scripts/extract_pokerole_ita.py parse_move_mechanics regression tests'
         entry![1],
       );
     }
+  });
+
+  it('rebalances multi-paragraph rules, tightly spaced cards, typos, and stub entries in rebalance_effect_and_flavor', () => {
+    const [
+      multiParagraphRes,
+      outOfBattleRes,
+      poltergeistRes,
+      tightBoraRes,
+      tightCampoRes,
+      stubRes,
+    ] = runRebalanceEffectAndFlavor([
+      {
+        effectIt: "Su Sé Stesso. Aumenta di 1 la Forza dell'Utilizzatore.",
+        flavorIt:
+          '*Questo effetto si può accumulare fino a 3 volte. Questo Pokémon non smussa gli spigoli, li rende sempre più affilati.',
+      },
+      {
+        effectIt: 'Bersaglio Singolo. Reazione 1.',
+        flavorIt:
+          'Fuori dalla Lotta, raddoppia la velocità di movimento del Pokémon. Un attacco veloce come il fulmine.',
+      },
+      {
+        effectIt: 'Bersaglio Singolo.',
+        flavorIt:
+          'Questa Mossa piò essere utilizzata solo se il Bersaglio sta Tenendo uno Strumento. Lo spirito del Pokémon si impossessa di un oggetto.',
+      },
+      {
+        effectIt:
+          "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. **Il Meteo Bufera/Neve rimuove Bassa Precisione and aggiunge l'effetto “Inevitabile”. L'Utilizzatore evoca un vento gelido e turbolento.",
+        flavorIt: '',
+      },
+      {
+        effectIt:
+          "Bersaglia il Campo di Lotta. Durata 4 Round. L'intero campo di battaglia è investito da fluttuazioni psichiche.",
+        flavorIt: '',
+      },
+      {
+        effectIt: 'Bersaglio Singolo.',
+        flavorIt: '',
+      },
+    ]);
+
+    expect(multiParagraphRes).toEqual({
+      effectIt:
+        "Su Sé Stesso. Aumenta di 1 la Forza dell'Utilizzatore. *Questo effetto si può accumulare fino a 3 volte.",
+      flavorIt:
+        'Questo Pokémon non smussa gli spigoli, li rende sempre più affilati.',
+    });
+    expect(outOfBattleRes).toEqual({
+      effectIt:
+        'Bersaglio Singolo. Reazione 1. Fuori dalla Lotta, raddoppia la velocità di movimento del Pokémon.',
+      flavorIt: 'Un attacco veloce come il fulmine.',
+    });
+    expect(poltergeistRes).toEqual({
+      effectIt:
+        'Bersaglio Singolo. Questa Mossa può essere utilizzata solo se il Bersaglio sta Tenendo uno Strumento.',
+      flavorIt: 'Lo spirito del Pokémon si impossessa di un oggetto.',
+    });
+    expect(tightBoraRes).toEqual({
+      effectIt:
+        "Bersaglia Tutti gli Avversari a Portata. Bassa Precisione 2. **Il Meteo Bufera/Neve rimuove Bassa Precisione e aggiunge l'effetto “Inevitabile”.",
+      flavorIt: "L'Utilizzatore evoca un vento gelido e turbolento.",
+    });
+    expect(tightCampoRes).toEqual({
+      effectIt: 'Bersaglia il Campo di Lotta. Durata 4 Round.',
+      flavorIt:
+        "L'intero campo di battaglia è investito da fluttuazioni psichiche.",
+    });
+    expect(stubRes).toEqual({
+      effectIt: 'Bersaglio Singolo.',
+      flavorIt: '',
+    });
   });
 });
