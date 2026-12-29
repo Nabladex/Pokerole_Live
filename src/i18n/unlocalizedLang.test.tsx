@@ -1496,12 +1496,9 @@ describe('i18n language boundary helpers and component contracts', () => {
       }
     });
 
-    // Pre-existing unlocalized sub-sections mounted by PokemonEditorPanel that
+    // Pre-existing unlocalized sub-sections mounted by localized parents that
     // have not yet been migrated to i18n or wrapped with fallback lang props.
-    const LOCALIZED_PARENT_UNLOCALIZED_CHILD_ALLOWLIST = new Set([
-      '../components/team/PokemonEditorPanel.tsx->../components/team/EditorMovesSection.tsx',
-      '../components/team/PokemonEditorPanel.tsx->../components/team/EditorProgressionSection.tsx',
-    ]);
+    const LOCALIZED_PARENT_UNLOCALIZED_CHILD_ALLOWLIST = new Set<string>([]);
 
     it('fails if any localized parent mounts an unlocalized child without Italian fallback lang props', () => {
       const violations: string[] = [];

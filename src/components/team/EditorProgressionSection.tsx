@@ -1,7 +1,16 @@
+import { useMemo } from 'react';
 import type { PokemonInstance, PokemonSpecies } from '../../types';
 import { AlertTriangle, BookOpen, ChevronDown, RotateCcw, Sparkles } from 'lucide-react';
-import { MAX_TOTAL_VITAMINS_PER_POKEMON, RANK_CONFIGS, canOvercomeLimits, getInventoryCount, getRetrainTpCost } from '../../engine';
+import { MAX_TOTAL_VITAMINS_PER_POKEMON, canOvercomeLimits, getInventoryCount, getRetrainTpCost } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  getEnDataOverlay,
+  getLocalizedItemName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesEvolutionInfo,
+  getLocalizedSpeciesName,
+  useI18n,
+} from '../../i18n';
 import { RankIcon } from '../icons';
 import { normalizeEvolutionItemKey } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
@@ -14,6 +23,11 @@ interface EditorProgressionSectionProps {
 }
 
 export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedSpecies }: EditorProgressionSectionProps) {
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
   const {
     editAccordions,
     effectiveMasterRankCeilingOverride,
@@ -36,6 +50,165 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
     wouldExceedTrainerRank,
   } = ctx;
 
+  const currentRankLabel = getLocalizedRankLabel(selectedPokemon.rank ?? 'starter', lang);
+  const nextRankLabel = nextRankConfig
+    ? getLocalizedRankLabel(nextRankConfig.id, lang)
+    : null;
+  const trainerRankLabel = getLocalizedRankLabel(trainer.rank ?? 'starter', lang);
+  const retrainTpCost = getRetrainTpCost(selectedPokemon.rank);
+
+  const evolutionSummaryText = useMemo(() => {
+    if (!selectedEvolutionReadiness?.isReady) {
+      return (
+        getLocalizedSpeciesEvolutionInfo(selectedSpecies, lang, enOverlay) ||
+        t('team.progression.checkEvolutionRequirements')
+      );
+    }
+    if (lang === 'it') {
+      return selectedEvolutionReadiness.summaryIt;
+    }
+    const pokemonName = selectedPokemon.nickname;
+    const readyOptions = selectedEvolutionReadiness.readyOptions ?? [];
+    const readyTargets = readyOptions
+      .map((opt) => getLocalizedSpeciesName(opt.targetSpecies, lang, enOverlay))
+      .join(', ');
+    const stoneId =
+      selectedEvolutionReadiness.requiredStoneItemId ??
+      readyOptions.find((opt) => opt.requiredStoneItemId)?.requiredStoneItemId ??
+      null;
+    const triggerKind = selectedEvolutionReadiness.triggerKind;
+
+    if (triggerKind === 'stone' || (!triggerKind && stoneId)) {
+      if (readyOptions.length > 1 && readyTargets) {
+        return t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        });
+      }
+      if (stoneId) {
+        const stoneItem = data.itemsMap[stoneId];
+        const stoneName = stoneItem
+          ? getLocalizedItemName(stoneItem, lang, enOverlay)
+          : stoneId;
+        return t('team.editor.evoSummaryStone', {
+          pokemon: pokemonName,
+          stone: stoneName,
+        });
+      }
+      return readyTargets
+        ? t('team.editor.evoSummaryReadyTargets', {
+            pokemon: pokemonName,
+            targets: readyTargets,
+          })
+        : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'happiness') {
+      if (readyOptions.length > 1 && readyTargets) {
+        return t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        });
+      }
+      if (
+        selectedEvolutionReadiness.requiredHappiness !== null &&
+        selectedEvolutionReadiness.requiredHappiness !== undefined
+      ) {
+        return t('team.editor.evoSummaryHappiness', {
+          pokemon: pokemonName,
+          current: selectedPokemon.happiness,
+          required: selectedEvolutionReadiness.requiredHappiness,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'loyalty') {
+      if (
+        selectedEvolutionReadiness.requiredLoyalty !== null &&
+        selectedEvolutionReadiness.requiredLoyalty !== undefined
+      ) {
+        return t('team.editor.evoSummaryLoyalty', {
+          pokemon: pokemonName,
+          current: selectedPokemon.loyalty,
+          required: selectedEvolutionReadiness.requiredLoyalty,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'rank-or-tp') {
+      const reqTp = selectedEvolutionReadiness.requiredTp ?? 0;
+      if (reqTp > 0 && selectedPokemon.trainingPoints >= reqTp) {
+        return t('team.editor.evoSummaryTp', {
+          pokemon: pokemonName,
+          current: selectedPokemon.trainingPoints,
+          required: reqTp,
+        });
+      }
+      if (selectedEvolutionReadiness.requiredRank) {
+        return t('team.editor.evoSummaryRank', {
+          pokemon: pokemonName,
+          currentRank: getLocalizedRankLabel(selectedPokemon.rank, lang),
+          requiredRank: getLocalizedRankLabel(
+            selectedEvolutionReadiness.requiredRank,
+            lang,
+          ),
+        });
+      }
+      if (reqTp > 0) {
+        return t('team.editor.evoSummaryTpOverride', {
+          pokemon: pokemonName,
+          current: selectedPokemon.trainingPoints,
+          required: reqTp,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'trade') {
+      return t('team.editor.evoSummaryTrade', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'special') {
+      const isBeauty =
+        selectedSpecies.id.toLowerCase() === 'feebas' ||
+        readyOptions.some((opt) => opt.targetSpecies.id === 'milotic');
+      if (isBeauty) {
+        const currentBeauty = Number.isFinite(
+          selectedPokemon.socialAttributes?.beauty,
+        )
+          ? selectedPokemon.socialAttributes.beauty
+          : 1;
+        return t('team.editor.evoSummaryBeauty', {
+          pokemon: pokemonName,
+          current: currentBeauty,
+        });
+      }
+      return readyTargets
+        ? t('team.editor.evoSummaryReadyTargets', {
+            pokemon: pokemonName,
+            targets: readyTargets,
+          })
+        : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    return readyTargets
+      ? t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        })
+      : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+  }, [
+    data.itemsMap,
+    enOverlay,
+    lang,
+    selectedEvolutionReadiness,
+    selectedPokemon,
+    selectedSpecies,
+    t,
+  ]);
+
   return (
     <>
           {/* Accordion 4: Progressione */}
@@ -54,18 +227,17 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
               className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
-                <span>
-                  4. Progressione: Level Up, Evoluzione, Vitamine, Superare i
-                  Limiti &amp; Riallenamento
-                </span>
+                <span>{t('team.progression.accordionTitle')}</span>
                 {selectedEvolutionReadiness?.isReady && (
                   <span className="rounded-full border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
-                    ✨ Pronto ad evolversi
+                    ✨ {t('team.editor.readyToEvolve')}
                   </span>
                 )}
                 {selectedPokemon.trainingPoints > 0 && (
                   <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
-                    {selectedPokemon.trainingPoints} PA
+                    {t('team.progression.tpBadge', {
+                      count: selectedPokemon.trainingPoints,
+                    })}
                   </span>
                 )}
               </span>
@@ -82,26 +254,29 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                 <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
                   <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-text)]">
                     <RankIcon rank={selectedPokemon.rank} size={15} className="text-[var(--pr-accent-emerald)]" />
-                    <span>Level Up / Rango</span>
+                    <span>{t('team.progression.rankUpCardTitle')}</span>
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Rango attuale:{' '}
+                    {t('team.progression.currentRankLabel')}{' '}
                     <strong className="text-[var(--pr-text)]">
-                      {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt}
+                      {currentRankLabel}
                     </strong>
-                    {nextRankConfig
-                      ? ` → Prossimo: ${nextRankConfig.nameIt}`
-                      : ' (Rango massimo raggiunto)'}
+                    {nextRankLabel
+                      ? t('team.progression.nextRankSuffix', {
+                          rank: nextRankLabel,
+                        })
+                      : t('team.progression.maxRankReached')}
                   </p>
-                  {nextRankConfig && (
+                  {nextRankConfig && nextRankLabel && (
                     <div className="space-y-2">
                       {wouldExceedTrainerRank && (
                         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-gold-text)]">
                           <span className="inline-flex items-center gap-1.5 font-semibold">
                             <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>
-                              Oltre il Rango dell&apos;Allenatore (
-                              {(RANK_CONFIGS[trainer.rank] ?? RANK_CONFIGS.starter).nameIt}) — pag. 31 / 111
+                              {t('team.progression.exceedsTrainerRank', {
+                                rank: trainerRankLabel,
+                              })}
                             </span>
                           </span>
                           {isMasterControl && (
@@ -114,7 +289,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                                 }
                                 className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                               />
-                              <span>Override Master</span>
+                              <span>{t('team.editor.masterOverride')}</span>
                             </label>
                           )}
                         </div>
@@ -132,7 +307,11 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <RankIcon rank={nextRankConfig.id} size={14} />
-                        <span>Promuovi a {nextRankConfig.nameIt}</span>
+                        <span>
+                          {t('team.progression.promoteButton', {
+                            rank: nextRankLabel,
+                          })}
+                        </span>
                       </button>
                     </div>
                   )}
@@ -142,12 +321,10 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                 <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
                   <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-violet)]">
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Evoluzione</span>
+                    <span>{t('team.progression.evolutionCardTitle')}</span>
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    {selectedEvolutionReadiness?.isReady
-                      ? selectedEvolutionReadiness.summaryIt
-                      : selectedSpecies.evolutionInfoIt || 'Verifica i requisiti di evoluzione.'}
+                    {evolutionSummaryText}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {selectedEvolutionReadiness?.readyOptions
@@ -167,8 +344,10 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                       )
                       .map((opt) => {
                         const stoneId = opt.requiredStoneItemId!;
-                        const stoneName =
-                          data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                        const stoneItem = data.itemsMap[stoneId];
+                        const stoneName = stoneItem
+                          ? getLocalizedItemName(stoneItem, lang, enOverlay)
+                          : stoneId;
                         return (
                           <button
                             key={`prog-${opt.targetSpecies.id}-${stoneId}`}
@@ -184,7 +363,14 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
-                              Usa {stoneName} → {opt.targetSpecies.name}
+                              {t('team.progression.useStoneButton', {
+                                stone: stoneName,
+                                species: getLocalizedSpeciesName(
+                                  opt.targetSpecies,
+                                  lang,
+                                  enOverlay,
+                                ),
+                              })}
                             </span>
                           </button>
                         );
@@ -195,7 +381,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/25"
                     >
                       <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Apri Evoluzione</span>
+                      <span>{t('team.editor.openEvolution')}</span>
                     </button>
                   </div>
                 </div>
@@ -203,17 +389,17 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                 {/* Vitamine & Superare i Limiti */}
                 <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
                   <div className="text-xs font-bold uppercase tracking-wider text-[var(--pr-text)]">
-                    Vitamine &amp; Superare i Limiti
+                    {t('team.progression.vitaminsLimitsCardTitle')}
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Vitamine usate:{' '}
+                    {t('team.progression.vitaminsUsedLabel')}{' '}
                     <strong className="font-mono-num text-[var(--pr-text)]">
                       {selectedVitaminsUsed}/{MAX_TOTAL_VITAMINS_PER_POKEMON}
                     </strong>{' '}
-                    (gestibili direttamente dagli Attributi e dal pulsante PS).
+                    {t('team.progression.vitaminsUsedHint')}
                   </p>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Superare i Limiti:{' '}
+                    {t('team.progression.overcomeLimitsLabel')}{' '}
                     {nextRankId &&
                     canOvercomeLimits(
                       selectedPokemon,
@@ -221,10 +407,12 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                       nextRankId,
                     ).allowed ? (
                       <span className="font-semibold text-[var(--pr-accent-emerald)]">
-                        Disponibile — apri Gestisci Mosse
+                        {t('team.progression.overcomeLimitsAvailable')}
                       </span>
                     ) : (
-                      <span>richiede Legame (Felicità + Lealtà) ≥ 7 e PA</span>
+                      <span>
+                        {t('team.progression.overcomeLimitsRequirement')}
+                      </span>
                     )}
                   </p>
                   <button
@@ -233,38 +421,35 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                     className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
                   >
                     <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Apri Learnset / Supera Limiti</span>
+                    <span>{t('team.progression.openLearnsetButton')}</span>
                   </button>
                 </div>
 
                 {/* Riallenamento */}
                 <div className="space-y-2 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3">
                   <div className="text-xs font-bold uppercase tracking-wider text-[var(--pr-accent-sky)]">
-                    Riallenamento (pag. 116)
+                    {t('team.progression.retrainCardTitle')}
                   </div>
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    PA disponibili:{' '}
+                    {t('team.progression.availableTpLabel')}{' '}
                     <strong className="font-mono-num text-[var(--pr-accent-gold)]">
                       {selectedPokemon.trainingPoints}
                     </strong>{' '}
-                    · Costo reset punti di Rango:{' '}
+                    {t('team.progression.retrainCostLabel')}{' '}
                     <strong className="font-mono-num text-[var(--pr-text)]">
-                      {getRetrainTpCost(selectedPokemon.rank)} PA
+                      {t('team.progression.tpBadge', { count: retrainTpCost })}
                     </strong>
                     .
                   </p>
                   <button
                     type="button"
                     onClick={() => handleRetrain(true)}
-                    disabled={
-                      selectedPokemon.trainingPoints <
-                      getRetrainTpCost(selectedPokemon.rank)
-                    }
+                    disabled={selectedPokemon.trainingPoints < retrainTpCost}
                     className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
                     <span>
-                      Riallena ({getRetrainTpCost(selectedPokemon.rank)} PA)
+                      {t('team.editor.retrainButton', { cost: retrainTpCost })}
                     </span>
                   </button>
                 </div>

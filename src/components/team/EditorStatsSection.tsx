@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import type {
   PhysicalAttributeKey,
   PokemonInstance,
@@ -14,17 +15,29 @@ import {
   getSanitizedRareCandyBoost,
   type RareCandyTargetAttribute,
 } from '../../engine';
-import { getLocalizedAttributeLabel, useI18n } from '../../i18n';
+import {
+  getEnDataOverlay,
+  getLocalizedAttributeLabel,
+  getLocalizedItemEffect,
+  getLocalizedItemName,
+  useI18n,
+} from '../../i18n';
 import { ContestCategoryIcon } from '../icons';
 import { CheckboxField } from '../ui/CheckboxField';
 import { CorebookStatRow } from './CorebookStatRow';
-import { PHYSICAL_ATTRS, SOCIAL_ATTRS, SKILL_GROUPS } from './helpers';
+import {
+  PHYSICAL_ATTR_KEYS,
+  SOCIAL_ATTR_KEYS,
+  getLocalizedPhysicalAttrs,
+  getLocalizedSkillGroups,
+  getLocalizedSocialAttrs,
+} from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
-const RARE_CANDY_ATTRS: ReadonlyArray<{
-  key: RareCandyTargetAttribute;
-  label: string;
-}> = [...PHYSICAL_ATTRS, ...SOCIAL_ATTRS];
+const RARE_CANDY_ATTR_KEYS: readonly RareCandyTargetAttribute[] = [
+  ...PHYSICAL_ATTR_KEYS,
+  ...SOCIAL_ATTR_KEYS,
+];
 
 function isPhysicalAttrKey(
   key: RareCandyTargetAttribute,
@@ -55,7 +68,14 @@ interface EditorStatsSectionProps {
 }
 
 export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spending }: EditorStatsSectionProps) {
-  const { lang } = useI18n();
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
+  const physicalAttrs = useMemo(() => getLocalizedPhysicalAttrs(lang), [lang]);
+  const socialAttrs = useMemo(() => getLocalizedSocialAttrs(lang), [lang]);
+  const skillGroups = useMemo(() => getLocalizedSkillGroups(lang), [lang]);
   const {
     editAccordions,
     effectiveMasterVitaminOverride,
@@ -85,7 +105,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
               className="flex min-h-12 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-[var(--pr-surface-hover)]"
             >
               <span className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-[var(--pr-text)]">
-                <span>2. Attributi, Abilità &amp; Statistiche Sociali</span>
+                <span>{t('team.stats.accordionTitle')}</span>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
                     spending.attributePointsRemaining > 0 ||
@@ -95,9 +115,11 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
-                  Attr {spending.attributePointsRemaining} · Soc{' '}
-                  {spending.socialPointsRemaining} · Abil{' '}
-                  {spending.skillPointsRemaining}
+                  {t('team.stats.remainingSummary', {
+                    attr: spending.attributePointsRemaining,
+                    social: spending.socialPointsRemaining,
+                    skill: spending.skillPointsRemaining,
+                  })}
                 </span>
               </span>
               <ChevronDown
@@ -114,7 +136,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-                  Attributi Fisici &amp; Mentali
+                  {t('team.stats.physicalHeading')}
                 </h2>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
@@ -123,12 +145,14 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
-                  Rimasti: {spending.attributePointsRemaining} /{' '}
-                  {spending.attributePointsBudget}
+                  {t('team.stats.remainingCount', {
+                    remaining: spending.attributePointsRemaining,
+                    budget: spending.attributePointsBudget,
+                  })}
                 </span>
               </div>
               <div className="space-y-2">
-                {PHYSICAL_ATTRS.map(({ key, label }) => {
+                {physicalAttrs.map(({ key, label }) => {
                   const vitBoost = selectedPokemon.vitaminBoosts?.[key] ?? 0;
                   const rareCandyBoost =
                     selectedPokemon.rareCandyBoosts?.[key] ?? 0;
@@ -168,8 +192,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                 <div className="rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[var(--pr-accent-emerald)]">
-                      💊 Vitamine ({selectedVitaminsUsed}/
-                      {MAX_TOTAL_VITAMINS_PER_POKEMON})
+                      {t('team.stats.vitaminsCounter', {
+                        used: selectedVitaminsUsed,
+                        max: MAX_TOTAL_VITAMINS_PER_POKEMON,
+                      })}
                     </span>
                     {isMasterControl && ownedVitamins.length > 0 && (
                       <CheckboxField
@@ -181,7 +207,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                         accentClassName="accent-[var(--pr-accent-gold)]"
                         className="text-[11px] text-[var(--pr-accent-gold)]"
                       >
-                        <span>Override Master</span>
+                        <span>{t('team.editor.masterOverride')}</span>
                       </CheckboxField>
                     )}
                   </div>
@@ -192,6 +218,8 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                         const isRareCandy = Boolean(
                           vit.isRareCandy || vit.id === 'caramella-rara',
                         );
+                        const vitName = getLocalizedItemName(vit, lang, enOverlay);
+                        const vitEffect = getLocalizedItemEffect(vit, lang, enOverlay);
                         if (isRareCandy) {
                           return (
                             <div
@@ -199,7 +227,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                               className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-accent-gold)]/10 p-1"
                             >
                               <select
-                                aria-label="Attributo per Caramella Rara"
+                                aria-label={t('team.stats.rareCandyAttrAria')}
                                 value={rareCandyAttr}
                                 onChange={(e) =>
                                   setRareCandyAttr(
@@ -209,7 +237,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                 disabled={vitaminBusy}
                                 className="min-h-6 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] focus:border-[var(--pr-accent-gold)] disabled:opacity-40"
                               >
-                                {RARE_CANDY_ATTRS.map(({ key }) => {
+                                {RARE_CANDY_ATTR_KEYS.map((key) => {
                                   const curVal = getRareCandyAttrValue(
                                     selectedPokemon,
                                     key,
@@ -228,10 +256,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                                 onClick={() =>
                                   void handleQuickUseVitamin(vit, rareCandyAttr)
                                 }
-                                title={vit.effectIt}
+                                title={vitEffect}
                                 className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/20 disabled:opacity-40"
                               >
-                                <span>{vit.nameIt}</span>
+                                <span>{vitName}</span>
                                 <span className="font-mono-num text-[var(--pr-accent-gold-text)]">
                                   ×{qty}
                                 </span>
@@ -245,10 +273,10 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                             type="button"
                             disabled={vitaminBusy}
                             onClick={() => void handleQuickUseVitamin(vit)}
-                            title={vit.effectIt}
+                            title={vitEffect}
                             className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-accent-emerald)]/20 disabled:opacity-40"
                           >
-                            <span>{vit.nameIt}</span>
+                            <span>{vitName}</span>
                             <span className="font-mono-num text-[var(--pr-accent-emerald-text)]">
                               ×{qty}
                             </span>
@@ -264,7 +292,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-                  Attributi Sociali
+                  {t('summary.socialAttributesHeading')}
                 </h2>
                 <span
                   className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
@@ -273,12 +301,14 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                       : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                   }`}
                 >
-                  Rimasti: {spending.socialPointsRemaining} /{' '}
-                  {spending.socialPointsBudget}
+                  {t('team.stats.remainingCount', {
+                    remaining: spending.socialPointsRemaining,
+                    budget: spending.socialPointsBudget,
+                  })}
                 </span>
               </div>
               <div className="space-y-2">
-                {SOCIAL_ATTRS.map(({ key, label }) => {
+                {socialAttrs.map(({ key, label }) => {
                   const rareCandyBoost = getSanitizedRareCandyBoost(
                     selectedPokemon,
                     key,
@@ -320,7 +350,7 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold text-[var(--pr-text)]">
-                Abilità (Limite Rango: max {spending.skillLimit})
+                {t('team.stats.skillsHeading', { limit: spending.skillLimit })}
               </h2>
               <span
                 className={`font-mono-num rounded-md border px-2 py-0.5 text-xs font-semibold ${
@@ -329,13 +359,15 @@ export function EditorStatsSection({ ctx, selectedPokemon, selectedSpecies, spen
                     : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)]'
                 }`}
               >
-                Punti Rimasti: {spending.skillPointsRemaining} /{' '}
-                {spending.skillPointsBudget}
+                {t('team.stats.pointsRemainingCount', {
+                  remaining: spending.skillPointsRemaining,
+                  budget: spending.skillPointsBudget,
+                })}
               </span>
             </div>
 
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-              {SKILL_GROUPS.map((group) => (
+              {skillGroups.map((group) => (
                 <div key={group.title} className="space-y-2">
                   <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--pr-text-muted)]">
                     {group.title}
