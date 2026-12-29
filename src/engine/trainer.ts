@@ -51,10 +51,12 @@ export {
   type SkillCheckResult,
 } from './ranks';
 import type {
+  AttributeOrTraitKey,
   DefenseRuleMode,
   PokedexTracker,
   PokemonInstance,
   RankId,
+  SkillKey,
   SocialAttributeKey,
   Trainer,
   TrainerSkillKey,
@@ -365,6 +367,9 @@ export function rollTrainerSkillCheck(
 export interface OpposedContenderRoll {
   name: string;
   labelIt: string;
+  attributeKey?: AttributeOrTraitKey;
+  skillKey?: SkillKey;
+  customSkillLabel?: string;
   dicePool: number;
   diceRoll: DiceRollResult;
   bonusSuccesses: number;
@@ -431,13 +436,22 @@ export function getSkillCheckPenaltySuccesses(
 export function skillCheckResultToOpposedContender(
   r: SkillCheckResult,
   nameOverride?: string,
+  keys?: {
+    attributeKey?: AttributeOrTraitKey;
+    skillKey?: SkillKey;
+  },
 ): OpposedContenderRoll {
+  const customSkillLabel =
+    !keys?.skillKey && r.skillLabel !== 'Nessuna' ? r.skillLabel : undefined;
   return {
     name: nameOverride ?? r.actorName,
     labelIt:
       r.skillLabel !== 'Nessuna'
         ? `${r.attributeLabel} + ${r.skillLabel}`
         : r.attributeLabel,
+    ...(keys?.attributeKey ? { attributeKey: keys.attributeKey } : {}),
+    ...(keys?.skillKey ? { skillKey: keys.skillKey } : {}),
+    ...(customSkillLabel ? { customSkillLabel } : {}),
     dicePool: r.dicePool,
     diceRoll: r.diceRoll,
     bonusSuccesses: r.bonusWillSuccess,

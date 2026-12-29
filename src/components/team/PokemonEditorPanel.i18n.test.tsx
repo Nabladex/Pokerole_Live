@@ -709,9 +709,157 @@ describe('PokemonEditorPanel & EditorIdentitySection i18n (PR 1/3)', () => {
     expect(html).toContain('Send to Arena');
     expect(html).toContain('Deposit to Box');
     expect(html).toContain('Use Thunder Stone → Evolve into Raichu');
+    expect(html).toContain('Sparky can evolve using Thunder Stone!');
+    expect(html).not.toContain('Sparky è pronto ad evolversi');
+    expect(html).not.toContain('lang="it"');
     expect(html).toContain('Open Evolution');
     expect(html).toContain('Disobedience (p. 29):');
     expect(html).toContain('aria-label="Close progression notice"');
+  });
+
+  it('localizes the evolution readiness banner in English across all EvolutionTriggerKind variants', () => {
+    setLanguage('en');
+
+    const cases: Array<{
+      name: string;
+      pokemonOverrides?: Partial<PokemonInstance>;
+      readiness: Record<string, unknown>;
+      expectedText: string;
+    }> = [
+      {
+        name: 'rank-or-tp (TP met)',
+        pokemonOverrides: { trainingPoints: 30 },
+        readiness: {
+          isReady: true,
+          triggerKind: 'rank-or-tp',
+          requiredTp: 30,
+          requiredRank: null,
+          requiredStoneItemId: null,
+          requiredHappiness: null,
+          requiredLoyalty: null,
+          readyOptions: [],
+          allOptions: [],
+          summaryIt: 'Sparky è pronto ad evolversi (PA sufficienti).',
+        },
+        expectedText: 'Sparky is ready to evolve (enough TP: 30/30 TP).',
+      },
+      {
+        name: 'rank-or-tp (Rank met)',
+        pokemonOverrides: { trainingPoints: 0, rank: 'rookie' },
+        readiness: {
+          isReady: true,
+          triggerKind: 'rank-or-tp',
+          requiredTp: 30,
+          requiredRank: 'rookie',
+          requiredStoneItemId: null,
+          requiredHappiness: null,
+          requiredLoyalty: null,
+          readyOptions: [],
+          allOptions: [],
+          summaryIt: 'Sparky è pronto ad evolversi (Rango raggiunto).',
+        },
+        expectedText:
+          'Sparky is ready to evolve (Rank reached: Rookie ≥ Rookie).',
+      },
+      {
+        name: 'happiness',
+        pokemonOverrides: { happiness: 4 },
+        readiness: {
+          isReady: true,
+          triggerKind: 'happiness',
+          requiredTp: 0,
+          requiredRank: null,
+          requiredStoneItemId: null,
+          requiredHappiness: 4,
+          requiredLoyalty: null,
+          readyOptions: [],
+          allOptions: [],
+          summaryIt: 'Sparky è pronto ad evolversi per Felicità (4/4)!',
+        },
+        expectedText: 'Sparky is ready to evolve through Happiness (4/4)!',
+      },
+      {
+        name: 'loyalty',
+        pokemonOverrides: { loyalty: 5 },
+        readiness: {
+          isReady: true,
+          triggerKind: 'loyalty',
+          requiredTp: 0,
+          requiredRank: null,
+          requiredStoneItemId: null,
+          requiredHappiness: null,
+          requiredLoyalty: 4,
+          readyOptions: [],
+          allOptions: [],
+          summaryIt: 'Sparky è pronto ad evolversi per Lealtà (5/4)!',
+        },
+        expectedText: 'Sparky is ready to evolve through Loyalty (5/4)!',
+      },
+      {
+        name: 'trade',
+        readiness: {
+          isReady: true,
+          triggerKind: 'trade',
+          requiredTp: 0,
+          requiredRank: null,
+          requiredStoneItemId: null,
+          requiredHappiness: null,
+          requiredLoyalty: null,
+          readyOptions: [],
+          allOptions: [],
+          summaryIt: 'Richiede uno Scambio.',
+        },
+        expectedText: 'Sparky is ready to evolve via Trade.',
+      },
+      {
+        name: 'special (Beauty)',
+        pokemonOverrides: {
+          socialAttributes: {
+            tough: 1,
+            cool: 2,
+            beauty: 5,
+            cute: 2,
+            clever: 1,
+          },
+        },
+        readiness: {
+          isReady: true,
+          triggerKind: 'special',
+          requiredTp: 0,
+          requiredRank: null,
+          requiredStoneItemId: null,
+          requiredHappiness: null,
+          requiredLoyalty: null,
+          readyOptions: [
+            {
+              targetSpecies: { ...SPECIES_RAICHU, id: 'milotic', name: 'Milotic' },
+              triggerKind: 'special',
+              isReady: true,
+              requiredStoneItemId: null,
+              reasonIt: 'Bellezza sufficiente (5/5).',
+            },
+          ],
+          allOptions: [],
+          summaryIt: 'Sparky è pronto ad evolversi per Bellezza (5/5)!',
+        },
+        expectedText: 'Sparky is ready to evolve through Beauty (5/5)!',
+      },
+    ];
+
+    for (const tc of cases) {
+      const html = renderToStaticMarkup(
+        createElement(PokemonEditorPanel, {
+          ctx: makeEditorCtx({
+            selectedPokemon: makePokemon(tc.pokemonOverrides),
+            selectedEvolutionReadiness:
+              tc.readiness as unknown as TeamTabCtx['selectedEvolutionReadiness'],
+          }),
+          data: MOCK_DATA,
+        }),
+      );
+      expect(html, tc.name).toContain(tc.expectedText);
+      expect(html, tc.name).not.toContain('lang="it"');
+    }
   });
 
   it('renders EditorIdentitySection in English with localized ability, held item, evolution info, statuses, and combat stats', () => {

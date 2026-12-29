@@ -4,7 +4,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { calculateDerivedStats, inflictStatus } from '../engine';
 import type { GameData } from '../hooks/useGameData';
-import { resetLanguageStoreForTests, setLanguage } from '../i18n';
+import {
+  resetEnDataOverlayForTests,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnDataOverlayForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../i18n';
+import { enMessages } from '../i18n/en';
 import { useGameStore } from '../store/useGameStore';
 import type { PokemonInstance, PokemonSpecies } from '../types';
 import { PlayerSummarySheet } from './PlayerSummarySheet';
@@ -906,5 +914,118 @@ describe('Bag shortcuts in PlayerSummarySheet and TeamTab', () => {
       (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Apri Zaino',
     );
     expect(openBagButtons).toHaveLength(0);
+  });
+
+  it('sorts equippable held items by active English locale under Master Override', () => {
+    setEnMessagesForTests(enMessages);
+    setEnDataOverlayForTests({
+      species: {},
+      moves: {},
+      abilities: {},
+      items: {
+        avanzi: {
+          name: 'Leftovers',
+          effect: 'Restores 1 HP at end of round.',
+        },
+        'fascia-scelta': {
+          name: 'Choice Band',
+          effect: 'Boosts physical move damage.',
+        },
+      },
+    });
+    setLanguage('en');
+
+    try {
+      const species = makeSpecies();
+      const pokemon = makePokemon({ heldItem: undefined });
+      const avanzi = {
+        id: 'avanzi',
+        nameIt: 'Avanzi',
+        category: 'held',
+        price: 2000,
+        effectIt: 'Recupera 1 PS a fine round.',
+        isHeldUsable: true,
+      };
+      const fasciaScelta = {
+        id: 'fascia-scelta',
+        nameIt: 'Fascia Scelta',
+        category: 'held',
+        price: 2500,
+        effectIt: 'Potenzia il danno fisico.',
+        isHeldUsable: true,
+      };
+      const data = {
+        ...makeGameData(species),
+        items: [avanzi, fasciaScelta],
+        itemsMap: { avanzi, 'fascia-scelta': fasciaScelta },
+      } as unknown as GameData;
+      const derived = calculateDerivedStats(pokemon, species, 'videogame');
+
+      dom?.render(
+        <PlayerSummarySheet
+          data={data}
+          pokemon={pokemon}
+          species={species}
+          derived={derived}
+          skillLimit={2}
+          physicalAttrs={PHYSICAL_ATTRS}
+          socialAttrs={SOCIAL_ATTRS}
+          skillGroups={SKILL_GROUPS}
+          trainer={{
+            ...useGameStore.getState().trainer,
+            inventory: {},
+          }}
+          isMasterControl
+          onSelectHeldItem={vi.fn()}
+          onSendToArena={vi.fn()}
+          onEdit={vi.fn()}
+        />,
+      );
+
+      // Open the held-item picker popover
+      const manageBtn = findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'BUTTON' && el.textContent.includes('Held Item'),
+      )[0];
+      expect(manageBtn).toBeDefined();
+      act(() => {
+        (getReactProps(manageBtn!).onClick as (() => void) | undefined)?.();
+      });
+
+      // Enable Master Override to list full catalog sorted in English
+      const overrideCheckbox = findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'INPUT' && getReactProps(el).type === 'checkbox',
+      )[0];
+      expect(overrideCheckbox).toBeDefined();
+      act(() => {
+        (
+          getReactProps(overrideCheckbox!).onChange as
+            | ((e: { target: { checked: boolean } }) => void)
+            | undefined
+        )?.({ target: { checked: true } });
+      });
+
+      // In Italian: Avanzi < Fascia Scelta. In English: Choice Band < Leftovers.
+      const itemButtons = findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'BUTTON' &&
+          (el.textContent.includes('Choice Band') ||
+            el.textContent.includes('Leftovers')),
+      );
+      expect(itemButtons.map((b) => b.textContent)).toEqual([
+        expect.stringContaining('Choice Band'),
+        expect.stringContaining('Leftovers'),
+      ]);
+    } finally {
+      dom?.unmount();
+      dom = null;
+      resetEnDataOverlayForTests();
+      resetEnMessagesForTests();
+      resetLanguageStoreForTests();
+    }
   });
 });

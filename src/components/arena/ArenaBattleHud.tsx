@@ -6,13 +6,11 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { calculateDerivedStats } from '../../engine';
 import {
-  COVER_CONFIGS,
-  ENV_CHALLENGE_CONFIGS,
-  calculateDerivedStats,
-} from '../../engine';
-import {
-  getItalianFallbackLangProps,
+  getLocalizedCoverLabel,
+  getLocalizedEnvChallengeEffect,
+  getLocalizedEnvChallengeLabel,
   getLocalizedStatModifierLabel,
   getLocalizedStatModifierShortLabel,
   getLocalizedStatusLabel,
@@ -222,7 +220,6 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
   } = ctx;
 
   const { lang, t } = useI18n();
-  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const [showInlineAddSlots, setShowInlineAddSlots] = useState(false);
   const [quickEditRefId, setQuickEditRefId] = useState<string | null>(null);
   const [quickEditAnchorRect, setQuickEditAnchorRect] =
@@ -895,25 +892,21 @@ export const ArenaBattleHud = memo(function ArenaBattleHud({
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:border-[var(--pr-accent-teal)]"
               >
                 {t('masterArena.hud.coverChipPrefix')}{' '}
-                <span {...italianFallbackLangProps}>
-                  {COVER_CONFIGS[activeCover].labelIt}
-                </span>
+                {getLocalizedCoverLabel(activeCover, lang)}
               </button>
             )}
             {activeEnvChallenge && (
               <button
                 type="button"
                 aria-haspopup="dialog"
-                title={ENV_CHALLENGE_CONFIGS[activeEnvChallenge].effectIt}
+                title={getLocalizedEnvChallengeEffect(activeEnvChallenge, lang)}
                 onClick={(e) =>
                   openBattlefieldSheet('environment', e.currentTarget)
                 }
                 className="pr-btn-compact pr-focus-ring cursor-pointer rounded-lg border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-2.5 py-1 font-bold text-[var(--pr-accent-crimson-text)] transition-colors hover:border-[var(--pr-accent-crimson)]"
               >
                 {t('masterArena.hud.envChallengeChipPrefix')}{' '}
-                <span {...italianFallbackLangProps}>
-                  {ENV_CHALLENGE_CONFIGS[activeEnvChallenge].labelIt}
-                </span>
+                {getLocalizedEnvChallengeLabel(activeEnvChallenge, lang)}
               </button>
             )}
           </div>

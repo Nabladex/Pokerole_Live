@@ -16,6 +16,9 @@ vi.mock('react', async (importOriginal) => {
 import { calculateDerivedStats, createEmptyBattlefield } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
 import {
+  getLocalizedCoverLabel,
+  getLocalizedEnvChallengeEffect,
+  getLocalizedEnvChallengeLabel,
   resetEnDataOverlayForTests,
   resetEnMessagesForTests,
   resetLanguageStoreForTests,
@@ -619,7 +622,7 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
   });
 
   describe('ArenaBattleHud & ArenaCombatLogSection', () => {
-    it('renders localized EN HUD labels, statuses, weather, terrain, stat chips, and lang="it" fallbacks', () => {
+    it('renders localized EN HUD labels, statuses, weather, terrain, cover, env challenge, and stat chips without lang="it"', () => {
       setLanguage('en');
       const ctx = makeHudCtx();
       const html = renderToStaticMarkup(createElement(ArenaBattleHud, { ctx }));
@@ -630,10 +633,18 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
       expect(html).toContain('Paralysis');
       expect(html).toContain('Weather: Rain');
       expect(html).toContain('Terrain: Electric Terrain (4R)');
+      expect(html).toContain(getLocalizedCoverLabel('half', 'en'));
+      expect(html).toContain(
+        getLocalizedEnvChallengeLabel('fog-darkness', 'en'),
+      );
+      expect(html).toContain(
+        `title="${getLocalizedEnvChallengeEffect('fog-darkness', 'en')}"`,
+      );
+      expect(html).not.toContain('Riparo 1/2');
       expect(html).toContain('STR +2');
       expect(html).toContain('ACC -1');
       expect(html).toContain('SP.D -2');
-      expect(html).toContain('lang="it"');
+      expect(html).not.toContain('lang="it"');
 
       const logCtx: ArenaCombatLogSectionCtx = {
         isLive: false,
@@ -661,6 +672,10 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
       expect(html).toContain('Paralisi');
       expect(html).toContain('Meteo: Pioggia');
       expect(html).toContain('Campo: Campo Elettrico (4R)');
+      expect(html).toContain(getLocalizedCoverLabel('half', 'it'));
+      expect(html).toContain(
+        getLocalizedEnvChallengeLabel('fog-darkness', 'it'),
+      );
       expect(html).toContain('FOR +2');
       expect(html).toContain('PREC -1');
       expect(html).toContain('DIF.S -2');

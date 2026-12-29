@@ -27,6 +27,12 @@ vi.mock('../store/useGameStore', async (importOriginal) => {
   return { ...actual, useGameStore: bound };
 });
 
+import {
+  normalizeTrainer,
+  rollPokemonSkillCheck,
+  rollTrainerSkillCheck,
+  skillCheckResultToOpposedContender,
+} from '../engine';
 import type { GameData } from '../hooks/useGameData';
 import {
   resetEnDataOverlayForTests,
@@ -595,5 +601,61 @@ describe('SkillCheckDialog i18n (IT + EN)', () => {
         tIt,
       ),
     ).toBe('Sparky: recuperati +4 PS tramite Medicina.');
+  });
+
+  it('attaches structured attributeKey/skillKey on opposed contenders and localizes opposed DiceTray labels in EN', () => {
+    const trainer = normalizeTrainer({
+      name: 'Red',
+      strength: 3,
+      skills: { athletic: 2 },
+    });
+    const trainerRoll = rollTrainerSkillCheck(
+      { trainer, attribute: 'strength', skill: 'athletic' },
+      () => 0.9,
+    );
+    const trainerContender = skillCheckResultToOpposedContender(
+      trainerRoll,
+      undefined,
+      { attributeKey: 'strength', skillKey: 'athletic' },
+    );
+    expect(trainerContender.attributeKey).toBe('strength');
+    expect(trainerContender.skillKey).toBe('athletic');
+    expect(trainerContender.labelIt).toBe('Forza + Atletica');
+
+    const species = makeSpecies();
+    const pkmn = makePokemon();
+    const pkmnRoll = rollPokemonSkillCheck(
+      {
+        pokemon: pkmn,
+        species,
+        defenseMode: 'videogame',
+        attribute: 'dexterity',
+        skill: 'evasion',
+      },
+      () => 0.9,
+    );
+    const pkmnContender = skillCheckResultToOpposedContender(
+      pkmnRoll,
+      pkmn.nickname,
+      { attributeKey: 'dexterity', skillKey: 'evasion' },
+    );
+    expect(pkmnContender.attributeKey).toBe('dexterity');
+    expect(pkmnContender.skillKey).toBe('evasion');
+    expect(pkmnContender.labelIt).toBe('Destrezza + Evasione');
+
+    // SkillCheckDialog no longer renders latestOpposed.contenderA/B.labelIt directly
+    expect(skillCheckDialogSource).not.toContain(
+      'latestOpposed.contenderA.labelIt',
+    );
+    expect(skillCheckDialogSource).not.toContain(
+      'latestOpposed.contenderB.labelIt',
+    );
+    expect(skillCheckDialogSource).toContain('contender.attributeKey');
+    expect(skillCheckDialogSource).toContain(
+      'getLocalizedAttributeLabel(contender.attributeKey, lang)',
+    );
+    expect(skillCheckDialogSource).toContain(
+      'getLocalizedSkillLabel(contender.skillKey, lang)',
+    );
   });
 });
