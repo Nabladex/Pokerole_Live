@@ -604,7 +604,7 @@ test('enforces Master battle option locks on root arena and mediated arena inten
     }),
   );
 
-  // Non-master arena_append_log requires bounded text (1..240) and player-safe kind
+  // Non-master arena_append_log requires bounded text (1..600 UTF-8 bytes) and player-allowed kind
   await assertFails(
     setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-oversized'), {
       intentId: 'intent-log-oversized',
@@ -613,18 +613,29 @@ test('enforces Master battle option locks on root arena and mediated arena inten
       authUid: PLAYER1_UID,
       status: 'pending',
       createdAt: 40083,
-      payload: { kind: 'info', text: 'A'.repeat(241) },
+      payload: { kind: 'info', text: 'A'.repeat(601) },
     }),
   );
   await assertFails(
-    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-privileged'), {
-      intentId: 'intent-log-privileged',
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-privileged-round'), {
+      intentId: 'intent-log-privileged-round',
       kind: 'arena_append_log',
       playerId: 'player-1',
       authUid: PLAYER1_UID,
       status: 'pending',
       createdAt: 40084,
-      payload: { kind: 'capture', text: 'Forged capture log' },
+      payload: { kind: 'round', text: 'Forged round log' },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-privileged-ko'), {
+      intentId: 'intent-log-privileged-ko',
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 400841,
+      payload: { kind: 'ko', text: 'Forged ko log' },
     }),
   );
   await assertSucceeds(
@@ -636,6 +647,17 @@ test('enforces Master battle option locks on root arena and mediated arena inten
       status: 'pending',
       createdAt: 40085,
       payload: { kind: 'info', text: 'Ash usa Pozione' },
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-log-combat-ok'), {
+      intentId: 'intent-log-combat-ok',
+      kind: 'arena_append_log',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 400851,
+      payload: { kind: 'capture', text: 'A'.repeat(600) },
     }),
   );
 
