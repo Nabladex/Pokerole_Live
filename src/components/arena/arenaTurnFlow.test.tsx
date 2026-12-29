@@ -1,10 +1,13 @@
 import {
+  act,
+  createElement,
   isValidElement,
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GameData } from '../../hooks/useGameData';
 import type {
   ArenaState,
@@ -22,7 +25,10 @@ import {
   TurnBannerTopSection,
 } from '../playerArena/TurnBannerAndAlerts';
 import type { PlayerArenaViewProps } from '../playerArena/types';
-import type { PlayerArenaCtx } from '../playerArena/usePlayerArenaController';
+import {
+  usePlayerArenaController,
+  type PlayerArenaCtx,
+} from '../playerArena/usePlayerArenaController';
 import { ArenaIdleScreen } from './ArenaIdleScreen';
 import { ArenaTurnTrackerBar } from './ArenaTurnTrackerBar';
 import { MasterActionsTab } from './MasterActionsTab';
@@ -991,5 +997,524 @@ describe('Compact mobile chrome with desktop-only stadium and single-home contro
     expect(pausedHtml).toContain('Dopo:');
     expect(pausedHtml).toContain('hidden rounded-md border px-2 py-0.5 font-bold sm:inline-flex');
     expect(pausedHtml).toContain('hidden sm:inline');
+  });
+});
+
+describe('Inline attack feedback and auto-open fight panel', () => {
+  const activeTracker: TurnTrackerState = {
+    active: true,
+    round: 1,
+    activeTurnRefId: 'pk-1',
+    freeplayPaused: false,
+    entries: [
+      {
+        refId: 'pk-1',
+        displayName: 'Pikachu',
+        ownerId: 'local',
+        side: 'players',
+        entityKind: 'pokemon',
+        baseInitiative: 5,
+        initiativeDie: 3,
+        initiativeTotal: 8,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+      {
+        refId: 'pk-foe',
+        displayName: 'Charmander',
+        ownerId: 'wild',
+        side: 'foes',
+        entityKind: 'pokemon',
+        baseInitiative: 4,
+        initiativeDie: 2,
+        initiativeTotal: 6,
+        actionsUsed: 0,
+        turnCompleted: false,
+      },
+    ],
+  };
+
+  it('tightens the mobile move list height and requests inline outcome scroll on attack', () => {
+    const requestInlineOutcomeScroll = vi.fn();
+    const p = makePlayerProps();
+    const ctx = makePlayerCtx({
+      panel: 'fight',
+      requestInlineOutcomeScroll,
+    });
+
+    const html = renderToStaticMarkup(<FightMenuPanel p={p} ctx={ctx} />);
+    expect(html).toContain('max-h-[15rem]');
+    expect(html).toContain('sm:max-h-[26rem]');
+
+    const tree = FightMenuPanel({ p, ctx });
+    const buttons = collectButtons(tree);
+    const useMoveBtn = buttons.find((b) =>
+      extractText(b.props.children).includes('Usa Tuonoshock'),
+    );
+    expect(useMoveBtn).toBeDefined();
+    useMoveBtn?.props.onClick?.();
+
+    expect(p.onUseMove).toHaveBeenCalledTimes(1);
+    expect(requestInlineOutcomeScroll).toHaveBeenCalledTimes(1);
+    expect(ctx.setPanel).not.toHaveBeenCalled();
+  });
+
+  it('renders inline accuracy outcome, reaction buttons, resolve hit CTA, and exceptions checklist below the attack button', () => {
+    const onChangeHitChecklist = vi.fn();
+    const setHitExceptionsOpenScope = vi.fn();
+    const p = makePlayerProps({
+      accuracyResult: {
+        hit: true,
+        isCriticalHit: false,
+        netSuccesses: 3,
+        summaryText: '3 successi (Colpito!)',
+        diceRoll: { dice: [6, 5, 4, 2], successes: 3 },
+      } as unknown as PlayerArenaViewProps['accuracyResult'],
+      hasClashMove: true,
+      hitResolved: false,
+      hitChecklist: {
+        applyDamageAndRecoil: true,
+        applyMoveEffectsAndChance: true,
+        applyFieldDrainAndPivot: true,
+        spendWillPoint: true,
+        applyContactAndBerries: true,
+      },
+      onChangeHitChecklist,
+    });
+    const ctx = makePlayerCtx({
+      panel: 'fight',
+      hit: true,
+      message: 'Pikachu usa Tuonoshock — 3 successi (Colpito!).',
+      showGlobalReactionButtons: true,
+      showHitExceptions: true,
+      hitExceptionsScopeKey: '1:pk-1:thunder-shock:6,5,4,2:3',
+      setHitExceptionsOpenScope,
+      turnBanner: {
+        ...makePlayerCtx().turnBanner,
+        phase: 'resolve_hit',
+      },
+    });
+
+    const html = renderToStaticMarkup(<FightMenuPanel p={p} ctx={ctx} />);
+    const useBtnIdx = html.indexOf('Usa Tuonoshock');
+    const outcomeIdx = html.indexOf('data-testid="fight-inline-outcome"');
+    expect(useBtnIdx).toBeGreaterThan(-1);
+    expect(outcomeIdx).toBeGreaterThan(useBtnIdx);
+    expect(html).toContain('Pikachu usa Tuonoshock — 3 successi (Colpito!).');
+    expect(html).toContain('⚡ Risolvi Colpo');
+    expect(html).toContain('⚙️ Eccezioni');
+    expect(html).toContain('Schiva');
+    expect(html).toContain('Contrasta');
+    expect(html).toContain('type="checkbox"');
+
+    const tree = FightMenuPanel({ p, ctx });
+    const buttons = collectButtons(tree);
+    buttons
+      .find((b) => extractText(b.props.children).includes('Risolvi Colpo'))
+      ?.props.onClick?.();
+    expect(p.onResolveHitOneTap).toHaveBeenCalledTimes(1);
+
+    buttons
+      .find((b) => extractText(b.props.children).includes('Eccezioni'))
+      ?.props.onClick?.();
+    expect(setHitExceptionsOpenScope).toHaveBeenCalledTimes(1);
+
+    buttons
+      .find((b) => extractText(b.props.children).includes('Schiva'))
+      ?.props.onClick?.();
+    expect(p.onReaction).toHaveBeenCalledWith('evasion');
+  });
+
+  it('renders resolved badge and turn handoff CTA inline after resolving the hit', () => {
+    const p = makePlayerProps({
+      arena: makeBaseArena(activeTracker),
+      accuracyResult: {
+        hit: true,
+        isCriticalHit: false,
+        netSuccesses: 2,
+        summaryText: '2 successi',
+        diceRoll: { dice: [6, 4], successes: 2 },
+      } as unknown as PlayerArenaViewProps['accuracyResult'],
+      hitResolved: true,
+    });
+    const ctx = makePlayerCtx({
+      panel: 'fight',
+      hit: true,
+      message: 'Pikachu usa Tuonoshock — 2 successi!',
+      turnTracker: activeTracker,
+      canAdvanceTurn: true,
+      nextTurnCombatantName: 'Charmander',
+      nextTurnPreview: {
+        nextActiveRefId: 'pk-foe',
+        shouldEndRound: false,
+      } as PlayerArenaCtx['nextTurnPreview'],
+      turnBanner: {
+        ...makePlayerCtx().turnBanner,
+        phase: 'active_turn',
+        needsAttackerSync: false,
+      },
+    });
+
+    const html = renderToStaticMarkup(<FightMenuPanel p={p} ctx={ctx} />);
+    expect(html).toContain('✅ Colpo risolto');
+    expect(html).toContain('Passa a Charmander →');
+
+    const tree = FightMenuPanel({ p, ctx });
+    const buttons = collectButtons(tree);
+    buttons
+      .find((b) => extractText(b.props.children).includes('Passa a Charmander'))
+      ?.props.onClick?.();
+    expect(p.onCompleteTurn).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders Chiudi Round inline when turnBanner phase is end_round', () => {
+    const p = makePlayerProps({
+      arena: makeBaseArena(activeTracker),
+      accuracyResult: {
+        hit: true,
+        isCriticalHit: false,
+        netSuccesses: 2,
+        summaryText: '2 successi',
+        diceRoll: { dice: [6, 4], successes: 2 },
+      } as unknown as PlayerArenaViewProps['accuracyResult'],
+      hitResolved: true,
+    });
+    const ctx = makePlayerCtx({
+      panel: 'fight',
+      hit: true,
+      message: 'Pikachu usa Tuonoshock — 2 successi!',
+      turnTracker: activeTracker,
+      canAdvanceTurn: true,
+      turnBanner: {
+        ...makePlayerCtx().turnBanner,
+        phase: 'end_round',
+      },
+    });
+
+    const html = renderToStaticMarkup(<FightMenuPanel p={p} ctx={ctx} />);
+    expect(html).toContain('🏁 Chiudi Round → Round 2');
+
+    const tree = FightMenuPanel({ p, ctx });
+    const buttons = collectButtons(tree);
+    buttons
+      .find((b) => extractText(b.props.children).includes('Chiudi Round'))
+      ?.props.onClick?.();
+    expect(p.onEndRound).toHaveBeenCalledTimes(1);
+  });
+
+  describe('usePlayerArenaController turn-start auto-open and scrollIntoView', () => {
+    let prevWindow: unknown;
+    let prevDocument: unknown;
+    let prevNode: unknown;
+    let prevElement: unknown;
+    let prevHTMLElement: unknown;
+    let prevIFrame: unknown;
+    let prevSVG: unknown;
+    let prevActFlag: unknown;
+
+    class MiniNode {
+      nodeType: number;
+      nodeName: string;
+      ownerDocument: MiniDocument;
+      parentNode: MiniNode | null = null;
+      childNodes: MiniNode[] = [];
+      constructor(nodeType: number, nodeName: string, ownerDocument: MiniDocument) {
+        this.nodeType = nodeType;
+        this.nodeName = nodeName;
+        this.ownerDocument = ownerDocument;
+      }
+      get firstChild(): MiniNode | null {
+        return this.childNodes[0] ?? null;
+      }
+      appendChild<T extends MiniNode>(child: T): T {
+        child.parentNode = this;
+        this.childNodes.push(child);
+        return child;
+      }
+      removeChild<T extends MiniNode>(child: T): T {
+        const idx = this.childNodes.indexOf(child);
+        if (idx >= 0) this.childNodes.splice(idx, 1);
+        child.parentNode = null;
+        return child;
+      }
+      insertBefore<T extends MiniNode>(child: T, ref: MiniNode | null): T {
+        child.parentNode = this;
+        const idx = ref ? this.childNodes.indexOf(ref) : -1;
+        if (idx >= 0) this.childNodes.splice(idx, 0, child);
+        else this.childNodes.push(child);
+        return child;
+      }
+    }
+
+    class MiniText extends MiniNode {
+      nodeValue: string;
+      constructor(text: string, ownerDocument: MiniDocument) {
+        super(3, '#text', ownerDocument);
+        this.nodeValue = text;
+      }
+    }
+
+    class MiniElement extends MiniNode {
+      tagName: string;
+      style: Record<string, string> = {};
+      attributes = new Map<string, string>();
+      options: unknown[] = [];
+      scrollIntoView = vi.fn();
+      constructor(tagName: string, ownerDocument: MiniDocument) {
+        super(1, tagName.toUpperCase(), ownerDocument);
+        this.tagName = tagName.toUpperCase();
+      }
+      setAttribute(name: string, value: string): void {
+        this.attributes.set(name, String(value));
+      }
+      removeAttribute(name: string): void {
+        this.attributes.delete(name);
+      }
+      getAttribute(name: string): string | null {
+        return this.attributes.get(name) ?? null;
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+      focus(): void {}
+      blur(): void {}
+    }
+
+    class MiniIFrameElement extends MiniElement {}
+
+    class MiniDocument extends MiniNode {
+      documentElement: MiniElement;
+      body: MiniElement;
+      head: MiniElement;
+      activeElement: MiniElement | null = null;
+      defaultView: unknown = null;
+      constructor() {
+        super(9, '#document', null as unknown as MiniDocument);
+        this.ownerDocument = this;
+        this.documentElement = new MiniElement('html', this);
+        this.head = new MiniElement('head', this);
+        this.body = new MiniElement('body', this);
+        this.documentElement.appendChild(this.head);
+        this.documentElement.appendChild(this.body);
+      }
+      createElement(tagName: string): MiniElement {
+        return new MiniElement(tagName, this);
+      }
+      createElementNS(_ns: string, tagName: string): MiniElement {
+        return new MiniElement(tagName, this);
+      }
+      createTextNode(text: string): MiniText {
+        return new MiniText(text, this);
+      }
+      addEventListener(): void {}
+      removeEventListener(): void {}
+    }
+
+    beforeAll(() => {
+      const g = globalThis as Record<string, unknown>;
+      prevWindow = g.window;
+      prevDocument = g.document;
+      prevNode = g.Node;
+      prevElement = g.Element;
+      prevHTMLElement = g.HTMLElement;
+      prevIFrame = g.HTMLIFrameElement;
+      prevSVG = g.SVGElement;
+      prevActFlag = g.IS_REACT_ACT_ENVIRONMENT;
+
+      const doc = new MiniDocument();
+      const win = {
+        document: doc,
+        Node: MiniNode,
+        Element: MiniElement,
+        HTMLElement: MiniElement,
+        HTMLIFrameElement: MiniIFrameElement,
+        SVGElement: MiniElement,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      };
+      doc.defaultView = win;
+
+      g.window = win;
+      g.document = doc;
+      g.Node = MiniNode;
+      g.Element = MiniElement;
+      g.HTMLElement = MiniElement;
+      g.HTMLIFrameElement = MiniIFrameElement;
+      g.SVGElement = MiniElement;
+      g.IS_REACT_ACT_ENVIRONMENT = true;
+    });
+
+    afterAll(() => {
+      const g = globalThis as Record<string, unknown>;
+      g.window = prevWindow;
+      g.document = prevDocument;
+      g.Node = prevNode;
+      g.Element = prevElement;
+      g.HTMLElement = prevHTMLElement;
+      g.HTMLIFrameElement = prevIFrame;
+      g.SVGElement = prevSVG;
+      g.IS_REACT_ACT_ENVIRONMENT = prevActFlag;
+    });
+
+    function mountController(initialProps: PlayerArenaViewProps) {
+      let latestCtx!: PlayerArenaCtx;
+      function Harness({ props }: { props: PlayerArenaViewProps }) {
+        latestCtx = usePlayerArenaController(props);
+        return createElement('div');
+      }
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      const root: Root = createRoot(container);
+      act(() => {
+        root.render(createElement(Harness, { props: initialProps }));
+      });
+      return {
+        get ctx() {
+          return latestCtx;
+        },
+        rerender(nextProps: PlayerArenaViewProps) {
+          act(() => {
+            root.render(createElement(Harness, { props: nextProps }));
+          });
+        },
+        unmount() {
+          act(() => {
+            root.unmount();
+          });
+        },
+      };
+    }
+
+    function makeControllerProps(
+      overrides: Partial<PlayerArenaViewProps> = {},
+    ): PlayerArenaViewProps {
+      const attacker = makePokemon('pk-1', 'pikachu', 'Pikachu', {
+        knownMoveIds: ['thunder-shock'],
+      });
+      const ally = makePokemon('pk-2', 'charmander', 'Charmander', {
+        knownMoveIds: ['thunder-shock'],
+      });
+      const foe = makePokemon('pk-foe', 'charmander', 'Foe', {
+        isWild: true,
+        knownMoveIds: ['thunder-shock'],
+      });
+      return makePlayerProps({
+        arena: makeBaseArena(activeTracker),
+        attacker,
+        defender: foe,
+        groups: [
+          {
+            key: 'own',
+            label: 'Tua Squadra',
+            items: [
+              { refId: 'pk-1', pokemon: attacker },
+              { refId: 'pk-2', pokemon: ally },
+            ],
+          },
+        ],
+        ownTeam: [
+          { refId: 'pk-1', pokemon: attacker },
+          { refId: 'pk-2', pokemon: ally },
+        ],
+        trainer: {
+          name: 'Ash',
+          rank: 'starter',
+          money: 1500,
+          badges: 0,
+          inventory: {},
+          megaCharges: 0,
+        } as unknown as PlayerArenaViewProps['trainer'],
+        activeWeather: 'none',
+        ...overrides,
+      });
+    }
+
+    it('auto-opens fight once per turn key and preserves manual tab switches across mid-turn phase changes', () => {
+      const baseProps = makeControllerProps();
+      const mounted = mountController(baseProps);
+
+      try {
+        expect(mounted.ctx.panel).toBe('fight');
+
+        // Manually switch to BAG — stays BAG on re-render of the same turn
+        act(() => {
+          mounted.ctx.setPanel('bag');
+        });
+        expect(mounted.ctx.panel).toBe('bag');
+
+        // Simulate mid-turn accuracy hit (resolve_hit) then hit resolved (back to active_turn)
+        mounted.rerender({
+          ...baseProps,
+          accuracyResult: {
+            hit: true,
+            isCriticalHit: false,
+            netSuccesses: 2,
+            summaryText: '2 successi',
+            diceRoll: { dice: [6, 5], successes: 2 },
+          } as unknown as PlayerArenaViewProps['accuracyResult'],
+          hitResolved: false,
+        });
+        expect(mounted.ctx.panel).toBe('bag');
+
+        mounted.rerender({
+          ...baseProps,
+          accuracyResult: {
+            hit: true,
+            isCriticalHit: false,
+            netSuccesses: 2,
+            summaryText: '2 successi',
+            diceRoll: { dice: [6, 5], successes: 2 },
+          } as unknown as PlayerArenaViewProps['accuracyResult'],
+          hitResolved: true,
+        });
+        expect(mounted.ctx.panel).toBe('bag');
+
+        // Advance to Round 2 for pk-1 -> new turn key auto-opens fight again
+        const round2Tracker: TurnTrackerState = {
+          ...activeTracker,
+          round: 2,
+          activeTurnRefId: 'pk-1',
+        };
+        mounted.rerender({
+          ...baseProps,
+          arena: makeBaseArena(round2Tracker),
+          accuracyResult: null,
+          hitResolved: false,
+        });
+        expect(mounted.ctx.panel).toBe('fight');
+      } finally {
+        mounted.unmount();
+      }
+    });
+
+    it('does not override pendingMasterRequest or forced KO switch and scrolls inline outcome into view on demand', () => {
+      const baseProps = makeControllerProps({
+        pendingMasterRequest: {
+          id: 'req-1',
+          kind: 'switch_pokemon',
+          action: 'switch',
+        } as unknown as PlayerArenaViewProps['pendingMasterRequest'],
+        masterRequestFocusToken: 1,
+      });
+
+      const mounted = mountController(baseProps);
+      try {
+        expect(mounted.ctx.panel).toBe('team');
+
+        // Smooth scroll into view when requestInlineOutcomeScroll is invoked
+        const scrollSpy = vi.fn();
+        mounted.ctx.inlineOutcomeRef.current = {
+          scrollIntoView: scrollSpy,
+        } as unknown as HTMLElement;
+        act(() => {
+          mounted.ctx.requestInlineOutcomeScroll();
+        });
+        expect(scrollSpy).toHaveBeenCalledWith({
+          behavior: 'smooth',
+          block: 'nearest',
+        });
+      } finally {
+        mounted.unmount();
+      }
+    });
   });
 });

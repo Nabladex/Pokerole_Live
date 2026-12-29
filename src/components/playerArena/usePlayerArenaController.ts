@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -81,6 +82,14 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
       selections: {},
     });
   const [lastAutoTeamKey, setLastAutoTeamKey] = useState<string | null>(null);
+  const lastAutoFightKeyRef = useRef<string | null>(null);
+  const inlineOutcomeRef = useRef<HTMLElement | null>(null);
+  const pendingOutcomeScrollRef = useRef(false);
+  const [outcomeScrollTick, setOutcomeScrollTick] = useState(0);
+  const requestInlineOutcomeScroll = useCallback(() => {
+    pendingOutcomeScrollRef.current = true;
+    setOutcomeScrollTick((n) => n + 1);
+  }, []);
   const [isAddingCaught, setIsAddingCaught] = useState(false);
   const addingCaughtRef = useRef(false);
   const [rolledMoveMeta, setRolledMoveMeta] = useState<{
@@ -1440,6 +1449,51 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
   const isLocalTrainerTurn = Boolean(
     isLocalPlayersTurn && activeTurnEntry?.entityKind === 'trainer',
   );
+
+  const autoFightKey =
+    turnTracker?.active &&
+    turnBanner.phase === 'active_turn' &&
+    turnBanner.isMyControlledActor &&
+    controlsAttacker &&
+    !turnBanner.needsAttackerSync &&
+    !isLocalTrainerTurn &&
+    Boolean(p.attacker) &&
+    !p.pendingMasterRequest &&
+    !autoTeamKey &&
+    !isAttackerKo &&
+    !hasPivot &&
+    playerMultiKoSlots.length === 0 &&
+    !isLocalEmergencyPivot
+      ? `${turnTracker.round}:${turnTracker.activeTurnRefId ?? turnBanner.actorRefId ?? p.attackerRefId ?? ''}`
+      : null;
+  const turnTrackerActive = Boolean(turnTracker?.active);
+  useEffect(() => {
+    if (autoFightKey && lastAutoFightKeyRef.current !== autoFightKey) {
+      lastAutoFightKeyRef.current = autoFightKey;
+      setPanel('fight');
+    } else if (!turnTrackerActive && lastAutoFightKeyRef.current !== null) {
+      lastAutoFightKeyRef.current = null;
+    }
+  }, [autoFightKey, turnTrackerActive]);
+
+  useEffect(() => {
+    if (!pendingOutcomeScrollRef.current) return;
+    const el = inlineOutcomeRef.current;
+    if (!el) return;
+    pendingOutcomeScrollRef.current = false;
+    if (typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [
+    outcomeScrollTick,
+    accuracyResultKey,
+    p.hitResolved,
+    p.reactionResult,
+    showGlobalReactionButtons,
+    hasParallelReactionSummary,
+    primaryWaitingReaction,
+    panel,
+  ]);
   const attackerPendingTwoTurn =
     controlsAttacker && p.attacker
       ? (p.attacker.chargingMove ?? p.attacker.outOfRange ?? null)
@@ -1563,6 +1617,8 @@ export function usePlayerArenaController(p: PlayerArenaViewProps) {
     pendingEntryAbilities,
     moveRequiresTarget,
     hasValidTarget,
+    inlineOutcomeRef,
+    requestInlineOutcomeScroll,
   };
 }
 

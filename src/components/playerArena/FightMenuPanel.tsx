@@ -42,7 +42,9 @@ import {
 import type { PlayerArenaViewProps } from './types';
 import {
   resolveEffectivePokemonTypes,
+  formatDisplayName,
   formatEffectivenessMultiplier,
+  getReactionChipMeta,
   toSpeciesTypes,
   getMoveMultiTargetBadge,
 } from './helpers';
@@ -112,14 +114,22 @@ export function FightMenuPanel({
   const {
     panel,
     setMultiHitSelection,
+    setHitExceptionsOpenScope,
     setRolledMoveMeta,
     allSpecies,
+    isLiveNonMaster,
     controlsAttacker,
     isEnemyDetailsHiddenForRef,
     isAttackerKo,
     selectedMoveMaxHits,
     multiHitKey,
     multiHitCount,
+    hitExceptionsScopeKey,
+    showHitExceptions,
+    hit,
+    canApplyDamage,
+    canApplyEffects,
+    isSelectedMoveNeverMiss,
     attackerTransform,
     isAttackerDynamax,
     isAttackerGigamax,
@@ -129,12 +139,26 @@ export function FightMenuPanel({
     selectedMoveFormulaPills,
     accuracyPreview,
     damagePreview,
+    message,
+    turnTracker,
     combatantByRefId,
+    canAdvanceTurn,
+    nextTurnPreview,
+    nextTurnCombatantName,
     isMultiBattle,
     activeTargetIds,
+    allBatchReactions,
+    primaryWaitingReaction,
+    showGlobalReactionButtons,
+    hasParallelReactionSummary,
+    resolvedBatchReactionsCount,
+    turnBanner,
+    isSupportOrZeroPowerMove,
     attackerPendingTwoTurn,
     moveRequiresTarget,
     hasValidTarget,
+    inlineOutcomeRef,
+    requestInlineOutcomeScroll,
   } = ctx;
 
   const effDefenderTypes =
@@ -345,7 +369,7 @@ export function FightMenuPanel({
                     );
                   })()}
 
-                <ul className="grid max-h-[26rem] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                <ul className="grid max-h-[15rem] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:max-h-[26rem] sm:grid-cols-2">
                   {moves.map((id) => {
                     const mv = p.data.movesMap[id];
                     if (!mv) return null;
@@ -1043,6 +1067,7 @@ export function FightMenuPanel({
                             } else {
                               p.onUseMove();
                             }
+                            requestInlineOutcomeScroll?.();
                           }}
                           className={`font-display inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-extrabold transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
                             isSelectedZActive
@@ -1067,6 +1092,306 @@ export function FightMenuPanel({
                       </div>
                     );
                   })()}
+
+                {(() => {
+                  const batchReactions = allBatchReactions ?? [];
+                  const showInlineOutcome = Boolean(
+                    p.accuracyResult ||
+                      showGlobalReactionButtons ||
+                      hasParallelReactionSummary ||
+                      primaryWaitingReaction,
+                  );
+                  if (!showInlineOutcome) return null;
+
+                  const currentRoundNumber = turnTracker?.active
+                    ? turnTracker.round
+                    : p.arena.round;
+                  const showInlineEndRound = Boolean(
+                    turnBanner?.phase === 'end_round' && canAdvanceTurn,
+                  );
+                  const showInlinePassTurn = Boolean(
+                    turnBanner?.phase === 'active_turn' &&
+                      !turnBanner.needsAttackerSync &&
+                      canAdvanceTurn &&
+                      p.onCompleteTurn &&
+                      !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster),
+                  );
+                  const passTurnLabel = nextTurnCombatantName
+                    ? `Passa a ${formatDisplayName(nextTurnCombatantName)} →`
+                    : 'Concludi Turno →';
+
+                  return (
+                    <section
+                      ref={inlineOutcomeRef}
+                      aria-label={t('playerArena.dialogue.sectionAria')}
+                      data-testid="fight-inline-outcome"
+                      className="pr-panel-inset space-y-2.5 border border-[var(--pr-border-strong)] p-3"
+                    >
+                      <p className="text-[13px] font-semibold leading-snug text-[var(--pr-text)]">
+                        {message}
+                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hit &&
+                          controlsAttacker &&
+                          (p.onResolveHitOneTap ? (
+                            <>
+                              {p.hitResolved ? (
+                                <div className="inline-flex flex-wrap items-center gap-2">
+                                  <span className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/55 bg-[var(--pr-chip-emerald-bg)] px-3 text-xs font-extrabold text-[var(--pr-accent-emerald-text)]">
+                                    {t('playerArena.dialogue.hitResolved')}
+                                  </span>
+                                  {p.onUnlockHitResolved && (
+                                    <button
+                                      type="button"
+                                      onClick={p.onUnlockHitResolved}
+                                      className="min-h-9 px-1.5 text-xs font-semibold text-[var(--pr-text-muted)] underline hover:text-[var(--pr-text)]"
+                                    >
+                                      {t('playerArena.dialogue.unlockHitResolved')}
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={p.reactionResult?.succeeded ?? false}
+                                  onClick={p.onResolveHitOneTap}
+                                  className={`inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 text-xs font-extrabold shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45 ${
+                                    isSupportOrZeroPowerMove
+                                      ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                                      : 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)]'
+                                  }`}
+                                >
+                                  <D6SuccessIcon size={14} className="shrink-0" />
+                                  {p.reactionResult?.succeeded
+                                    ? t('playerArena.dialogue.attackAvoidedByReaction')
+                                    : isSupportOrZeroPowerMove
+                                      ? t('playerArena.dialogue.resolveMove')
+                                      : t('playerArena.dialogue.resolveHit')}
+                                </button>
+                              )}
+                              {p.hitChecklist && p.onChangeHitChecklist && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setHitExceptionsOpenScope?.((prev) =>
+                                      prev === hitExceptionsScopeKey
+                                        ? null
+                                        : hitExceptionsScopeKey,
+                                    )
+                                  }
+                                  aria-expanded={showHitExceptions}
+                                  aria-controls="fight-inline-hit-exceptions"
+                                  className="pr-btn-secondary min-h-10 px-2.5 py-1.5 text-xs"
+                                >
+                                  {t('playerArena.dialogue.exceptionsButton')}{' '}
+                                  {showHitExceptions ? '▴' : '▾'}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            <>
+                              {canApplyDamage && p.damageResult && (
+                                <button
+                                  type="button"
+                                  onClick={p.onApplyDamage}
+                                  className="pr-btn-primary min-h-10 px-3 py-1.5 text-xs"
+                                >
+                                  {t('playerArena.dialogue.applyDamagePrefix')}{' '}
+                                  <span className="font-mono-num">
+                                    {p.damageResult.finalDamage}
+                                  </span>{' '}
+                                  {t('playerArena.dialogue.applyDamageSuffix')}
+                                </button>
+                              )}
+                              {canApplyEffects && (
+                                <button
+                                  type="button"
+                                  onClick={p.onApplyEffects}
+                                  className="min-h-10 rounded-lg border-2 border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/18 px-3 text-xs font-extrabold text-[var(--pr-text)] hover:bg-[var(--pr-accent-gold)]/28"
+                                >
+                                  {t('playerArena.dialogue.applyEffects')}
+                                </button>
+                              )}
+                            </>
+                          ))}
+
+                        {showGlobalReactionButtons && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={isSelectedMoveNeverMiss}
+                              onClick={() => p.onReaction('evasion')}
+                              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-3 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                            >
+                              <D6SuccessIcon size={14} className="shrink-0" />
+                              {t('playerArena.dialogue.dodgeButton')}
+                            </button>
+                            {p.hasClashMove && (
+                              <button
+                                type="button"
+                                disabled={isSelectedMoveNeverMiss}
+                                onClick={() => p.onReaction('clash')}
+                                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-3 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/22 disabled:cursor-not-allowed disabled:opacity-45"
+                              >
+                                <D6SuccessIcon size={14} className="shrink-0" />
+                                {t('playerArena.dialogue.clashButton')}
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {hasParallelReactionSummary ? (
+                          <output
+                            aria-label={t('playerArena.dialogue.reactionsSummaryAria')}
+                            className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-text)]"
+                          >
+                            <span className="font-extrabold text-[var(--pr-accent-gold-text)]">
+                              {t('playerArena.dialogue.reactionsSummaryPrefix')}{' '}
+                              <span className="font-mono-num">
+                                {resolvedBatchReactionsCount}/{batchReactions.length}
+                              </span>{' '}
+                              {t('playerArena.dialogue.reactionsResolvedSuffix')}
+                            </span>
+                            {batchReactions.map((pr) => {
+                              const chip = getReactionChipMeta(pr, lang);
+                              return (
+                                <span
+                                  key={`inline-chip-${pr.id}`}
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${chip.className}`}
+                                >
+                                  {chip.text}
+                                </span>
+                              );
+                            })}
+                          </output>
+                        ) : (
+                          primaryWaitingReaction && (
+                            <output className="inline-flex min-h-10 items-center rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 text-xs font-semibold text-[var(--pr-accent-gold-text)]">
+                              {t('playerArena.dialogue.waitingReaction', {
+                                owner:
+                                  primaryWaitingReaction.permission.waitingForLabel ||
+                                  t('playerArena.shell.defenderFallback'),
+                                defender: primaryWaitingReaction.prompt.defenderName,
+                              })}
+                            </output>
+                          )
+                        )}
+                      </div>
+
+                      {hit &&
+                        controlsAttacker &&
+                        showHitExceptions &&
+                        p.hitChecklist &&
+                        p.onChangeHitChecklist && (
+                          <div
+                            id="fight-inline-hit-exceptions"
+                            className="pr-panel-inset space-y-1.5 p-2.5 text-xs text-[var(--pr-text)]"
+                          >
+                            <label className="flex min-h-6 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={p.hitChecklist.applyDamageAndRecoil}
+                                onChange={(e) =>
+                                  p.onChangeHitChecklist?.({
+                                    applyDamageAndRecoil: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {t('playerArena.dialogue.checklist.damageRecoil')}
+                              </span>
+                            </label>
+                            <label className="flex min-h-6 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={p.hitChecklist.applyMoveEffectsAndChance}
+                                onChange={(e) =>
+                                  p.onChangeHitChecklist?.({
+                                    applyMoveEffectsAndChance: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {t('playerArena.dialogue.checklist.moveEffects')}
+                              </span>
+                            </label>
+                            <label className="flex min-h-6 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={p.hitChecklist.applyFieldDrainAndPivot}
+                                onChange={(e) =>
+                                  p.onChangeHitChecklist?.({
+                                    applyFieldDrainAndPivot: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {t('playerArena.dialogue.checklist.fieldDrainPivot')}
+                              </span>
+                            </label>
+                            <label className="flex min-h-6 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={p.hitChecklist.spendWillPoint}
+                                onChange={(e) =>
+                                  p.onChangeHitChecklist?.({
+                                    spendWillPoint: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {t('playerArena.dialogue.checklist.spendWill')}
+                              </span>
+                            </label>
+                            <label className="flex min-h-6 items-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={p.hitChecklist.applyContactAndBerries}
+                                onChange={(e) =>
+                                  p.onChangeHitChecklist?.({
+                                    applyContactAndBerries: e.target.checked,
+                                  })
+                                }
+                                className="h-4 w-4 rounded accent-[var(--pr-accent-crimson)]"
+                              />
+                              <span>
+                                {t('playerArena.dialogue.checklist.contactBerries')}
+                              </span>
+                            </label>
+                          </div>
+                        )}
+
+                      {showInlineEndRound && (
+                        <button
+                          type="button"
+                          onClick={p.onEndRound}
+                          className="inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-teal)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-teal)] shadow-sm transition-opacity hover:opacity-90"
+                        >
+                          🏁 Chiudi Round → Round {currentRoundNumber + 1}
+                        </button>
+                      )}
+
+                      {showInlinePassTurn && (
+                        <button
+                          type="button"
+                          onClick={p.onCompleteTurn}
+                          className={
+                            p.hitResolved || !hit
+                              ? 'inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs font-extrabold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/20'
+                              : 'pr-btn-secondary min-h-10 w-full px-3 py-2 text-xs font-bold'
+                          }
+                        >
+                          {passTurnLabel}
+                        </button>
+                      )}
+                    </section>
+                  );
+                })()}
               </>
             )}
           </div>
