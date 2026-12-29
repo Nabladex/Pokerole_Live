@@ -199,6 +199,66 @@ export function CaptureMenuPanel({
             const freeBalls = Boolean(p.masterBattleOptions.freePokeballs);
             const selectedOwned = getInventoryCount(p.trainer, p.ballId);
             const canThrowSelected = freeBalls || selectedOwned > 0;
+            const wildCaptureTargets: Array<{
+              refId: string;
+              pokemon: NonNullable<PlayerArenaViewProps['defender']>;
+              maxHp: number;
+            }> = [];
+            const seenWildRefs = new Set<string>();
+            for (const slot of p.combatantSlots ?? []) {
+              if (slot.side !== 'foe' || !slot.pokemon.isWild) continue;
+              if (seenWildRefs.has(slot.refId)) continue;
+              seenWildRefs.add(slot.refId);
+              wildCaptureTargets.push({
+                refId: slot.refId,
+                pokemon: slot.pokemon,
+                maxHp: Math.max(1, slot.maxHp, slot.pokemon.currentHp),
+              });
+            }
+            if (p.defender?.isWild) {
+              const fallbackRef =
+                p.defenderRefId ?? `wild:${p.defender.instanceId}`;
+              const alreadyIncluded =
+                seenWildRefs.has(fallbackRef) ||
+                wildCaptureTargets.some(
+                  (entry) => entry.pokemon.instanceId === p.defender?.instanceId,
+                );
+              if (!alreadyIncluded) {
+                const resolvedMaxHp = resolveEffectiveMaxHpForPokemon(
+                  p.defender,
+                  p.defenderSpecies,
+                  p.defenderDerived?.maxHp,
+                  p.battlefield.defenderTransform,
+                );
+                wildCaptureTargets.push({
+                  refId: fallbackRef,
+                  pokemon: p.defender,
+                  maxHp: Math.max(1, p.defender.currentHp, resolvedMaxHp ?? 0),
+                });
+              }
+            }
+            const resolvedWildEntry =
+              (p.captureTargetRefId
+                ? wildCaptureTargets.find(
+                    (entry) => entry.refId === p.captureTargetRefId,
+                  )
+                : undefined) ??
+              (p.defenderRefId
+                ? wildCaptureTargets.find(
+                    (entry) => entry.refId === p.defenderRefId,
+                  )
+                : undefined) ??
+              wildCaptureTargets.find(
+                (entry) =>
+                  entry.pokemon.currentHp > 0 &&
+                  entry.pokemon.specialWildTag !== 'uncatchable',
+              ) ??
+              wildCaptureTargets.find((entry) => entry.pokemon.currentHp > 0) ??
+              wildCaptureTargets[0] ??
+              null;
+            const resolvedCaptureTarget =
+              resolvedWildEntry?.pokemon ?? p.defender;
+
             return (
               <div className="pr-card space-y-3 p-3">
                 {p.sceneClock && (
@@ -224,6 +284,168 @@ export function CaptureMenuPanel({
                     )}
                   </div>
                 )}
+                {!p.isNpcBattle && wildCaptureTargets.length >= 2 && (
+                  <fieldset
+                    aria-label="Bersaglio cattura"
+                    className="m-0 space-y-1.5 border-0 p-0"
+                  >
+                    <legend className="text-xs font-bold text-[var(--pr-text)]">
+                      Bersaglio cattura
+                    </legend>
+                    <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+                      {wildCaptureTargets.map((entry) => {
+                        const isSelected =
+                          entry.refId === resolvedWildEntry?.refId;
+                        const isKo = entry.pokemon.currentHp <= 0;
+                        const isUncatchable =
+                          entry.pokemon.specialWildTag === 'uncatchable';
+                        const hideHp = ctx.isEnemyDetailsHiddenForRef(
+                          entry.refId,
+                          entry.pokemon,
+                        );
+                        const displayName = formatDisplayName(
+                          entry.pokemon.nickname,
+                        );
+                        const hpLabel = isKo
+                          ? 'KO'
+                          : hideHp
+                            ? '???'
+                            : `${entry.pokemon.currentHp}/${entry.maxHp} PS`;
+                        const statuses = entry.pokemon.statuses ?? [];
+                        return (
+                          <button
+                            key={entry.refId}
+                            type="button"
+                            aria-pressed={isSelected}
+                            disabled={isUncatchable}
+                            title={
+                              isUncatchable
+                                ? 'Non catturabile (flag del Master)'
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (!isUncatchable) {
+                                p.onSelectCaptureTarget?.(entry.refId);
+                              }
+                            }}
+                            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border-2 px-3 py-1.5 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                              isSelected && !isUncatchable
+                                ? 'border-[var(--pr-accent-sky)] bg-[var(--pr-accent-sky)]/14 font-bold text-[var(--pr-text)]'
+                                : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                            }`}
+                          >
+                            {isUncatchable ? (
+                              <span aria-hidden="true">🚫</span>
+                            ) : isSelected ? (
+                              <PokeballIcon
+                                size={14}
+                                className="shrink-0 text-[var(--pr-accent-sky)]"
+                              />
+                            ) : null}
+                            <span>{displayName}</span>
+                            <span
+                              className={`font-mono-num text-[11px] ${
+                                isKo
+                                  ? 'text-[var(--pr-accent-crimson-text)]'
+                                  : isSelected && !isUncatchable
+                                    ? 'text-[var(--pr-text)]'
+                                    : 'text-[var(--pr-text-muted)]'
+                              }`}
+                            >
+                              ({hpLabel})
+                            </span>
+                            {!isKo && statuses.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5">
+                                {statuses.slice(0, 2).map((st) => (
+                                  <StatusIcon
+                                    key={st.id}
+                                    status={st.id}
+                                    size={12}
+                                    className="shrink-0 text-[var(--pr-accent-gold)]"
+                                    title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                  />
+                                ))}
+                                {statuses.length > 2 && (
+                                  <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
+                                    +{statuses.length - 2}
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                            {isUncatchable && (
+                              <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                                Non catturabile
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+                )}
+                {!p.isNpcBattle &&
+                  wildCaptureTargets.length === 1 &&
+                  resolvedWildEntry &&
+                  (() => {
+                    const entry = resolvedWildEntry;
+                    const isKo = entry.pokemon.currentHp <= 0;
+                    const isUncatchable =
+                      entry.pokemon.specialWildTag === 'uncatchable';
+                    const hideHp = ctx.isEnemyDetailsHiddenForRef(
+                      entry.refId,
+                      entry.pokemon,
+                    );
+                    const hpLabel = isKo
+                      ? 'KO'
+                      : hideHp
+                        ? '???'
+                        : `${entry.pokemon.currentHp}/${entry.maxHp} PS`;
+                    const statuses = entry.pokemon.statuses ?? [];
+                    return (
+                      <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
+                        <span className="text-[var(--pr-text-muted)]">
+                          Bersaglio cattura:
+                        </span>
+                        <span className="inline-flex flex-wrap items-center gap-1.5 font-semibold text-[var(--pr-text)]">
+                          <span>
+                            {formatDisplayName(entry.pokemon.nickname)}
+                          </span>
+                          <span
+                            className={`font-mono-num text-[11px] ${
+                              isKo
+                                ? 'text-[var(--pr-accent-crimson-text)]'
+                                : 'text-[var(--pr-text-muted)]'
+                            }`}
+                          >
+                            ({hpLabel})
+                          </span>
+                          {!isKo && statuses.length > 0 && (
+                            <span className="inline-flex items-center gap-0.5">
+                              {statuses.slice(0, 2).map((st) => (
+                                <StatusIcon
+                                  key={st.id}
+                                  status={st.id}
+                                  size={12}
+                                  className="shrink-0 text-[var(--pr-accent-gold)]"
+                                  title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                />
+                              ))}
+                              {statuses.length > 2 && (
+                                <span className="rounded border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-1 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
+                                  +{statuses.length - 2}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                          {isUncatchable && (
+                            <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                              🚫 Non catturabile
+                            </span>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {BALL_IDS.map((id) => {
                     const owned = getInventoryCount(p.trainer, id);
@@ -323,7 +545,9 @@ export function CaptureMenuPanel({
                   )}
                 {(() => {
                   const isWildCatchTarget =
-                    !p.isNpcBattle && Boolean(p.defender?.isWild);
+                    !p.isNpcBattle && Boolean(resolvedCaptureTarget?.isWild);
+                  const isUncatchableTarget =
+                    resolvedCaptureTarget?.specialWildTag === 'uncatchable';
                   const hasPendingCatch = Boolean(
                     p.captureResult &&
                       (Boolean(p.captureResult.caughtPokemon) ||
@@ -348,22 +572,30 @@ export function CaptureMenuPanel({
                     ctx.isLiveNonMaster && isTurnLocked && !isOwnActiveTurn,
                   );
                   const canAttemptCaptureNow =
-                    isWildCatchTarget && !hasPendingCatch && !isOffTurnForPlayer;
+                    isWildCatchTarget &&
+                    !isUncatchableTarget &&
+                    !hasPendingCatch &&
+                    !isOffTurnForPlayer;
                   const catchDisabledReason = p.isNpcBattle
                     ? 'Non puoi catturare il Pokémon di un Allenatore PNG.'
-                    : !p.defender
+                    : !resolvedCaptureTarget
                       ? 'Seleziona un Pokémon selvatico come bersaglio per lanciare una Poké Ball.'
-                      : !p.defender.isWild
+                      : !resolvedCaptureTarget.isWild
                         ? 'Puoi lanciare una Poké Ball solo contro un Pokémon selvatico.'
-                        : hasPendingCatch
-                          ? "C'è già un Pokémon selvatico catturato in attesa di essere riscattato."
-                          : isOffTurnForPlayer
-                            ? ctx.activeTurnEntry
-                              ? `Non è il tuo turno (turno attivo: ${ctx.activeTurnEntry.displayName}). Attendi il tuo turno per lanciare una Poké Ball.`
-                              : 'Non è il tuo turno. Attendi il tuo turno per lanciare una Poké Ball.'
-                            : null;
+                        : isUncatchableTarget
+                          ? 'Questo Pokémon selvatico non è catturabile (flag del Master).'
+                          : hasPendingCatch
+                            ? "C'è già un Pokémon selvatico catturato in attesa di essere riscattato."
+                            : isOffTurnForPlayer
+                              ? ctx.activeTurnEntry
+                                ? `Non è il tuo turno (turno attivo: ${ctx.activeTurnEntry.displayName}). Attendi il tuo turno per lanciare una Poké Ball.`
+                                : 'Non è il tuo turno. Attendi il tuo turno per lanciare una Poké Ball.'
+                              : null;
                   const selectedBallLabel =
                     POKEBALL_CONFIGS[p.ballId]?.nameIt ?? p.ballId;
+                  const throwAriaLabel = resolvedCaptureTarget
+                    ? `Lancia ${selectedBallLabel} su ${formatDisplayName(resolvedCaptureTarget.nickname)}`
+                    : `Lancia ${selectedBallLabel}`;
                   return (
                     <>
                       {catchDisabledReason && (
@@ -378,7 +610,7 @@ export function CaptureMenuPanel({
                         <button
                           type="button"
                           onClick={p.onRollThrow}
-                          disabled={!isWildCatchTarget}
+                          disabled={!isWildCatchTarget || isUncatchableTarget}
                           className="pr-btn-secondary min-h-11 flex-1 px-3 text-sm disabled:cursor-not-allowed disabled:opacity-45"
                         >
                           <D6SuccessIcon size={16} className="shrink-0" />
@@ -386,6 +618,7 @@ export function CaptureMenuPanel({
                         </button>
                         <button
                           type="button"
+                          aria-label={throwAriaLabel}
                           onClick={p.onAttemptCapture}
                           disabled={!canAttemptCaptureNow || !canThrowSelected}
                           className="font-display inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3 text-sm font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"

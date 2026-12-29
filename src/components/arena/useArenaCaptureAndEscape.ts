@@ -40,6 +40,12 @@ import type {
   SyncTurnTrackerUpdateParams,
 } from './types';
 
+export interface CaptureWildTargetOption {
+  refId: string;
+  pokemon: PokemonInstance;
+  species?: PokemonSpecies;
+}
+
 export interface UseArenaCaptureAndEscapeParams {
   isLive: boolean;
   uiRole: 'master' | 'player' | null;
@@ -58,6 +64,8 @@ export interface UseArenaCaptureAndEscapeParams {
   attackerRefId: string | null;
   defenderRefId: string | null;
   defenderSpecies: PokemonSpecies | undefined;
+  speciesMap?: Record<string, PokemonSpecies | undefined>;
+  manualTargetIds?: string[];
   attackerOwnerTrainer: Pick<
     Trainer,
     'rank' | 'insight' | 'socialAttributes'
@@ -228,6 +236,8 @@ export function useArenaCaptureAndEscape(
     attackerRefId,
     defenderRefId,
     defenderSpecies,
+    speciesMap,
+    manualTargetIds,
     attackerOwnerTrainer,
     combatantsById,
     battleSides,
@@ -261,8 +271,140 @@ export function useArenaCaptureAndEscape(
     'added_to_team' | 'sent_to_pc' | null
   >(null);
   const [addCaughtBusy, setAddCaughtBusy] = useState(false);
+  const [captureTargetSelection, setCaptureTargetSelection] = useState<{
+    refId: string;
+    allowKo: boolean;
+    manualTargetsKey: string;
+  } | null>(null);
   const addingCaughtRef = useRef(false);
   const attemptingCaptureRef = useRef(false);
+
+  const captureWildTargets = useMemo<CaptureWildTargetOption[]>(() => {
+    const list: CaptureWildTargetOption[] = [];
+    const seen = new Set<string>();
+    const foeIds = battleSides.foeSideIds ?? [];
+    for (const refId of foeIds) {
+      if (!refId || seen.has(refId)) continue;
+      const mon = combatantsById[refId];
+      if (!mon || !mon.isWild) continue;
+      seen.add(refId);
+      list.push({
+        refId,
+        pokemon: mon,
+        species:
+          speciesMap?.[mon.speciesId] ??
+          (refId === defenderRefId ? defenderSpecies : undefined),
+      });
+    }
+    if (defender?.isWild) {
+      const fallbackRef = defenderRefId ?? `wild:${defender.instanceId}`;
+      const alreadyIncluded =
+        seen.has(fallbackRef) ||
+        list.some((item) => item.pokemon.instanceId === defender.instanceId);
+      if (!alreadyIncluded) {
+        seen.add(fallbackRef);
+        list.push({
+          refId: fallbackRef,
+          pokemon: defender,
+          species: speciesMap?.[defender.speciesId] ?? defenderSpecies,
+        });
+      }
+    }
+    return list;
+  }, [
+    battleSides.foeSideIds,
+    combatantsById,
+    defender,
+    defenderRefId,
+    defenderSpecies,
+    speciesMap,
+  ]);
+
+  const manualTargetsKey = (manualTargetIds ?? []).join(',');
+
+  const resolvedCaptureTargetOption = useMemo<CaptureWildTargetOption | null>(() => {
+    if (captureWildTargets.length === 0) return null;
+    const hasAliveWild = captureWildTargets.some(
+      (entry) => entry.pokemon.currentHp > 0,
+    );
+    const isAliveOrNoAliveRemain = (entry: CaptureWildTargetOption): boolean =>
+      entry.pokemon.currentHp > 0 || !hasAliveWild;
+
+    if (
+      captureTargetSelection &&
+      captureTargetSelection.manualTargetsKey === manualTargetsKey
+    ) {
+      const selectedEntry = captureWildTargets.find(
+        (entry) => entry.refId === captureTargetSelection.refId,
+      );
+      if (
+        selectedEntry &&
+        (captureTargetSelection.allowKo || isAliveOrNoAliveRemain(selectedEntry))
+      ) {
+        return selectedEntry;
+      }
+    }
+
+    if (manualTargetIds && manualTargetIds.length > 0) {
+      const manualWildEntries = manualTargetIds
+        .map((id) => captureWildTargets.find((entry) => entry.refId === id))
+        .filter((entry): entry is CaptureWildTargetOption => Boolean(entry));
+      const onlyManualWild =
+        manualWildEntries.length === 1 ? manualWildEntries[0] : undefined;
+      if (onlyManualWild && isAliveOrNoAliveRemain(onlyManualWild)) {
+        return onlyManualWild;
+      }
+    }
+
+    if (defenderRefId) {
+      const defenderEntry = captureWildTargets.find(
+        (entry) => entry.refId === defenderRefId,
+      );
+      if (defenderEntry && isAliveOrNoAliveRemain(defenderEntry)) {
+        return defenderEntry;
+      }
+    }
+
+    const firstAliveCatchable = captureWildTargets.find(
+      (entry) =>
+        entry.pokemon.currentHp > 0 &&
+        entry.pokemon.specialWildTag !== 'uncatchable',
+    );
+    if (firstAliveCatchable) return firstAliveCatchable;
+
+    const firstAlive = captureWildTargets.find(
+      (entry) => entry.pokemon.currentHp > 0,
+    );
+    if (firstAlive) return firstAlive;
+
+    return captureWildTargets[0] ?? null;
+  }, [
+    captureWildTargets,
+    captureTargetSelection,
+    manualTargetsKey,
+    manualTargetIds,
+    defenderRefId,
+  ]);
+
+  const captureTargetRefId = resolvedCaptureTargetOption?.refId ?? null;
+  const captureTarget = resolvedCaptureTargetOption?.pokemon ?? null;
+  const captureTargetSpecies = resolvedCaptureTargetOption?.species;
+
+  const setCaptureTargetRefId = (nextRefId: string) => {
+    const entry = captureWildTargets.find((item) => item.refId === nextRefId);
+    if (!entry) return;
+    setCaptureTargetSelection({
+      refId: entry.refId,
+      allowKo: entry.pokemon.currentHp <= 0,
+      manualTargetsKey,
+    });
+    setAddedCaughtDestination(null);
+    setAddedCaughtMsg(null);
+  };
+
+  const effectiveCaptureTarget = captureTarget ?? defender;
+  const effectiveCaptureTargetRefId = captureTargetRefId ?? defenderRefId;
+  const effectiveCaptureTargetSpecies = captureTargetSpecies ?? defenderSpecies;
 
   const {
     inCave,
@@ -276,18 +418,29 @@ export function useArenaCaptureAndEscape(
   });
 
   const captureParams = useMemo(() => {
-    if (!enableMasterPreviews || !defender || !defenderSpecies) return null;
-    return calculateCaptureParameters(defender, defenderSpecies, effectiveBallId, {
-      inCave,
-      isNight,
-      inWater,
-      round: activeArena.round,
-      defenseMode: activeDefenseMode,
-    });
+    if (
+      !enableMasterPreviews ||
+      !effectiveCaptureTarget ||
+      !effectiveCaptureTargetSpecies
+    ) {
+      return null;
+    }
+    return calculateCaptureParameters(
+      effectiveCaptureTarget,
+      effectiveCaptureTargetSpecies,
+      effectiveBallId,
+      {
+        inCave,
+        isNight,
+        inWater,
+        round: activeArena.round,
+        defenseMode: activeDefenseMode,
+      },
+    );
   }, [
     enableMasterPreviews,
-    defender,
-    defenderSpecies,
+    effectiveCaptureTarget,
+    effectiveCaptureTargetSpecies,
     effectiveBallId,
     inCave,
     isNight,
@@ -328,8 +481,11 @@ export function useArenaCaptureAndEscape(
   };
 
   const handleAttemptCapture = async () => {
-    if (!defender || !defenderSpecies) return;
-    if (!defender.isWild || activeNpcTrainer) {
+    const targetPokemon = effectiveCaptureTarget;
+    const targetSpecies = effectiveCaptureTargetSpecies;
+    const targetRefId = effectiveCaptureTargetRefId;
+    if (!targetPokemon || !targetSpecies) return;
+    if (!targetPokemon.isWild || activeNpcTrainer) {
       setAddedCaughtDestination(null);
       setAddedCaughtMsg(
         'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
@@ -413,7 +569,7 @@ export function useArenaCaptureAndEscape(
           attemptRoomWildCapture ??
           useRoomStore.getState().attemptRoomWildCapture;
         const targetDefenderRefId =
-          defenderRefId ?? `wild:${defender.instanceId}`;
+          targetRefId ?? `wild:${targetPokemon.instanceId}`;
         const res = await attemptAction({
           ballId: effectiveBallId,
           defenderRefId: targetDefenderRefId,
@@ -440,12 +596,23 @@ export function useArenaCaptureAndEscape(
     }
 
     const alreadyOwnedSpecies =
-      team.some((p) => p.speciesId === defender.speciesId) ||
-      (normTrainer.pcBox ?? []).some((p) => p.speciesId === defender.speciesId) ||
-      (normTrainer.pokedex?.caughtSpeciesIds ?? []).includes(defender.speciesId);
+      team.some((p) => p.speciesId === targetPokemon.speciesId) ||
+      (normTrainer.pcBox ?? []).some(
+        (p) => p.speciesId === targetPokemon.speciesId,
+      ) ||
+      (normTrainer.pokedex?.caughtSpeciesIds ?? []).includes(
+        targetPokemon.speciesId,
+      );
+    const targetTransform =
+      (targetRefId
+        ? activeBattlefield.transformsByRefId?.[targetRefId]
+        : undefined) ??
+      (targetRefId === defenderRefId
+        ? activeBattlefield.defenderTransform
+        : undefined);
     const isTargetDynamax =
-      activeBattlefield.defenderTransform?.kind === 'dynamax' ||
-      activeBattlefield.defenderTransform?.kind === 'gigamax';
+      targetTransform?.kind === 'dynamax' ||
+      targetTransform?.kind === 'gigamax';
 
     const activeAllies: Array<{ refId: string; pokemon: PokemonInstance }> = [];
     const seenAllyRefs = new Set<string>();
@@ -479,8 +646,8 @@ export function useArenaCaptureAndEscape(
 
     const workflow = resolveCaptureWorkflow({
       trainer: normTrainer,
-      wildPokemon: defender,
-      species: defenderSpecies,
+      wildPokemon: targetPokemon,
+      species: targetSpecies,
       ballId: effectiveBallId,
       options: {
         inCave,
@@ -517,20 +684,20 @@ export function useArenaCaptureAndEscape(
         ? {
             ...rawRes,
             capturedWildInstanceId:
-              rawRes.capturedWildInstanceId ?? defender.instanceId,
+              rawRes.capturedWildInstanceId ?? targetPokemon.instanceId,
             capturedWildRefId:
-              defenderRefId ??
+              targetRefId ??
               rawRes.capturedWildRefId ??
-              `wild:${defender.instanceId}`,
+              `wild:${targetPokemon.instanceId}`,
           }
         : rawRes;
     const ballFetchNote = workflow.ballFetchNote;
     if (res.caughtPokemon !== null) {
       setLastCapturedWildInfo({
-        pokemonId: defender.instanceId,
-        name: defender.nickname,
+        pokemonId: targetPokemon.instanceId,
+        name: targetPokemon.nickname,
         isBossOrAlpha: Boolean(
-          defender.isAlpha || defender.specialWildTag === 'boss',
+          targetPokemon.isAlpha || targetPokemon.specialWildTag === 'boss',
         ),
         round: activeArena.round,
       });
@@ -566,19 +733,21 @@ export function useArenaCaptureAndEscape(
         effectiveCaptureResult.capturedWildInstanceId ||
           effectiveCaptureResult.capturedWildRefId,
       );
+      const fallbackTarget = effectiveCaptureTarget;
+      const fallbackTargetRef = effectiveCaptureTargetRefId;
       const fallbackWildInstanceId =
         !hasBoundWildId &&
-        defender?.isWild &&
-        typeof defender.instanceId === 'string' &&
-        defender.instanceId.trim().length > 0
-          ? defender.instanceId
+        fallbackTarget?.isWild &&
+        typeof fallbackTarget.instanceId === 'string' &&
+        fallbackTarget.instanceId.trim().length > 0
+          ? fallbackTarget.instanceId
           : undefined;
       const fallbackWildRefId =
         !hasBoundWildId &&
-        defender?.isWild &&
-        typeof defenderRefId === 'string' &&
-        defenderRefId.trim().length > 0
-          ? defenderRefId
+        fallbackTarget?.isWild &&
+        typeof fallbackTargetRef === 'string' &&
+        fallbackTargetRef.trim().length > 0
+          ? fallbackTargetRef
           : undefined;
 
       if (isLive) {
@@ -606,8 +775,8 @@ export function useArenaCaptureAndEscape(
       } else {
         const localRes = executeLocalCaptureClaim({
           captureResult: effectiveCaptureResult,
-          defender,
-          defenderRefId,
+          defender: fallbackTarget,
+          defenderRefId: fallbackTargetRef,
           activeBattlefield,
           activeTurnTracker,
           addCaughtOrObtainedPokemon,
@@ -657,6 +826,11 @@ export function useArenaCaptureAndEscape(
     addedCaughtDestination,
     setAddedCaughtDestination,
     addCaughtBusy,
+    captureWildTargets,
+    captureTargetRefId,
+    captureTarget,
+    captureTargetSpecies,
+    setCaptureTargetRefId,
     captureParams,
     handleAttemptWildEscape,
     handleRollCombatDisobedience,

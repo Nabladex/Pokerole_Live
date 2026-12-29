@@ -190,6 +190,8 @@ export interface PlayerArenaViewProps {
   onSelectCombatant: (side: Side, refId: string) => void;
   onSwap: () => void;
   onSelectBall: (ball: PokeBallId) => void;
+  captureTargetRefId?: string | null;
+  onSelectCaptureTarget?: (refId: string) => void;
   onSetCaptureFlag?: (
     flag: 'inCave' | 'isNight' | 'inWater',
     value: boolean,

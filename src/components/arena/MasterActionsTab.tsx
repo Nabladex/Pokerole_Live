@@ -11,7 +11,9 @@ import {
   NEUTRAL_MANEUVERS,
   POKEBALL_CONFIGS,
   SCENE_ENVIRONMENT_LABELS_IT,
+  STATUS_LABELS_IT,
   TIME_OF_DAY_LABELS_IT,
+  calculateDerivedStats,
   canUseMoveAsPriorityReaction,
   getInventoryCount,
   hasAbility,
@@ -38,6 +40,7 @@ import {
   D6SuccessIcon,
   HpHeartIcon,
   PokeballIcon,
+  StatusIcon,
   WillShieldIcon,
 } from '../icons';
 import { DiceTray } from '../DiceTray';
@@ -119,6 +122,11 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     setAddedCaughtMsg,
     addCaughtBusy,
     ballFetchMsg,
+    captureWildTargets,
+    captureTargetRefId,
+    captureTarget,
+    captureTargetSpecies,
+    setCaptureTargetRefId,
     captureParams,
     escapeMasterOverride,
     setEscapeMasterOverride,
@@ -134,6 +142,34 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     () => normalizedTrainer ?? normalizeTrainer(trainer),
     [normalizedTrainer, trainer],
   );
+  const wildCaptureOptions = captureWildTargets ?? [];
+  const resolvedCaptureTarget = captureTarget ?? defender;
+  const resolvedCaptureTargetRefId = captureTargetRefId ?? defenderRefId;
+  const resolvedCaptureTargetSpecies = captureTargetSpecies ?? defenderSpecies;
+  const resolvedCaptureTargetMaxHp = useMemo(() => {
+    if (!resolvedCaptureTarget || !resolvedCaptureTargetSpecies) {
+      return undefined;
+    }
+    if (
+      resolvedCaptureTargetRefId &&
+      resolvedCaptureTargetRefId === defenderRefId &&
+      defenderDerived?.maxHp
+    ) {
+      return defenderDerived.maxHp;
+    }
+    return calculateDerivedStats(
+      resolvedCaptureTarget,
+      resolvedCaptureTargetSpecies,
+      activeDefenseMode,
+    ).maxHp;
+  }, [
+    resolvedCaptureTarget,
+    resolvedCaptureTargetSpecies,
+    resolvedCaptureTargetRefId,
+    defenderRefId,
+    defenderDerived?.maxHp,
+    activeDefenseMode,
+  ]);
   const usableBagItems = useMemo(
     () =>
       data.items.filter(
@@ -692,9 +728,9 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 
       {/* Capture Calculator (Tab 3: Azioni, Reazioni & Cattura) */}
       {attacker &&
-        defender &&
         attackerSpecies &&
-        defenderSpecies && (
+        resolvedCaptureTarget &&
+        resolvedCaptureTargetSpecies && (
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
           <section
             id="arena-capture-section"
@@ -706,20 +742,123 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                 <PokeballIcon size={20} className="text-[var(--pr-accent-crimson-text)]" />
                 <span>Tenta Cattura</span>
               </h2>
-              <RankBadge rank={defender.rank} />
+              <RankBadge rank={resolvedCaptureTarget.rank} />
             </div>
+
+            {wildCaptureOptions.length >= 2 && (
+              <fieldset
+                aria-label="Bersaglio cattura"
+                className="m-0 space-y-1.5 border-0 p-0"
+              >
+                <legend className="text-[11px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  Bersaglio cattura
+                </legend>
+                <div className="flex flex-wrap gap-1.5">
+                  {wildCaptureOptions.map((entry) => {
+                    const selected = entry.refId === resolvedCaptureTargetRefId;
+                    const isKo = entry.pokemon.currentHp <= 0;
+                    const isUncatchable =
+                      entry.pokemon.specialWildTag === 'uncatchable';
+                    const entrySpecies =
+                      entry.species ?? data.speciesMap[entry.pokemon.speciesId];
+                    const entryMaxHp = entrySpecies
+                      ? calculateDerivedStats(
+                          entry.pokemon,
+                          entrySpecies,
+                          activeDefenseMode,
+                        ).maxHp
+                      : Math.max(1, entry.pokemon.currentHp);
+                    const entryStatuses = entry.pokemon.statuses ?? [];
+                    return (
+                      <button
+                        key={`capture-target-${entry.refId}`}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => setCaptureTargetRefId?.(entry.refId)}
+                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-lg border-2 px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+                          selected
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]'
+                            : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                        }`}
+                      >
+                        {selected ? (
+                          <PokeballIcon
+                            size={13}
+                            className="shrink-0 text-[var(--pr-accent-gold)]"
+                          />
+                        ) : (
+                          <HpHeartIcon
+                            size={12}
+                            className={`shrink-0 ${
+                              isKo
+                                ? 'text-[var(--pr-hp-low)]'
+                                : 'text-[var(--pr-hp-high)]'
+                            }`}
+                          />
+                        )}
+                        <span>{formatCombatantDisplayName(entry.pokemon)}</span>
+                        <span
+                          className={`font-mono-num text-[11px] ${
+                            isKo
+                              ? 'text-[var(--pr-accent-crimson-text)]'
+                              : 'text-[var(--pr-text-muted)]'
+                          }`}
+                        >
+                          ({isKo ? 'KO' : `${entry.pokemon.currentHp}/${entryMaxHp} PS`})
+                        </span>
+                        {!isKo && entryStatuses.length > 0 && (
+                          <span className="inline-flex items-center gap-0.5">
+                            {entryStatuses.slice(0, 2).map((st) => (
+                              <StatusIcon
+                                key={st.id}
+                                status={st.id}
+                                size={12}
+                                className="shrink-0 text-[var(--pr-accent-gold)]"
+                                title={STATUS_LABELS_IT[st.id] ?? st.id}
+                              />
+                            ))}
+                          </span>
+                        )}
+                        {isUncatchable && (
+                          <span className="rounded bg-[var(--pr-accent-crimson)]/15 px-1 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                            Bloccato
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )}
 
             {captureParams && (
               <div className="space-y-3">
                 <div className="pr-panel-inset space-y-2 p-3.5 text-xs">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[var(--pr-text-muted)]">Bersaglio:</span>
-                    <span className="font-semibold text-[var(--pr-text)]">
-                      {defender.nickname} (
+                    <span className="inline-flex flex-wrap items-center justify-end gap-1.5 font-semibold text-[var(--pr-text)]">
+                      <span>{resolvedCaptureTarget.nickname}</span>
                       <span className="font-mono-num">
-                        {defender.currentHp}/{defenderDerived?.maxHp} PS
+                        ({resolvedCaptureTarget.currentHp <= 0
+                          ? 'KO'
+                          : `${resolvedCaptureTarget.currentHp}/${resolvedCaptureTargetMaxHp} PS`})
                       </span>
-                      )
+                      {resolvedCaptureTarget.currentHp > 0 &&
+                        (resolvedCaptureTarget.statuses ?? []).length > 0 && (
+                          <span className="inline-flex items-center gap-0.5">
+                            {(resolvedCaptureTarget.statuses ?? [])
+                              .slice(0, 2)
+                              .map((st) => (
+                                <StatusIcon
+                                  key={st.id}
+                                  status={st.id}
+                                  size={12}
+                                  className="shrink-0 text-[var(--pr-accent-gold)]"
+                                  title={STATUS_LABELS_IT[st.id] ?? st.id}
+                                />
+                              ))}
+                          </span>
+                        )}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -879,13 +1018,19 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                   <button
                     type="button"
                     onClick={handleAttemptCapture}
-                    className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
+                    className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-[var(--pr-accent-gold)] px-4 py-2 text-sm font-bold text-[var(--pr-on-gold)] hover:bg-[var(--pr-accent-gold)]/90"
                   >
                     <Target className="h-4 w-4" aria-hidden="true" />
-                    <span>Lancia Poké Ball</span>
+                    <span>
+                      Lancia{' '}
+                      {POKEBALL_CONFIGS[effectiveBallId]?.nameIt ?? 'Poké Ball'}
+                      {wildCaptureOptions.length >= 2
+                        ? ` su ${formatCombatantDisplayName(resolvedCaptureTarget)}`
+                        : ''}
+                    </span>
                   </button>
 
-                  {defender.isWild && (
+                  {resolvedCaptureTarget.isWild && (
                     <button
                       type="button"
                       disabled={recruitBusy}
@@ -894,7 +1039,9 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                         recruitInFlightRef.current = true;
                         setRecruitBusy(true);
                         try {
-                          const res = recruitWildByFriendship(defender);
+                          const res = recruitWildByFriendship(
+                            resolvedCaptureTarget,
+                          );
                           if (!res.ok || !res.recruited) {
                             setAddedCaughtMsg(
                               res.errorIt ?? 'Reclutamento bloccato.',
@@ -912,18 +1059,18 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                               return;
                             }
                             destination = added.destination ?? 'added_to_team';
-                            void removeRoomWild(defender.instanceId);
+                            void removeRoomWild(resolvedCaptureTarget.instanceId);
                           } else {
                             const added = addCaughtOrObtainedPokemon(res.recruited);
                             destination = added.destination;
-                            removeWildPokemon(defender.instanceId);
+                            removeWildPokemon(resolvedCaptureTarget.instanceId);
                           }
                           setLastCapturedWildInfo({
-                            pokemonId: defender.instanceId,
-                            name: defender.nickname,
+                            pokemonId: resolvedCaptureTarget.instanceId,
+                            name: resolvedCaptureTarget.nickname,
                             isBossOrAlpha: Boolean(
-                              defender.isAlpha ||
-                                defender.specialWildTag === 'boss',
+                              resolvedCaptureTarget.isAlpha ||
+                                resolvedCaptureTarget.specialWildTag === 'boss',
                             ),
                             round: activeArena.round,
                           });
