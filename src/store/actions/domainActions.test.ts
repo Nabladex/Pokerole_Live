@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createContestState } from '../../engine/contests';
+import { MAX_MANUAL_NEW_DAY_DAYS } from '../../engine/outOfCombat';
 import { PLAYER_BOUNDS } from '../../services/roomHelpers/shared';
 import {
   DEFAULT_MANUAL_NEW_DAY_OPTIONS,
@@ -259,6 +260,18 @@ describe('Lazy store domain actions', () => {
     });
     expect(validReport.daysAdvanced).toBe(2);
     expect(useGameStore.getState().sceneClock.day).toBe(3);
+
+    const cappedReport = runLocalManualNewDayTick({
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 1_000_000,
+      },
+      speciesMap: {},
+    });
+    expect(cappedReport.daysAdvanced).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+    expect(useGameStore.getState().sceneClock.day).toBe(
+      3 + MAX_MANUAL_NEW_DAY_DAYS,
+    );
   });
 
   it('completeBattleWithRewards ignores non-finite reward deltas while preserving arena cleanup', () => {

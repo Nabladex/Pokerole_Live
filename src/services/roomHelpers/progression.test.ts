@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import pokedexData from '../../../public/data/pokedex.json';
-import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type PokemonSpecies } from '../../types';
+import { MAX_MANUAL_NEW_DAY_DAYS } from '../../engine/outOfCombat';
+import { DEFAULT_MANUAL_NEW_DAY_OPTIONS, type ArenaState, type ItemData, type PokemonSpecies } from '../../types';
 import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  ROOM_NEW_DAY_REPORT_BOUNDS,
   applyAddEggInRoomDoc,
   applyAddEggToPlayersInRoomDoc,
   applyAdjustEggDaysInRoomDoc,
@@ -504,6 +506,225 @@ describe('roomHelpers/progression', () => {
         | { currentHp?: number; currentWill?: number; statuses?: unknown[] }
         | undefined;
       expect(fullSheet?.statuses).toEqual([]);
+    });
+
+    it('clamps days > 365, caps Honey Gather money at 999,999,999, and enforces 300-key inventory limit on Pickup', () => {
+      const base = makeTestRoomDoc();
+      const alice = base.players.plr_alice;
+      const fullInventory: Record<string, number> = { pozione: 2 };
+      for (let i = 1; i < PLAYER_BOUNDS.inventory; i++) {
+        fullInventory[`bag-slot-${i}`] = 1;
+      }
+
+      const honeyMon = {
+        ...makeTestPokemon('mon-honey', 'Combee'),
+        abilityId: 'mielincetta',
+      };
+      const pickupMon = {
+        ...makeTestPokemon('mon-pickup', 'Zigzagoon'),
+        abilityId: 'raccolta',
+      };
+
+      const maxedDoc = makeTestRoomDoc({
+        sceneClock: {
+          day: 10,
+          timeOfDay: 'day',
+          environment: 'open',
+          sceneCount: 1,
+        },
+        players: {
+          ...base.players,
+          plr_alice: {
+            ...alice,
+            money: PLAYER_BOUNDS.money,
+            inventory: fullInventory,
+            team: [honeyMon, pickupMon],
+          },
+        },
+      });
+
+      const itemsMap: Record<string, ItemData> = {
+        pozione: {
+          id: 'pozione',
+          nameIt: 'Pozione',
+          category: 'healing',
+          price: 100,
+          descriptionIt: 'Cura PS',
+          effectIt: 'Cura PS',
+        },
+        'nuovo-loot': {
+          id: 'nuovo-loot',
+          nameIt: 'Nuovo Loot',
+          category: 'care',
+          price: 100,
+          descriptionIt: 'Oggetto test',
+          effectIt: 'Oggetto test',
+        },
+      };
+
+      // Alternating: odd rolls pick index 0 ('pozione', existing), even rolls pick last ('nuovo-loot', new)
+      const seq = [0.1, 0.0, 0.1, 0.99];
+      let idx = 0;
+      const rng = () => seq[idx++ % seq.length] ?? 0.1;
+
+      const res = applyManualNewDayTickInRoomDoc(
+        maxedDoc,
+        {
+          targetPlayerIds: ['plr_alice'],
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: 50_000,
+            applyLongRest: false,
+            rechargeKeyStone: false,
+            advanceDaycare: false,
+            healLethalDamage: false,
+            consumeRations: false,
+            advanceEggs: false,
+            triggerHoneyGather: true,
+            triggerRegenerator: false,
+            triggerPickup: true,
+          },
+          speciesMap: { bulbasaur },
+          itemsMap,
+          rng,
+        },
+        'patch-day-maxed',
+        1700000027000,
+      );
+
+      expect(res.applied).toBe(true);
+      expect(res.report.daysAdvanced).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+      expect(res.nextSceneClock.day).toBe(10 + MAX_MANUAL_NEW_DAY_DAYS);
+      expect(res.firestoreFields['players.plr_alice.money']).toBe(
+        PLAYER_BOUNDS.money,
+      );
+      const nextInventory = res.firestoreFields[
+        'players.plr_alice.inventory'
+      ] as Record<string, number>;
+      expect(Object.keys(nextInventory)).toHaveLength(PLAYER_BOUNDS.inventory);
+      expect(nextInventory.pozione).toBeGreaterThan(2);
+      expect(nextInventory['nuovo-loot']).toBeUndefined();
+      expect(
+        res.report.warningsIt.some((w) => w.includes('Mielincetta limitata')),
+      ).toBe(true);
+      expect(
+        res.report.warningsIt.some(
+          (w) => w.includes('zaino pieno') && w.includes('Nuovo Loot'),
+        ),
+      ).toBe(true);
+      // Aggregated Pickup find for existing key only (one entry, summed quantity)
+      expect(res.report.pickupFinds).toHaveLength(1);
+      expect(res.report.pickupFinds[0]?.itemId).toBe('pozione');
+      expect(res.report.pickupFinds[0]?.quantity).toBeGreaterThan(100);
+    });
+
+    it('bounds lastNewDayReport arrays, per-player trainerOutcomesByPlayer, and arena.combatLog text on 365-day multi-player ticks', () => {
+      const base = makeTestRoomDoc();
+      const players: typeof base.players = {};
+      const targetPlayerIds: string[] = [];
+      const itemsMap: Record<string, ItemData> = {};
+      for (let i = 0; i < 45; i++) {
+        itemsMap[`loot-${i}`] = {
+          id: `loot-${i}`,
+          nameIt: `Loot ${i}`,
+          category: 'care',
+          price: 100,
+          descriptionIt: 'Test loot',
+          effectIt: 'Test loot',
+        };
+      }
+
+      for (let pIdx = 0; pIdx < 45; pIdx++) {
+        const pid = `plr_extra_${pIdx}`;
+        targetPlayerIds.push(pid);
+        players[pid] = {
+          ...base.players.plr_alice,
+          playerId: pid,
+          trainerName: `Allenatore Molto Lungo Numero ${pIdx} `.repeat(3).trim(),
+          money: PLAYER_BOUNDS.money,
+          inventory: {},
+          team: [
+            {
+              ...makeTestPokemon(`mon-p-${pIdx}`, `PickupMon${pIdx}`),
+              abilityId: 'raccolta',
+            },
+            {
+              ...makeTestPokemon(`mon-h-${pIdx}`, `HoneyMon${pIdx}`),
+              abilityId: 'mielincetta',
+            },
+          ],
+        };
+      }
+
+      const bigDoc = makeTestRoomDoc({ players });
+      let step = 0;
+      const rng = () => {
+        // First call of pair (< 0.5 => triggers), second call cycles across 45 items
+        const isTrigger = step % 2 === 0;
+        const itemRoll = (Math.floor(step / 2) % 45) / 45;
+        step += 1;
+        return isTrigger ? 0.1 : itemRoll;
+      };
+
+      const res = applyManualNewDayTickInRoomDoc(
+        bigDoc,
+        {
+          targetPlayerIds,
+          options: {
+            ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+            days: MAX_MANUAL_NEW_DAY_DAYS,
+            applyLongRest: false,
+            rechargeKeyStone: false,
+            advanceDaycare: false,
+            healLethalDamage: false,
+            consumeRations: false,
+            advanceEggs: false,
+            triggerHoneyGather: true,
+            triggerRegenerator: false,
+            triggerPickup: true,
+          },
+          speciesMap: { bulbasaur },
+          itemsMap,
+          rng,
+        },
+        'patch-day-compact',
+        1700000028000,
+      );
+
+      expect(res.applied).toBe(true);
+      expect(res.report.summaryLinesIt.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxSummaryLines,
+      );
+      expect(
+        res.report.summaryLinesIt.every(
+          (l) => l.length <= ROOM_NEW_DAY_REPORT_BOUNDS.maxSummaryLineLength,
+        ),
+      ).toBe(true);
+      expect(res.report.warningsIt.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxWarnings,
+      );
+      expect(res.report.pickupFinds.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxPickupFinds,
+      );
+
+      const firstOutcome = res.report.trainerOutcomesByPlayer?.plr_extra_0;
+      expect(firstOutcome).toBeDefined();
+      expect(firstOutcome?.pickupFinds.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomePickupFinds,
+      );
+      expect(firstOutcome?.warningsIt.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomeWarnings,
+      );
+
+      const persistedReport = res.firestoreFields.lastNewDayReport;
+      expect(persistedReport).toEqual(res.report);
+
+      const nextArena = res.firestoreFields.arena as ArenaState;
+      const latestLog = nextArena.combatLog?.[0];
+      expect(latestLog).toBeDefined();
+      expect(latestLog?.text.length).toBeLessThanOrEqual(
+        ROOM_NEW_DAY_REPORT_BOUNDS.maxCombatLogTextLength,
+      );
     });
   });
 
