@@ -45,11 +45,14 @@ import {
   resolveTwoTurnTurn1Accuracy,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
+import { normalizeChanceStatChanges } from '../../engine/combatEffects';
 import {
   getHeldItemBattleMetadata,
   isHeldItemActive,
 } from '../../engine/heldItems';
+import { resolveMoveWeatherAccuracy } from '../../engine/moveFormulas';
 import { resolveMoveTargetsForBattle } from '../../engine/multiBattle';
+import { getEffectiveWeatherForPokemon } from '../../engine/weather';
 import {
   createPendingReactionBatch,
   createPendingReactionPrompt,
@@ -648,6 +651,9 @@ export function useArenaCombatResolution({
       }
       if (nextDefender && postRes.markDefenderHitByCatastrofe) {
         nextDefender = { ...nextDefender, hitByCatastrofeThisBattle: true };
+      }
+      if (nextDefender && postRes.removeDefenderGroundImmunity) {
+        nextDefender = { ...nextDefender, groundImmunityRemoved: true };
       }
     }
 
@@ -1414,6 +1420,27 @@ export function useArenaCombatResolution({
         return Boolean(mon && mon.currentHp > 0);
       });
 
+      const reactionActivePokemon = collectActiveBattlefieldPokemon({
+        allActiveIds: battleSides.allActiveIds,
+        combatantsById,
+        fallback: [effectiveAttacker, ...(defender ? [defender] : [])],
+      });
+      const effectiveReactionWeather = getEffectiveWeatherForPokemon(
+        activeWeather,
+        {
+          subject: effectiveAttacker,
+          activePokemon: reactionActivePokemon,
+          itemsMap: data.itemsMap,
+          masterOverride: Boolean(
+            masterBattleOptions?.allowFreeTransformations,
+          ),
+        },
+      );
+      const effectiveReactionMoveAccuracy = resolveMoveWeatherAccuracy(
+        moveToUse,
+        effectiveReactionWeather,
+      );
+
       if (
         reactionTargetIds.length >= 2 ||
         (battleSides.format !== '1v1' && reactionTargetIds.length >= 1)
@@ -1425,7 +1452,7 @@ export function useArenaCombatResolution({
           moveName: moveToUse.nameIt,
           moveTarget: moveToUse.target,
           accuracySuccesses: acc.netSuccesses,
-          isNeverMiss: Boolean(moveToUse.neverMiss),
+          isNeverMiss: effectiveReactionMoveAccuracy.neverMiss,
           targets: reactionTargetIds.map((tId) => {
             const mon = combatantsById[tId];
             const isRedirectedTarget =
@@ -1450,7 +1477,9 @@ export function useArenaCombatResolution({
         const batchLogEntry = {
           kind: 'reaction' as const,
           text: `🛡️ Reazioni in parallelo aperte per ${targetNamesText} su ${moveToUse.nameIt} (${
-            moveToUse.neverMiss ? 'colpo sicuro' : `${acc.netSuccesses} succ.`
+            effectiveReactionMoveAccuracy.neverMiss
+              ? 'colpo sicuro'
+              : `${acc.netSuccesses} succ.`
           }).`,
         };
         if (isLive) {
@@ -1475,7 +1504,7 @@ export function useArenaCombatResolution({
           moveId: moveToUse.id,
           moveName: moveToUse.nameIt,
           accuracySuccesses: acc.netSuccesses,
-          isNeverMiss: Boolean(moveToUse.neverMiss),
+          isNeverMiss: effectiveReactionMoveAccuracy.neverMiss,
         });
         const prompt = rollUsedZMove
           ? { ...basePrompt, isZMove: true }
@@ -2109,11 +2138,10 @@ export function useArenaCombatResolution({
         ? []
         : effectiveDamageResult.chanceResults) {
         if (!ch.roll.triggered) continue;
-        const isSelfTarget = ch.statChange?.target === 'self';
-        if (!isSelfTarget && (shieldNegatedEffects || defenderProtectedBySub)) {
-          continue;
-        }
         if (ch.status === 'flinch') {
+          if (shieldNegatedEffects || defenderProtectedBySub) {
+            continue;
+          }
           if (!currentDefender.flinched && !currentDefender.flinchedThisRound) {
             currentDefender = applyVolatileBadges(currentDefender, {
               flinched: true,
@@ -2124,6 +2152,9 @@ export function useArenaCombatResolution({
             }
           }
         } else if (ch.status) {
+          if (shieldNegatedEffects || defenderProtectedBySub) {
+            continue;
+          }
           const res = applyStatusEffect(
             currentDefender,
             defenderSpecies,
@@ -2155,17 +2186,19 @@ export function useArenaCombatResolution({
             );
             if (defBerry.logText) appliedNotes.push(defBerry.logText);
           }
-        } else if (ch.statChange) {
-          const side =
-            ch.statChange.target === 'self' ? 'attacker' : 'defender';
-          const res = await applyStatChangeUnified(
-            side,
-            ch.statChange.stat,
-            ch.statChange.delta,
-          );
+        }
+
+        const chanceStatChanges = normalizeChanceStatChanges(ch);
+        for (const sc of chanceStatChanges) {
+          const isSelfTarget = sc.target === 'self';
+          if (!isSelfTarget && (shieldNegatedEffects || defenderProtectedBySub)) {
+            continue;
+          }
+          const side = isSelfTarget ? 'attacker' : 'defender';
+          const res = await applyStatChangeUnified(side, sc.stat, sc.delta);
           const targetName =
             side === 'attacker' ? attacker.nickname : defender.nickname;
-          const statLabel = MODIFIER_LABELS_IT[ch.statChange.stat];
+          const statLabel = MODIFIER_LABELS_IT[sc.stat];
           if (!res.changed) {
             appliedNotes.push(
               `${targetName}: ${statLabel} (già attivo, non cumulabile)`,
@@ -2288,7 +2321,8 @@ export function useArenaCombatResolution({
           livePostRes?.triggersTransform ||
           livePostRes?.applyLeechSeedToDefender ||
           livePostRes?.applyCurseToDefender ||
-          livePostRes?.markDefenderHitByCatastrofe,
+          livePostRes?.markDefenderHitByCatastrofe ||
+          livePostRes?.removeDefenderGroundImmunity,
       );
       const commitRes = await commitHitResolutionUnified({
         ...(attackerNeedsCommit ? { attackerPokemon: currentAttacker } : {}),

@@ -279,6 +279,50 @@ export function doesMoveBypassShields(move: Pick<MoveData, 'id'>): boolean {
   return Boolean(getMoveFormulaSpec(move.id)?.bypassesShields);
 }
 
+export interface EffectiveMoveAccuracyResult {
+  lowAccuracy: number;
+  neverMiss: boolean;
+  neverMissFromWeather: boolean;
+}
+
+export function resolveMoveWeatherAccuracy(
+  move: Pick<MoveData, 'id' | 'lowAccuracy' | 'neverMiss'>,
+  weather?: WeatherId,
+): EffectiveMoveAccuracyResult {
+  const baseLowAccuracy = move.lowAccuracy ?? 0;
+  const baseNeverMiss = Boolean(move.neverMiss);
+  const spec = getMoveFormulaSpec(move.id);
+  const override = spec?.resolveWeatherAccuracy?.({ move, weather });
+  if (!override) {
+    return {
+      lowAccuracy: baseLowAccuracy,
+      neverMiss: baseNeverMiss,
+      neverMissFromWeather: false,
+    };
+  }
+  const lowAccuracy =
+    override.lowAccuracy !== undefined ? override.lowAccuracy : baseLowAccuracy;
+  const neverMiss = baseNeverMiss || Boolean(override.neverMiss);
+  const neverMissFromWeather = !baseNeverMiss && Boolean(override.neverMiss);
+  return {
+    lowAccuracy,
+    neverMiss,
+    neverMissFromWeather,
+  };
+}
+
+export function getMoveTypeEffectivenessOverrides(
+  move: Pick<MoveData, 'id'>,
+): Partial<Record<PokemonType, 'weakness' | 'resistance' | 'neutral'>> | undefined {
+  return getMoveFormulaSpec(move.id)?.typeEffectivenessOverrides;
+}
+
+export function getMoveImmunityBypass(
+  move: Pick<MoveData, 'id'>,
+): MoveImmunityBypassSpec | undefined {
+  return getMoveFormulaSpec(move.id)?.immunityBypass;
+}
+
 function sumPositiveStatModifiers(modifiers?: StatModifiers): number {
   if (!modifiers) return 0;
   let total = 0;
@@ -392,6 +436,7 @@ export interface SpecialPostMoveFieldResult {
   applyLeechSeedToDefender: boolean;
   applyCurseToDefender: boolean;
   markDefenderHitByCatastrofe: boolean;
+  removeDefenderGroundImmunity: boolean;
   attackerSelfHpCost: number;
   attackerStatChanges: Partial<StatModifiers>;
   cureDefenderStatuses?: StatusAilmentId[];
@@ -418,6 +463,15 @@ export interface SpecialPostMoveInput {
   masterOverride?: boolean;
 }
 
+export interface MoveImmunityBypassSpec {
+  ignoreTypeImmunities?: boolean;
+  ignoreWaterImmunities?: boolean;
+  ignoreGroundImmunities?: boolean;
+  ignoreDefensiveAbilities?: boolean;
+  ignoreWeatherBlocks?: boolean;
+  removesDefenderGroundImmunity?: boolean;
+}
+
 export interface MoveFormulaSpec {
   id: string;
   aliases?: readonly string[];
@@ -429,6 +483,14 @@ export interface MoveFormulaSpec {
   bypassesSubstitute?: boolean;
   bypassesScreens?: boolean;
   bypassesShields?: boolean;
+  typeEffectivenessOverrides?: Partial<
+    Record<PokemonType, 'weakness' | 'resistance' | 'neutral'>
+  >;
+  immunityBypass?: MoveImmunityBypassSpec;
+  resolveWeatherAccuracy?: (ctx: {
+    move: Pick<MoveData, 'id' | 'lowAccuracy' | 'neverMiss'>;
+    weather?: WeatherId;
+  }) => { lowAccuracy?: number; neverMiss?: boolean } | null;
   resolveType?: (ctx: {
     move: Pick<MoveData, 'id' | 'type'>;
     weather?: WeatherId;
@@ -849,6 +911,107 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
   // --- Target-stat & Dual-type moves (Corebook pp. 467, 500) ---
   { id: 'ripicca', useDefenderAttackStat: true },
   { id: 'schiacciatuffo', secondaryDamageType: 'Flying' },
+
+  // --- Weather accuracy & Inevitabile overrides (Corebook v3.0 ITA [p. 479, 493, 543]) ---
+  {
+    id: 'tuono',
+    aliases: ['thunder'],
+    resolveWeatherAccuracy: ({ weather }) => {
+      if (weather === 'rain' || weather === 'heavy-rain') {
+        return { lowAccuracy: 0 };
+      }
+      if (weather === 'sunny' || weather === 'harsh-sunlight') {
+        return { lowAccuracy: 4 };
+      }
+      return null;
+    },
+  },
+  {
+    id: 'tifone',
+    aliases: ['hurricane'],
+    resolveWeatherAccuracy: ({ weather }) => {
+      if (weather === 'rain' || weather === 'heavy-rain') {
+        return { lowAccuracy: 0 };
+      }
+      if (weather === 'sunny' || weather === 'harsh-sunlight') {
+        return { lowAccuracy: 4 };
+      }
+      return null;
+    },
+  },
+  {
+    id: 'bora',
+    aliases: ['blizzard'],
+    resolveWeatherAccuracy: ({ weather }) => {
+      if (weather === 'sunny' || weather === 'harsh-sunlight') {
+        return { lowAccuracy: 4 };
+      }
+      if (weather === 'hail' || weather === 'snow') {
+        return { lowAccuracy: 0, neverMiss: true };
+      }
+      return null;
+    },
+  },
+
+  // --- Type effectiveness overrides & immunity bypasses (Corebook v3.0 ITA [p. 456, 463, 494, 533, 536, 537]) ---
+  {
+    id: 'liofilizzazione',
+    aliases: ['freeze-dry'],
+    typeEffectivenessOverrides: {
+      Water: 'weakness',
+    },
+  },
+  {
+    id: 'primopulsar',
+    aliases: ['origin-pulse'],
+    immunityBypass: {
+      ignoreWaterImmunities: true,
+    },
+  },
+  {
+    id: 'spade-telluriche',
+    aliases: ['precipice-blades'],
+    immunityBypass: {
+      ignoreGroundImmunities: true,
+    },
+  },
+  {
+    id: 'mille-frecce',
+    aliases: ['thousand-arrows'],
+    immunityBypass: {
+      ignoreGroundImmunities: true,
+      removesDefenderGroundImmunity: true,
+    },
+    resolvePostMove: (input, result) => {
+      if (!input.defender) return;
+      result.removeDefenderGroundImmunity = true;
+      result.eventsIt.push(
+        `Mille Frecce rimuove l'immunità al Tipo Terra di ${input.defender.nickname} per l'intera Scena!`,
+      );
+    },
+  },
+  {
+    id: 'astrocarica',
+    aliases: ['sunsteel-strike'],
+    bypassesScreens: true,
+    bypassesShields: true,
+    immunityBypass: {
+      ignoreTypeImmunities: true,
+      ignoreDefensiveAbilities: true,
+      ignoreWeatherBlocks: true,
+    },
+  },
+  {
+    id: 'raggio-dombra',
+    aliases: ['moongeist-beam'],
+    bypassesScreens: true,
+    bypassesShields: true,
+    immunityBypass: {
+      ignoreTypeImmunities: true,
+      ignoreDefensiveAbilities: true,
+      ignoreWeatherBlocks: true,
+    },
+  },
 
   // --- Weather & Terrain type-shifting + bonus moves ---
   {
@@ -1933,6 +2096,7 @@ export function resolveSpecialPostMoveEffects(
     applyLeechSeedToDefender: false,
     applyCurseToDefender: false,
     markDefenderHitByCatastrofe: false,
+    removeDefenderGroundImmunity: false,
     attackerSelfHpCost: 0,
     attackerStatChanges: {},
     eventsIt: [],
@@ -2559,6 +2723,7 @@ export function clearSwitchResetVolatiles(
   delete cleaned.emergencyExitTriggered;
   delete cleaned.lastDamageTakenThisRound;
   delete cleaned.dynamaxExtraHp;
+  delete cleaned.groundImmunityRemoved;
 
   if (!preserveBatonPass) {
     delete cleaned.isSeeded;
