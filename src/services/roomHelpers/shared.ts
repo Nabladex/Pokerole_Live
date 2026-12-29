@@ -4,6 +4,10 @@ import {
   normalizeTrainer,
 } from '../../engine/trainerNormalize';
 import { compareLocalizedText } from '../../i18n/locale';
+import {
+  FORBIDDEN_RECORD_KEYS,
+  isSafeRecordKey,
+} from '../../utils/recordGuards';
 import type {
   AccuracyRollResult,
   DamageRollResult,
@@ -836,16 +840,7 @@ export const NPC_ROSTER_BOUNDS = {
   team: 12,
 } as const;
 
-export const FORBIDDEN_RECORD_KEYS = strSet('__proto__ constructor prototype');
-
-export function isSafeRecordKey(key: string): boolean {
-  if (typeof key !== 'string') return false;
-  const trimmed = key.trim();
-  if (!trimmed) return false;
-  if (FORBIDDEN_RECORD_KEYS.has(trimmed)) return false;
-  if (trimmed in Object.prototype) return false;
-  return true;
-}
+export { FORBIDDEN_RECORD_KEYS, isSafeRecordKey };
 
 export function clampNonNegativeBoundedInt(
   value: unknown,

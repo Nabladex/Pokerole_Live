@@ -1,3 +1,4 @@
+import { getOwnRecordValue } from '../utils/recordGuards';
 import type { ChanceRollResult } from './dice';
 import {
   MAX_BATTLE_HEAL_PER_ROUND,
@@ -222,8 +223,9 @@ export function isHeldItemActive(
   }
   const trimmed = pokemon.heldItem.trim();
   const id = trimmed.toLowerCase();
-  const item = itemsMap?.[trimmed] ?? itemsMap?.[id];
-  const effect = HELD_ITEM_EFFECTS[id] ?? item?.heldEffect;
+  const item =
+    getOwnRecordValue(itemsMap, trimmed) ?? getOwnRecordValue(itemsMap, id);
+  const effect = getOwnRecordValue(HELD_ITEM_EFFECTS, id) ?? item?.heldEffect;
   return Boolean(
     item?.isMegaStone ||
       effect?.isMegaStone ||
@@ -275,7 +277,7 @@ export function syncPokemonHeldItem(
   const prevId = pokemon.heldItem?.trim() || undefined;
   const nextId = nextHeldItemId?.trim() || undefined;
   const itemsMap = options?.itemsMap;
-  const labelOf = (id: string) => itemsMap?.[id]?.nameIt ?? id;
+  const labelOf = (id: string) => getOwnRecordValue(itemsMap, id)?.nameIt ?? id;
 
   if (prevId === nextId) {
     return {
@@ -377,9 +379,9 @@ export function getHeldItemEffect(
   if (!heldItemId) return undefined;
   const normalizedId = heldItemId.trim().toLowerCase();
   return (
-    itemsMap?.[heldItemId]?.heldEffect ??
-    HELD_ITEM_EFFECTS[heldItemId] ??
-    HELD_ITEM_EFFECTS[normalizedId]
+    getOwnRecordValue(itemsMap, heldItemId)?.heldEffect ??
+    getOwnRecordValue(HELD_ITEM_EFFECTS, heldItemId) ??
+    getOwnRecordValue(HELD_ITEM_EFFECTS, normalizedId)
   );
 }
 
@@ -536,8 +538,8 @@ export function tryTriggerHeldBerry(
     };
   }
 
-  const item = itemsMap?.[heldId];
-  const fallback = BERRY_FALLBACK_SPECS[heldId];
+  const item = getOwnRecordValue(itemsMap, heldId);
+  const fallback = getOwnRecordValue(BERRY_FALLBACK_SPECS, heldId);
   const trigger: BerryAutoTriggerCondition | undefined =
     item?.autoTriggerCondition ??
     item?.heldEffect?.autoBerryTrigger ??
@@ -792,7 +794,7 @@ export function tryTriggerWhiteHerb(
     };
   }
 
-  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Erbachiara';
+  const itemName = getOwnRecordValue(itemsMap, heldId)?.nameIt ?? 'Erbachiara';
   const labels = clearedChannels.map((k) => STAT_MODIFIER_LABELS_IT[k] ?? k);
   const updatedPokemon: PokemonInstance = {
     ...pokemon,
@@ -880,7 +882,7 @@ export function tryTriggerMentalHerb(
     itemConsumedInBattle: true,
   };
   delete updatedPokemon.heldItem;
-  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Mentalerba';
+  const itemName = getOwnRecordValue(itemsMap, heldId)?.nameIt ?? 'Mentalerba';
   return {
     triggered: true,
     consumedItemId: heldId,
@@ -982,7 +984,7 @@ export function getHeldItemBattleMetadata(
       flinchChanceDice: 0,
     };
   }
-  const item = itemsMap?.[heldItemId];
+  const item = getOwnRecordValue(itemsMap, heldItemId);
   const effect = getHeldItemEffect(heldItemId, itemsMap);
   const weatherRock = item?.weatherRock ?? effect?.weatherRock ?? null;
   const weatherBonusRounds = weatherRock
@@ -1048,7 +1050,7 @@ export function getHeldItemWarnings(
 
   const warnings: string[] = [];
   const meta = getHeldItemBattleMetadata(heldId, itemsMap);
-  const itemName = itemsMap?.[heldId]?.nameIt ?? heldId;
+  const itemName = getOwnRecordValue(itemsMap, heldId)?.nameIt ?? heldId;
 
   if (meta.isChoiceItem) {
     const effect = getHeldItemEffect(heldId, itemsMap);
@@ -1375,7 +1377,7 @@ export function tryTriggerThroatSpray(
     ...modifiers,
     special: (modifiers.special ?? 0) + 1,
   };
-  const itemName = itemsMap?.[heldId]?.nameIt ?? 'Spray Gola';
+  const itemName = getOwnRecordValue(itemsMap, heldId)?.nameIt ?? 'Spray Gola';
   return {
     triggered: true,
     consumedItemId: heldId,

@@ -17,6 +17,7 @@ import {
 } from './normalize';
 import {
   isPlainObject,
+  isSafeRecordKey,
   type RoomDocument,
   type RoomPlayerEntry,
 } from './shared';
@@ -26,7 +27,7 @@ export function normalizeRoomDocument(doc: RoomDocument): RoomDocument {
   const normalizedPlayers: Record<string, RoomPlayerEntry> = {};
   if (isPlainObject(safeDoc.players)) {
     for (const [pid, entry] of Object.entries(safeDoc.players)) {
-      if (!isPlainObject(entry)) continue;
+      if (!isSafeRecordKey(pid) || !isPlainObject(entry)) continue;
       const norm = normalizeRoomPlayerEntry(entry as unknown as RoomPlayerEntry);
       normalizedPlayers[pid] = {
         ...norm,

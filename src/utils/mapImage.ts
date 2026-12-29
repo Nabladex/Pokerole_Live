@@ -1,4 +1,5 @@
 import type { RoomMapScene, RoomMapState } from '../types';
+import { getOwnRecordValue, isSafeRecordKey } from './recordGuards';
 import {
   MAX_AVATAR_DATA_URL_BYTES,
   estimateDataUrlBytes,
@@ -125,7 +126,10 @@ export function validateTrainerAvatarRoomBudget(
   nextAvatarDataUrl: string,
 ): string | null {
   const usedImagesBytes = estimateRoomImagesBytes(roomDoc);
-  const existingPlayer = roomDoc.players?.[playerId];
+  const safePlayerId = isSafeRecordKey(playerId) ? playerId : null;
+  const existingPlayer = safePlayerId
+    ? getOwnRecordValue(roomDoc.players, safePlayerId)
+    : undefined;
   const prevAvatarBytes = estimateDataUrlBytes(
     existingPlayer?.trainerSheet?.avatarUrl ?? '',
   );
@@ -136,20 +140,24 @@ export function validateTrainerAvatarRoomBudget(
     return formatRoomImageBudgetError(projectedImagesBytes);
   }
 
+  const projectedPlayers = safePlayerId
+    ? {
+        ...(roomDoc.players ?? {}),
+        [safePlayerId]: existingPlayer
+          ? {
+              ...existingPlayer,
+              trainerSheet: {
+                ...existingPlayer.trainerSheet,
+                avatarUrl: nextAvatarDataUrl,
+              },
+            }
+          : { trainerSheet: { avatarUrl: nextAvatarDataUrl } },
+      }
+    : roomDoc.players;
+
   const projectedDoc: RoomBudgetCheckableDocument = {
     ...roomDoc,
-    players: {
-      ...(roomDoc.players ?? {}),
-      [playerId]: existingPlayer
-        ? {
-            ...existingPlayer,
-            trainerSheet: {
-              ...existingPlayer.trainerSheet,
-              avatarUrl: nextAvatarDataUrl,
-            },
-          }
-        : { trainerSheet: { avatarUrl: nextAvatarDataUrl } },
-    },
+    ...(projectedPlayers ? { players: projectedPlayers } : {}),
   };
   const projectedDocBytes = estimateSerializedDocumentBytes(projectedDoc);
   if (projectedDocBytes > MAX_ROOM_DOCUMENT_BYTES) {
@@ -186,8 +194,8 @@ export function validateMapTokenAvatarRoomBudget(
   });
 
   let nextPlayers = roomDoc.players;
-  if (linkedPlayerId) {
-    const existingPlayer = roomDoc.players?.[linkedPlayerId];
+  if (linkedPlayerId && isSafeRecordKey(linkedPlayerId)) {
+    const existingPlayer = getOwnRecordValue(roomDoc.players, linkedPlayerId);
     nextPlayers = {
       ...(roomDoc.players ?? {}),
       [linkedPlayerId]: existingPlayer

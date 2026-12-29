@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
+  ItemData,
+  MoveData,
   PokeBallId,
   PokemonInstance,
   PokemonSpecies,
@@ -8,6 +10,12 @@ import type {
   TrainerAgeGroup,
   TrainerSkillKey,
 } from '../types';
+import { getOwnRecordValue, isSafeRecordKey } from '../utils/recordGuards';
+import {
+  canStealItemWithFrisk,
+  detectEntryAbilityPrompt,
+  normalizeAbilityId,
+} from './abilities';
 import {
   POKEBALL_CONFIGS,
   calculateCaptureParameters,
@@ -15,7 +23,20 @@ import {
   getPokeBallConfig,
   isPokeBallId,
 } from './capture';
-import { rankUpPokemon } from './leveling';
+import { detectTwoTurnMove, resolvePostMoveEffects } from './combat';
+import {
+  getHeldItemBattleMetadata,
+  getHeldItemEffect,
+  isHeldItemActive,
+  tryTriggerHeldBerry,
+} from './heldItems';
+import {
+  findPreEvolutionSpecies,
+  getEvolutionReadiness,
+  parseEvolutionRequirement,
+  rankUpPokemon,
+  resolveEvolutionItemConsumption,
+} from './leveling';
 import {
   getDisobedienceStatus,
   rollPokemonManeuver,
@@ -28,6 +49,7 @@ import {
   getRankConfig,
   isRankId,
 } from './rankConfigs';
+import { getNarrativeAbilityReminders } from './sceneClock';
 import {
   calculateTrainerDerivedStats,
   getTrainerAgeConfig,
@@ -41,8 +63,10 @@ import {
 import {
   getMorphosynchroInfo,
   getTrainerFallbackWill,
+  getZCrystalType,
   resolveCombatStatCap,
 } from './transformations';
+import { detectWeatherFromMove } from './weather';
 
 const PROTOTYPE_KEYS = ['__proto__', 'constructor', 'prototype', 'toString'] as const;
 const INVALID_KEYS = [...PROTOTYPE_KEYS, 'unknown-key', ''] as const;
@@ -341,5 +365,178 @@ describe('engine config consumers under prototype and unknown keys', () => {
     );
     expect(promoted.ok).toBe(false);
     expect(promoted.errorIt).toContain('Iniziale');
+  });
+});
+
+describe('shared recordGuards and seven guarded engine modules', () => {
+  it('getOwnRecordValue and isSafeRecordKey reject prototype keys and preserve own values', () => {
+    const table: Record<string, string> = { valid: 'ok' };
+    expect(getOwnRecordValue(table, 'valid')).toBe('ok');
+    expect(getOwnRecordValue(null, 'valid')).toBeUndefined();
+    expect(getOwnRecordValue(undefined, 'valid')).toBeUndefined();
+    expect(getOwnRecordValue(table, null)).toBeUndefined();
+    expect(getOwnRecordValue(table, undefined)).toBeUndefined();
+    expect(isSafeRecordKey('valid')).toBe(true);
+    expect(isSafeRecordKey('   ')).toBe(false);
+
+    for (const bad of PROTOTYPE_KEYS) {
+      expect(getOwnRecordValue(table, bad)).toBeUndefined();
+      expect(isSafeRecordKey(bad)).toBe(false);
+    }
+  });
+
+  it('guards abilities.ts lookups (ABILITY_ID_ALIASES, ENTRY_ABILITY_PROMPTS, itemsMap)', () => {
+    const emptyItemsMap: Record<string, ItemData> = {};
+    for (const bad of PROTOTYPE_KEYS) {
+      const normalized = normalizeAbilityId(bad);
+      expect(typeof normalized).toBe('string');
+      expect(normalized).toBe(bad.toLowerCase());
+
+      expect(
+        detectEntryAbilityPrompt({
+          combatantRefId: 'c1',
+          pokemonId: 'pk-1',
+          pokemonName: 'Pika',
+          side: 'player',
+          abilityId: bad,
+        }),
+      ).toBeNull();
+
+      const stealCheck = canStealItemWithFrisk(bad, bad, emptyItemsMap);
+      expect(stealCheck.canSteal).toBe(true);
+    }
+  });
+
+  it('guards combat.ts and weather.ts move map lookups (terrain, screen, hazard, out-of-range, weather)', () => {
+    const attacker = makePokemon();
+    const defender = makePokemon({ instanceId: 'pk-def' });
+
+    for (const bad of PROTOTYPE_KEYS) {
+      const craftedMove: MoveData = {
+        id: bad,
+        name: bad,
+        nameIt: bad,
+        type: 'Normal',
+        category: 'Support',
+        power: 0,
+        accuracyAttributes: ['dexterity'],
+        accuracySkills: ['brawl'],
+        target: 'single',
+        effectIt: '',
+      };
+
+      expect(detectWeatherFromMove(craftedMove)).toBeNull();
+      expect(detectTwoTurnMove(craftedMove)).toBeNull();
+
+      const postMove = resolvePostMoveEffects({
+        move: craftedMove,
+        attacker,
+        defender,
+        damageDealt: 0,
+      });
+      expect(postMove.nextWeather).toBeNull();
+      expect(postMove.nextTerrain).toBeNull();
+      expect(postMove.addAttackerScreen).toBeNull();
+      expect(postMove.addDefenderHazard).toBeNull();
+    }
+  });
+
+  it('guards heldItems.ts lookups (HELD_ITEM_EFFECTS, BERRY_FALLBACK_SPECS, itemsMap)', () => {
+    const emptyItemsMap: Record<string, ItemData> = {};
+    for (const bad of PROTOTYPE_KEYS) {
+      expect(getHeldItemEffect(bad, emptyItemsMap)).toBeUndefined();
+      expect(getHeldItemEffect(bad)).toBeUndefined();
+
+      const klutzMon = makePokemon({ abilityId: 'klutz', heldItem: bad });
+      expect(isHeldItemActive(klutzMon, emptyItemsMap)).toBe(false);
+
+      const berryMon = makePokemon({ heldItem: bad, currentHp: 2 });
+      const berryRes = tryTriggerHeldBerry(
+        berryMon,
+        TEST_SPECIES,
+        'videogame',
+        emptyItemsMap,
+      );
+      expect(berryRes.triggered).toBe(false);
+      expect(berryRes.consumedItemId).toBeNull();
+
+      const meta = getHeldItemBattleMetadata(bad, emptyItemsMap);
+      expect(meta.weatherRock).toBeNull();
+      expect(meta.isChoiceItem).toBe(false);
+    }
+  });
+
+  it('guards leveling.ts evolution tables and itemsMap lookups', () => {
+    const emptyItemsMap: Record<string, ItemData> = {};
+    for (const bad of PROTOTYPE_KEYS) {
+      const craftedSpecies: PokemonSpecies = {
+        ...TEST_SPECIES,
+        id: bad,
+        name: bad,
+        evolutiveStage: 'First',
+        evolutionInfoIt: '',
+      };
+      const craftedTarget: PokemonSpecies = {
+        ...TEST_SPECIES,
+        id: bad,
+        name: bad,
+        dexNumber: 134,
+        evolutiveStage: 'Second',
+        evolutionInfoIt: '',
+      };
+      const eeveeSpecies: PokemonSpecies = {
+        ...TEST_SPECIES,
+        id: 'eevee',
+        dexNumber: 133,
+        name: 'Eevee',
+        evolutiveStage: 'First',
+        evolutionInfoIt: '',
+      };
+
+      const req = parseEvolutionRequirement(craftedSpecies, emptyItemsMap);
+      expect(req.isTradeEvolution).toBe(false);
+      expect(req.acceptedItemIds).toEqual([]);
+      expect(req.requiredItemNameIt).toBeUndefined();
+
+      const cons = resolveEvolutionItemConsumption(
+        makePokemon({ speciesId: bad, heldItem: bad }),
+        craftedSpecies,
+        { [bad]: 1 },
+        emptyItemsMap,
+      );
+      expect(cons.canProceed).toBe(true);
+      expect(cons.matchedItemId).toBeNull();
+
+      const readiness = getEvolutionReadiness(
+        makePokemon({ speciesId: 'eevee', happiness: 2 }),
+        eeveeSpecies,
+        [eeveeSpecies, craftedTarget],
+        makeTrainer(),
+        { itemsMap: emptyItemsMap },
+      );
+      expect(readiness.allOptions.every((opt) => typeof opt.reasonIt === 'string')).toBe(
+        true,
+      );
+
+      const preEvo = findPreEvolutionSpecies(craftedTarget, [
+        craftedSpecies,
+        craftedTarget,
+      ]);
+      expect(preEvo).toEqual([]);
+    }
+  });
+
+  it('guards sceneClock.ts NARRATIVE_ABILITY_REMINDERS and transformations.ts Z_CRYSTAL_TYPE_MAP', () => {
+    const emptyItemsMap: Record<string, ItemData> = {};
+    for (const bad of PROTOTYPE_KEYS) {
+      const reminders = getNarrativeAbilityReminders(
+        [{ ownerName: 'Ash', pokemon: makePokemon({ abilityId: bad }) }],
+        'all',
+      );
+      expect(reminders).toEqual([]);
+
+      expect(getZCrystalType(bad, emptyItemsMap)).toBeNull();
+      expect(getZCrystalType(bad)).toBeNull();
+    }
   });
 });
