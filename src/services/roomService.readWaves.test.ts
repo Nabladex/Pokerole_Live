@@ -41,6 +41,7 @@ vi.mock('firebase/auth', async (importOriginal) => {
 
 import {
   bindRoomPlayerSeatTransaction,
+  getRoomIntentDocRef,
   grantRoomGroupRewardTransaction,
   joinLiveRoom,
   markRoomPokedexTransaction,
@@ -48,7 +49,11 @@ import {
   patchRoomMapTokenWithSheetTransaction,
   releaseRoomPlayerSeatTransaction,
   restoreRoomFromSnapshotTransaction,
+  transferRoomMoneyTransaction,
   updateOwnPlayerEntryTransaction,
+  validateAndApplyRoomIntent,
+  type RoomIntentDocument,
+  type RoomTransactionIntentGuard,
 } from './roomService';
 import {
   applyUpsertMapToken,
@@ -71,7 +76,10 @@ interface WaveProbeOptions {
   roomDoc: RoomDocument | null;
   secretsDoc?: RoomMapSecretsDocument | null;
   secretsError?: Error | null;
+  intents?: Record<string, Record<string, unknown>>;
+  intentError?: Error | null;
   subcollectionPlayers?: Record<string, Record<string, unknown>>;
+  playerErrors?: Record<string, Error>;
   prefetchedPlayerIds?: string[];
   delayMs?: number;
 }
@@ -160,9 +168,26 @@ function setupWaveProbe(
                   : undefined,
             };
           }
+          const intentPrefix = `rooms/${roomCode}/intents/`;
+          if (path.startsWith(intentPrefix)) {
+            if (options.intentError) {
+              throw options.intentError;
+            }
+            const intentId = path.slice(intentPrefix.length);
+            const intentEntry = options.intents?.[intentId];
+            return {
+              exists: () => intentEntry !== undefined,
+              data: () =>
+                intentEntry ? structuredClone(intentEntry) : undefined,
+            };
+          }
           const playerPrefix = `rooms/${roomCode}/players/`;
           if (path.startsWith(playerPrefix)) {
             const pid = path.slice(playerPrefix.length);
+            const playerErr = options.playerErrors?.[pid];
+            if (playerErr) {
+              throw playerErr;
+            }
             const entry = subPlayers.get(pid);
             return {
               exists: () => entry !== undefined,
@@ -760,6 +785,408 @@ describe('Shared parallel transactional read loader (read waves & missing-room s
       expect(new Set(probe.waves[0])).toEqual(
         new Set(['rooms/PIKA-4821', 'rooms/PIKA-4821/players/plr_alice']),
       );
+    });
+  });
+
+  describe('Wave 1 intentGuard folding across Master transaction entry points', () => {
+    it('batches intentRef into Wave 1 across all four Master transaction entry points (1 serial wave for Wave-1-only intents)', async () => {
+      const roomCode = 'PIKA-4821';
+      const { roomDoc, mapId, trainerTokenId } = makeRoomWithMapToken(roomCode);
+      const subcollectionPlayers: Record<string, Record<string, unknown>> = {};
+      for (const [pid, entry] of Object.entries(roomDoc.players)) {
+        subcollectionPlayers[pid] = entry as unknown as Record<string, unknown>;
+      }
+
+      const makePendingIntent = (id: string) => ({
+        id,
+        status: 'pending',
+      });
+
+      // 1. runRoomTransaction (via transferRoomMoneyTransaction)
+      const intent1Ref = getRoomIntentDocRef(roomCode, 'int-run-tx');
+      let attemptStarts = 0;
+      const probeRun = setupWaveProbe(roomCode, {
+        roomDoc,
+        intents: { 'int-run-tx': makePendingIntent('int-run-tx') },
+        subcollectionPlayers,
+      });
+      const transferRes = await transferRoomMoneyTransaction(
+        roomCode,
+        'plr_alice',
+        'plr_bob',
+        100,
+        {
+          intentGuard: {
+            intentRef: intent1Ref,
+            onAttemptStart: () => {
+              attemptStarts += 1;
+            },
+          },
+        },
+      );
+      expect(transferRes.ok).toBe(true);
+      expect(attemptStarts).toBe(1);
+      expect(probeRun.waves).toHaveLength(1);
+      expect(new Set(probeRun.waves[0])).toEqual(
+        new Set([
+          `rooms/${roomCode}/intents/int-run-tx`,
+          `rooms/${roomCode}`,
+          `rooms/${roomCode}/players/plr_alice`,
+          `rooms/${roomCode}/players/plr_bob`,
+        ]),
+      );
+      expect(probeRun.readAfterWriteViolations).toEqual([]);
+
+      // 2. mutateRoomMapStateTransaction
+      const intent2Ref = getRoomIntentDocRef(roomCode, 'int-map-mutate');
+      const probeMap = setupWaveProbe(roomCode, {
+        roomDoc,
+        secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+        intents: { 'int-map-mutate': makePendingIntent('int-map-mutate') },
+        subcollectionPlayers,
+      });
+      const mapRes = await mutateRoomMapStateTransaction(
+        roomCode,
+        (prev) => ({ ...prev, updatedAt: Date.now() }),
+        {
+          publicOnly: false,
+          intentGuard: { intentRef: intent2Ref },
+          txValidation: {
+            playerIds: ['plr_alice'],
+            validate: (doc) => ({ ok: Boolean(doc.players.plr_alice) }),
+          },
+        },
+      );
+      expect(mapRes).not.toBeNull();
+      expect(probeMap.waves).toHaveLength(1);
+      expect(new Set(probeMap.waves[0])).toEqual(
+        new Set([
+          `rooms/${roomCode}/intents/int-map-mutate`,
+          `rooms/${roomCode}`,
+          `rooms/${roomCode}/masterPrivate/mapSecrets`,
+          `rooms/${roomCode}/players/plr_alice`,
+        ]),
+      );
+      expect(probeMap.readAfterWriteViolations).toEqual([]);
+
+      // 3. patchRoomMapTokenWithSheetTransaction
+      const intent3Ref = getRoomIntentDocRef(roomCode, 'int-sheet-patch');
+      const probeSheet = setupWaveProbe(roomCode, {
+        roomDoc,
+        secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+        intents: { 'int-sheet-patch': makePendingIntent('int-sheet-patch') },
+        subcollectionPlayers,
+      });
+      const sheetRes = await patchRoomMapTokenWithSheetTransaction(
+        roomCode,
+        mapId,
+        trainerTokenId,
+        { x: 42, y: 42 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'plr_alice',
+          trainerPatch: { money: 800 },
+        },
+        { role: 'master' },
+        { intentGuard: { intentRef: intent3Ref } },
+      );
+      expect(sheetRes.ok).toBe(true);
+      expect(probeSheet.waves).toHaveLength(1);
+      expect(new Set(probeSheet.waves[0])).toEqual(
+        new Set([
+          `rooms/${roomCode}/intents/int-sheet-patch`,
+          `rooms/${roomCode}`,
+          `rooms/${roomCode}/masterPrivate/mapSecrets`,
+          `rooms/${roomCode}/players/plr_alice`,
+        ]),
+      );
+      expect(probeSheet.readAfterWriteViolations).toEqual([]);
+
+      // 4. bindRoomPlayerSeatTransaction
+      const unboundRoomDoc = structuredClone(roomDoc);
+      delete unboundRoomDoc.players.plr_alice.authUid;
+      const unboundSubPlayers = structuredClone(subcollectionPlayers);
+      unboundSubPlayers.plr_alice.authUid = null;
+      const intent4Ref = getRoomIntentDocRef(roomCode, 'int-bind-seat');
+      const probeBind = setupWaveProbe(roomCode, {
+        roomDoc: unboundRoomDoc,
+        intents: { 'int-bind-seat': makePendingIntent('int-bind-seat') },
+        subcollectionPlayers: unboundSubPlayers,
+      });
+      const bindRes = await bindRoomPlayerSeatTransaction(
+        roomCode,
+        'plr_alice',
+        'new-alice-uid',
+        { txOptions: { intentGuard: { intentRef: intent4Ref } } },
+      );
+      expect(bindRes.ok).toBe(true);
+      expect(probeBind.waves).toHaveLength(1);
+      expect(probeBind.waves[0]).toContain(
+        `rooms/${roomCode}/intents/int-bind-seat`,
+      );
+      expect(probeBind.waves[0]).toContain(`rooms/${roomCode}`);
+      expect(probeBind.waves[0]).toContain(
+        `rooms/${roomCode}/players/plr_alice`,
+      );
+      expect(probeBind.readAfterWriteViolations).toEqual([]);
+    });
+
+    it('completes Wave-2 combat intents (extractActiveCombatPlayerIds) in 2 serial waves instead of 3', async () => {
+      const roomCode = 'PIKA-4821';
+      const roomDoc = makeTestRoomDoc({ roomCode });
+      const secondAliceMon = structuredClone(roomDoc.players.plr_alice.team[0]);
+      secondAliceMon.instanceId = 'starter-ivysaur';
+      secondAliceMon.nickname = 'Ivy Alice';
+      roomDoc.players.plr_alice.team.push(secondAliceMon);
+
+      roomDoc.arena.battleStatus = 'active';
+      roomDoc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      roomDoc.arena.defenderId = 'plr_bob:starter-charmander';
+
+      const subcollectionPlayers: Record<string, Record<string, unknown>> = {};
+      for (const [pid, entry] of Object.entries(roomDoc.players)) {
+        subcollectionPlayers[pid] = entry as unknown as Record<string, unknown>;
+      }
+
+      const switchIntent: RoomIntentDocument = {
+        id: 'int-combat-wave2',
+        kind: 'arena_switch_combatant',
+        playerId: 'plr_alice',
+        authUid: 'alice-uid',
+        status: 'pending',
+        createdAt: 2000,
+        payload: {
+          payload: {
+            side: 'attacker',
+            nextRefId: 'plr_alice:starter-ivysaur',
+            outgoingRefId: 'plr_alice:starter-bulbasaur',
+          },
+        },
+      };
+
+      const probe = setupWaveProbe(roomCode, {
+        roomDoc,
+        intents: {
+          [switchIntent.id]: switchIntent as unknown as Record<string, unknown>,
+        },
+        subcollectionPlayers,
+      });
+
+      const res = await validateAndApplyRoomIntent(
+        roomCode,
+        switchIntent,
+        structuredClone(roomDoc),
+      );
+
+      expect(res).toEqual({ ok: true });
+      expect(probe.waves).toHaveLength(2);
+      expect(new Set(probe.waves[0])).toEqual(
+        new Set([
+          `rooms/${roomCode}/intents/${switchIntent.id}`,
+          `rooms/${roomCode}`,
+          `rooms/${roomCode}/players/plr_alice`,
+        ]),
+      );
+      expect(probe.waves[1]).toEqual([`rooms/${roomCode}/players/plr_bob`]);
+      expect(probe.txDeleteCalls).toEqual([
+        `rooms/${roomCode}/intents/${switchIntent.id}`,
+      ]);
+      expect(probe.readAfterWriteViolations).toEqual([]);
+    });
+
+    it('skips Wave 2 reads, performs zero writes, triggers onAlreadySettled, and preserves exact legacy reasons when intent is missing or non-pending', async () => {
+      const roomCode = 'PIKA-4821';
+      const { roomDoc, mapId, trainerTokenId } = makeRoomWithMapToken(roomCode);
+      const legacyPlayer = structuredClone(roomDoc.players.plr_alice);
+      legacyPlayer.playerId = 'plr_legacy';
+      roomDoc.players.plr_legacy = legacyPlayer;
+      delete roomDoc.players.plr_alice.authUid;
+
+      const subcollectionPlayers: Record<string, Record<string, unknown>> = {
+        plr_alice: roomDoc.players.plr_alice as unknown as Record<
+          string,
+          unknown
+        >,
+      };
+
+      // 1. bindRoomPlayerSeatTransaction with non-pending intent skips Wave 2 for plr_legacy
+      let bindSettled = false;
+      const probeBind = setupWaveProbe(roomCode, {
+        roomDoc,
+        intents: {
+          'int-already-applied': { id: 'int-already-applied', status: 'applied' },
+        },
+        subcollectionPlayers,
+        prefetchedPlayerIds: ['plr_alice'],
+      });
+      const bindRes = await bindRoomPlayerSeatTransaction(
+        roomCode,
+        'plr_alice',
+        'new-alice-uid',
+        {
+          txOptions: {
+            intentGuard: {
+              intentRef: getRoomIntentDocRef(roomCode, 'int-already-applied'),
+              onAlreadySettled: () => {
+                bindSettled = true;
+              },
+            },
+          },
+        },
+      );
+      expect(bindRes).toEqual({
+        ok: false,
+        reason: 'Intento già elaborato.',
+      });
+      expect(bindSettled).toBe(true);
+      expect(probeBind.waves).toHaveLength(1);
+      expect(probeBind.waves[0]).not.toContain(
+        `rooms/${roomCode}/players/plr_legacy`,
+      );
+      expect(probeBind.txUpdateCalls).toEqual([]);
+      expect(probeBind.txSetCalls).toEqual([]);
+      expect(probeBind.txDeleteCalls).toEqual([]);
+
+      // 2. patchRoomMapTokenWithSheetTransaction with missing intent returns exact legacy reason
+      let sheetSettled = false;
+      const probeSheet = setupWaveProbe(roomCode, {
+        roomDoc,
+        secretsDoc: { version: 1, scenes: {}, updatedAt: 1000 },
+        intents: {},
+        subcollectionPlayers,
+      });
+      const sheetRes = await patchRoomMapTokenWithSheetTransaction(
+        roomCode,
+        mapId,
+        trainerTokenId,
+        { x: 50, y: 50 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'plr_alice',
+          trainerPatch: { money: 999 },
+        },
+        { role: 'master' },
+        {
+          intentGuard: {
+            intentRef: getRoomIntentDocRef(roomCode, 'int-missing-sheet'),
+            onAlreadySettled: () => {
+              sheetSettled = true;
+            },
+          },
+        },
+      );
+      expect(sheetRes).toEqual({
+        ok: false,
+        mapState: null,
+        reason: 'Intento già elaborato.',
+      });
+      expect(sheetSettled).toBe(true);
+      expect(probeSheet.waves).toHaveLength(1);
+      expect(probeSheet.txUpdateCalls).toEqual([]);
+      expect(probeSheet.txSetCalls).toEqual([]);
+      expect(probeSheet.txDeleteCalls).toEqual([]);
+
+      // 3. Wave-2 combat intent that is already missing skips Wave 2 for plr_bob
+      roomDoc.arena.battleStatus = 'active';
+      roomDoc.arena.attackerId = 'plr_alice:starter-bulbasaur';
+      roomDoc.arena.defenderId = 'plr_bob:starter-charmander';
+      const missingCombatIntent: RoomIntentDocument = {
+        id: 'int-missing-combat',
+        kind: 'arena_switch_combatant',
+        playerId: 'plr_alice',
+        authUid: 'alice-uid',
+        status: 'pending',
+        createdAt: 2001,
+        payload: {
+          payload: {
+            side: 'attacker',
+            nextRefId: 'plr_alice:starter-bulbasaur',
+            outgoingRefId: 'plr_alice:starter-bulbasaur',
+          },
+        },
+      };
+      const probeCombat = setupWaveProbe(roomCode, {
+        roomDoc,
+        intents: {},
+        subcollectionPlayers,
+      });
+      const combatRes = await validateAndApplyRoomIntent(
+        roomCode,
+        missingCombatIntent,
+        structuredClone(roomDoc),
+      );
+      expect(combatRes).toEqual({
+        ok: false,
+        alreadySettled: true,
+        reason: 'Intento già elaborato.',
+      });
+      expect(probeCombat.waves).toHaveLength(1);
+      expect(probeCombat.waves[0]).not.toContain(
+        `rooms/${roomCode}/players/plr_bob`,
+      );
+      expect(probeCombat.txUpdateCalls).toEqual([]);
+      expect(probeCombat.txDeleteCalls).toEqual([]);
+    });
+
+    it('does not let rejected secretsRef or playerIds reads mask an already-settled intent and rethrows intentRef rejections', async () => {
+      const roomCode = 'PIKA-4821';
+      const { roomDoc, mapId, trainerTokenId } = makeRoomWithMapToken(roomCode);
+      const secretsErr = makePermissionDeniedError();
+      const playerErr = makePermissionDeniedError();
+      let settledCalled = false;
+
+      const probeSettled = setupWaveProbe(roomCode, {
+        roomDoc,
+        secretsError: secretsErr,
+        playerErrors: { plr_alice: playerErr },
+        intents: {},
+      });
+
+      const settledGuard: RoomTransactionIntentGuard = {
+        intentRef: getRoomIntentDocRef(roomCode, 'int-settled-with-errors'),
+        onAlreadySettled: () => {
+          settledCalled = true;
+        },
+      };
+
+      const res = await patchRoomMapTokenWithSheetTransaction(
+        roomCode,
+        mapId,
+        trainerTokenId,
+        { x: 10, y: 10 },
+        {
+          kind: 'player_trainer',
+          targetPlayerId: 'plr_alice',
+          trainerPatch: { money: 123 },
+        },
+        { role: 'master' },
+        { intentGuard: settledGuard },
+      );
+
+      expect(res).toEqual({
+        ok: false,
+        mapState: null,
+        reason: 'Intento già elaborato.',
+      });
+      expect(settledCalled).toBe(true);
+      expect(probeSettled.waves).toHaveLength(1);
+
+      // When intentRef itself rejects, rethrow its error without unhandled rejections from secretsRef
+      const intentErr = makePermissionDeniedError();
+      setupWaveProbe(roomCode, {
+        roomDoc,
+        intentError: intentErr,
+        secretsError: secretsErr,
+      });
+
+      await expect(
+        mutateRoomMapStateTransaction(roomCode, (prev) => prev, {
+          publicOnly: false,
+          intentGuard: {
+            intentRef: getRoomIntentDocRef(roomCode, 'int-rejected'),
+          },
+        }),
+      ).rejects.toBe(intentErr);
     });
   });
 });

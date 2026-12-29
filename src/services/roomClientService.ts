@@ -262,10 +262,17 @@ export interface HydratedRoomTransactionContext {
   subcollectionPlayerIds: Set<string>;
 }
 
+export interface RoomTransactionIntentGuard {
+  intentRef: DocumentReference<DocumentData>;
+  onAttemptStart?: () => void;
+  onAlreadySettled?: () => void;
+}
+
 export interface LoadRoomTransactionReadsOptions {
   tx: Transaction;
   code: string;
   roomRef?: DocumentReference<DocumentData>;
+  intentGuard?: RoomTransactionIntentGuard;
   includeMapSecrets?: boolean;
   secretsRef?: DocumentReference<DocumentData>;
   playerIds?: Iterable<string>;
@@ -278,9 +285,10 @@ type SettledSnapshot =
   | { status: 'rejected'; reason: unknown };
 
 type LoadedRoomTransactionReads =
-  | { exists: false }
+  | { exists: false; intentSettled: boolean }
   | {
       exists: true;
+      intentSettled: false;
       roomSnap: DocumentSnapshot<DocumentData>;
       rawRoomData: RoomDocument;
       ctx: HydratedRoomTransactionContext;
@@ -300,17 +308,19 @@ function settleTxGet(
 }
 
 /**
- * Carica in un'unica wave parallela `tx.get` il documento stanza `/rooms/{code}`,
+ * Carica in un'unica wave parallela `tx.get` l'eventuale documento intento
+ * `/rooms/{code}/intents/{intentId}`, il documento stanza `/rooms/{code}`,
  * l'eventuale `/rooms/{code}/masterPrivate/mapSecrets` (gestito con settlement per
- * preservare la semantica di stanza mancante sotto `firestore.rules`) e tutti i
- * documenti `/rooms/{code}/players/{pid}` noti a priori.
+ * preservare la semantica di stanza mancante o intento già elaborato sotto
+ * `firestore.rules`) e tutti i documenti `/rooms/{code}/players/{pid}` noti a priori.
  * Esegue una seconda wave condizionale solo per chiavi giocatore legacy/dinamiche
  * non già lette nella Wave 1, rigorosamente prima di qualsiasi scrittura.
  */
 export async function loadRoomTransactionReads(
   options: LoadRoomTransactionReadsOptions,
 ): Promise<LoadedRoomTransactionReads> {
-  const { tx, code } = options;
+  const { tx, code, intentGuard } = options;
+  intentGuard?.onAttemptStart?.();
   const roomRef = options.roomRef ?? getRoomDocRef(code);
   const includeMapSecrets = Boolean(options.includeMapSecrets);
   const secretsRef = includeMapSecrets
@@ -328,23 +338,46 @@ export async function loadRoomTransactionReads(
     }
   }
 
-  // Wave 1: avvia in parallelo stanza, segreti mappa opzionali e giocatori noti.
-  const roomPromise = tx.get(roomRef);
+  // Wave 1: avvia in parallelo intento opzionale, stanza, segreti mappa opzionali e giocatori noti.
+  const intentPromise = intentGuard
+    ? settleTxGet(tx.get(intentGuard.intentRef))
+    : null;
+  const roomPromise = settleTxGet(tx.get(roomRef));
   const secretsPromise = secretsRef ? settleTxGet(tx.get(secretsRef)) : null;
   const wave1PlayerPromises = wave1PlayerIds.map((pid) =>
     settleTxGet(tx.get(getRoomPlayerDocRef(code, pid))),
   );
 
-  const [roomSnap, secretsResult, wave1PlayerResults] = await Promise.all([
-    roomPromise,
-    secretsPromise ?? Promise.resolve(null),
-    wave1PlayerPromises.length > 0
-      ? Promise.all(wave1PlayerPromises)
-      : Promise.resolve([] as SettledSnapshot[]),
-  ]);
+  const [intentResult, roomResult, secretsResult, wave1PlayerResults] =
+    await Promise.all([
+      intentPromise ?? Promise.resolve(null),
+      roomPromise,
+      secretsPromise ?? Promise.resolve(null),
+      wave1PlayerPromises.length > 0
+        ? Promise.all(wave1PlayerPromises)
+        : Promise.resolve([] as SettledSnapshot[]),
+    ]);
 
+  if (intentResult) {
+    if (intentResult.status === 'rejected') {
+      throw intentResult.reason;
+    }
+    const intentSnap = intentResult.value;
+    const rawIntent = intentSnap.exists()
+      ? (intentSnap.data() as Partial<RoomIntentDocument> | undefined)
+      : undefined;
+    if (!intentSnap.exists() || rawIntent?.status !== 'pending') {
+      intentGuard?.onAlreadySettled?.();
+      return { exists: false, intentSettled: true };
+    }
+  }
+
+  if (roomResult.status === 'rejected') {
+    throw roomResult.reason;
+  }
+  const roomSnap = roomResult.value;
   if (!roomSnap.exists()) {
-    return { exists: false };
+    return { exists: false, intentSettled: false };
   }
 
   if (secretsResult?.status === 'rejected') {
@@ -432,6 +465,7 @@ export async function loadRoomTransactionReads(
 
   return {
     exists: true,
+    intentSettled: false,
     roomSnap,
     rawRoomData,
     ctx: {
