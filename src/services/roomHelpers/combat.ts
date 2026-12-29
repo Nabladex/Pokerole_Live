@@ -847,6 +847,20 @@ export function resolveCombatHitResolutionState(params: {
         screenRoundsLeft: { attacker: {}, defender: {} },
       };
       bfDirty = true;
+    } else if (post?.clearDefenderScreens) {
+      const defScKey =
+        defenderSide === 'attacker' ? 'attackerScreens' : 'defenderScreens';
+      const prevTimers = bf.screenRoundsLeft ?? { attacker: {}, defender: {} };
+      bf = {
+        ...bf,
+        [defScKey]: [],
+        screenRoundsLeft: {
+          attacker: { ...(prevTimers.attacker ?? {}) },
+          defender: { ...(prevTimers.defender ?? {}) },
+          [defenderSide]: {},
+        },
+      };
+      bfDirty = true;
     }
     if (effectiveAddAttackerScreen) {
       const scKey =
@@ -925,6 +939,18 @@ export function resolveCombatHitResolutionState(params: {
     }
 
     if (post) {
+    if (post.clearAllSubstitutes) {
+      if (attacker && (attacker.substituteHp ?? 0) > 0) {
+        const nextAtk: PokemonInstance = { ...attacker };
+        delete nextAtk.substituteHp;
+        attacker = nextAtk;
+      }
+      if (defender && (defender.substituteHp ?? 0) > 0) {
+        const nextDef: PokemonInstance = { ...defender };
+        delete nextDef.substituteHp;
+        defender = nextDef;
+      }
+    }
 
     if (post.resetAllStatModifiers) {
       nextArena = {
@@ -1405,6 +1431,10 @@ export function applyCombatHitResolutionInRoomDoc(
     payload.liveBattlePatch,
     now,
   );
+  if (payload.postMoveEffects?.clearDefenderShield) {
+    liveBattleFields['liveBattle.shieldActive'] = false;
+    liveBattleFields['liveBattle.updatedAt'] = now;
+  }
 
   const firestoreFields: Record<string, unknown> = stripUndefined({
     ...syncRes.firestoreFields,

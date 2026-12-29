@@ -1,4 +1,17 @@
 import { getHeldItemEffect } from '../../engine/heldItems';
+import {
+  CLEAR_ALL_HAZARDS_MOVE_IDS,
+  CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
+  CLEAR_ALL_SCREENS_LEGACY_ALIASES,
+  CLEAR_ALL_SCREENS_MOVE_IDS,
+  CLEAR_ALL_SUBSTITUTES_MOVE_IDS,
+  CLEAR_ATTACKER_HAZARDS_MOVE_IDS,
+  CLEAR_DEFENDER_SCREENS_CANONICAL_MOVE_IDS,
+  CLEAR_DEFENDER_SCREENS_LEGACY_ALIASES,
+  CLEAR_DEFENDER_SCREENS_MOVE_IDS,
+  CLEAR_DEFENDER_SHIELD_MOVE_IDS,
+  CLEAR_TERRAIN_MOVE_IDS,
+} from '../../engine/moveFormulas';
 import { canOverwriteWeather } from '../../engine/weather';
 import { formatLocalizedTime } from '../../i18n/locale';
 import type {
@@ -294,48 +307,14 @@ const KNOCK_OFF_MOVE_IDS: ReadonlySet<string> = new Set([
   'privazione',
   'knock-off',
 ]);
-const CLEAR_ALL_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
-  'scacciabruma',
-  'defog',
-]);
-export const CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS: ReadonlySet<string> = new Set([
-  'scacciabruma',
-  'breccia',
-  'psicozanna',
-  'scatenatoro',
-]);
-/**
- * Legacy and English aliases for screen-clearing moves preserved for backward
- * compatibility with older saved rooms and unit tests. Canonical dataset IDs
- * live in `CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS`.
- */
-export const CLEAR_ALL_SCREENS_LEGACY_ALIASES: ReadonlySet<string> = new Set([
-  'defog',
-  'brick-break',
-  'psychic-fangs',
-  'ira-funesta',
-  'raging-bull',
-]);
-export const CLEAR_ALL_SCREENS_MOVE_IDS: ReadonlySet<string> = new Set([
-  ...CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
-  ...CLEAR_ALL_SCREENS_LEGACY_ALIASES,
-]);
-const CLEAR_ATTACKER_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
-  'rapigiro',
-  'rapid-spin',
-  'glitturbine',
-  'mortal-spin',
-]);
-const CLEAR_TERRAIN_MOVE_IDS: ReadonlySet<string> = new Set([
-  'rapigiro',
-  'rapid-spin',
-  'scacciabruma',
-  'defog',
-  'ferrorullo',
-  'steel-roller',
-  'vortighiaccio',
-  'ice-spinner',
-]);
+export {
+  CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
+  CLEAR_ALL_SCREENS_LEGACY_ALIASES,
+  CLEAR_ALL_SCREENS_MOVE_IDS,
+  CLEAR_DEFENDER_SCREENS_CANONICAL_MOVE_IDS,
+  CLEAR_DEFENDER_SCREENS_LEGACY_ALIASES,
+  CLEAR_DEFENDER_SCREENS_MOVE_IDS,
+};
 const RESET_ALL_STAT_MODIFIERS_MOVE_IDS: ReadonlySet<string> = new Set([
   'nube',
   'haze',
@@ -1563,8 +1542,11 @@ function sanitizePlayerPostMoveEffects(
   > = [
     ['clearAllHazards', CLEAR_ALL_HAZARDS_MOVE_IDS],
     ['clearAllScreens', CLEAR_ALL_SCREENS_MOVE_IDS],
+    ['clearDefenderScreens', CLEAR_DEFENDER_SCREENS_MOVE_IDS],
     ['clearAttackerHazards', CLEAR_ATTACKER_HAZARDS_MOVE_IDS],
     ['clearTerrain', CLEAR_TERRAIN_MOVE_IDS],
+    ['clearAllSubstitutes', CLEAR_ALL_SUBSTITUTES_MOVE_IDS],
+    ['clearDefenderShield', CLEAR_DEFENDER_SHIELD_MOVE_IDS],
     ['clearAttackerTrapped', CLEAR_ATTACKER_HAZARDS_MOVE_IDS],
     ['clearAttackerLeechSeed', CLEAR_ATTACKER_HAZARDS_MOVE_IDS],
     ['resetAllStatModifiers', RESET_ALL_STAT_MODIFIERS_MOVE_IDS],

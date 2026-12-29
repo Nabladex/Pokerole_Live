@@ -427,7 +427,10 @@ export interface SpecialPostMoveFieldResult {
   clearAttackerHazards: boolean;
   clearAllHazards: boolean;
   clearAllScreens: boolean;
+  clearDefenderScreens: boolean;
   clearTerrain: boolean;
+  clearAllSubstitutes: boolean;
+  clearDefenderShield: boolean;
   clearAttackerTrapped: boolean;
   clearAttackerLeechSeed: boolean;
   resetAllStatModifiers: boolean;
@@ -457,6 +460,7 @@ export interface SpecialPostMoveInput {
   defenderMaxHp?: number;
   defenderSpecies?: PokemonSpecies;
   defenseMode?: DefenseRuleMode;
+  terrain?: TerrainId;
   attackerTransform?: ActiveTransformation;
   defenderTransform?: ActiveTransformation;
   rng?: () => number;
@@ -880,6 +884,58 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
         'ignora Difese, Mosse Scudo e Schermi',
       ),
   },
+  // --- Barrier-bypass moves (Corebook v3.0 ITA pp. 456, 457, 468, 508, 510, 524, 531, 533, 534) ---
+  {
+    id: 'urtodimensionale',
+    aliases: ['hyperspace-fury'],
+    bypassesScreens: true,
+    bypassesShields: true,
+  },
+  {
+    id: 'spettrotuffo',
+    aliases: ['phantom-force'],
+    bypassesCover: true,
+    bypassesScreens: true,
+    bypassesShields: true,
+  },
+  {
+    id: 'taglio-poderoso',
+    aliases: ['mighty-cleave'],
+    bypassesScreens: true,
+    bypassesShields: true,
+  },
+  {
+    id: 'ipertrapano',
+    aliases: ['hyper-drill'],
+    bypassesShields: true,
+  },
+  {
+    id: 'desiderio-fatale',
+    aliases: ['doom-desire'],
+    bypassesCover: true,
+    bypassesScreens: true,
+    bypassesShields: true,
+    bypassesSubstitute: true,
+  },
+  {
+    id: 'divinazione',
+    aliases: ['future-sight'],
+    bypassesCover: true,
+    bypassesScreens: true,
+    bypassesShields: true,
+    bypassesSubstitute: true,
+  },
+  {
+    id: 'fintoattacco',
+    aliases: ['feint'],
+    bypassesShields: true,
+    resolvePostMove: (_input, result) => {
+      result.clearDefenderShield = true;
+      result.eventsIt.push(
+        'Fintoattacco ignora e rimuove gli effetti della Mossa Scudo del bersaglio per il resto del Round [p. 508]!',
+      );
+    },
+  },
   {
     id: 'azzardo',
     resolveSpecialDamage: (input) => {
@@ -1003,7 +1059,7 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
   },
   {
     id: 'raggio-dombra',
-    aliases: ['moongeist-beam'],
+    aliases: ['raggio-d-ombra', 'moongeist-beam'],
     bypassesScreens: true,
     bypassesShields: true,
     immunityBypass: {
@@ -1344,9 +1400,10 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
         : null,
   },
 
-  // --- Screen-breaking move (Corebook p. 497) ---
+  // --- Screen-breaking moves (Corebook v3.0 ITA pp. 497, 527) ---
   {
     id: 'breccia',
+    aliases: ['brick-break'],
     resolveDynamicBonus: (input) =>
       (input.defenderScreens?.length ?? 0) > 0
         ? {
@@ -1355,9 +1412,19 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
           }
         : null,
     resolvePostMove: (_input, result) => {
-      result.clearAllScreens = true;
+      result.clearDefenderScreens = true;
       result.eventsIt.push(
-        'Breccia distrugge gli Schermi attivi sul lato del bersaglio!',
+        'Breccia distrugge gli Schermi attivi sul lato del bersaglio [p. 497]!',
+      );
+    },
+  },
+  {
+    id: 'psicozanna',
+    aliases: ['psychic-fangs'],
+    resolvePostMove: (_input, result) => {
+      result.clearDefenderScreens = true;
+      result.eventsIt.push(
+        'Psicozanna distrugge gli Schermi attivi sul lato del bersaglio [p. 527]!',
       );
     },
   },
@@ -1789,12 +1856,97 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
   },
   {
     id: 'scacciabruma',
+    aliases: ['defog'],
     resolvePostMove: (_input, result) => {
       result.clearAllHazards = true;
       result.clearAllScreens = true;
       result.clearTerrain = true;
       result.eventsIt.push(
         'Scacciabruma rimuove tutti gli Schermi, le Trappole e i Campi (Terrain) dal Campo di Lotta.',
+      );
+    },
+  },
+  {
+    id: 'glitturbine',
+    aliases: ['mortal-spin'],
+    resolvePostMove: (input, result) => {
+      result.clearAttackerHazards = true;
+      result.clearTerrain = true;
+      result.clearAttackerTrapped = true;
+      result.clearAttackerLeechSeed = true;
+      result.eventsIt.push(
+        `Glitturbine rimuove Trappole, Campi (Terrain), Danno Continuo/Intrappolamento e Parassiseme dal lato di ${input.attacker.nickname} [p. 539].`,
+      );
+    },
+  },
+  {
+    id: 'pulizie',
+    aliases: ['tidy-up'],
+    resolvePostMove: (_input, result) => {
+      result.clearAllHazards = true;
+      result.clearAllSubstitutes = true;
+      result.eventsIt.push(
+        'Pulizie rimuove tutte le Trappole all’Entrata in Campo e i Sostituti dal Campo di Lotta [p. 514].',
+      );
+    },
+  },
+  {
+    id: 'ferrorullo',
+    aliases: ['steel-roller'],
+    resolveDynamicBonus: (input) => {
+      const hasTerrain = Boolean(input.terrain && input.terrain !== 'none');
+      if (!hasTerrain && !input.masterOverride) {
+        const warningIt =
+          '⚠️ Ferrorullo fallisce: nessun Campo attivo (Terrain) sul Campo di Lotta [p. 457] (attivabile con Override Master).';
+        return {
+          bonusDice: 0,
+          notes: [warningIt],
+          warningIt,
+          moveFailed: true,
+        };
+      }
+      if (!hasTerrain && input.masterOverride) {
+        const warningIt =
+          '⚠️ Override Master: Ferrorullo consentita nonostante non vi sia alcun Campo attivo [p. 457].';
+        return {
+          bonusDice: 0,
+          notes: [warningIt],
+          warningIt,
+        };
+      }
+      return null;
+    },
+    resolvePostMove: (input, result) => {
+      const hasTerrain = Boolean(input.terrain && input.terrain !== 'none');
+      if (!hasTerrain && !input.masterOverride) {
+        const warningIt =
+          '⚠️ Ferrorullo fallisce: nessun Campo attivo (Terrain) sul Campo di Lotta [p. 457] (attivabile con Override Master).';
+        result.warningIt = warningIt;
+        result.eventsIt.push(warningIt);
+        return;
+      }
+      result.clearTerrain = true;
+      if (!hasTerrain && input.masterOverride) {
+        const warningIt =
+          '⚠️ Override Master: Ferrorullo rimuove i Campi nonostante nessun Campo attivo [p. 457].';
+        result.warningIt = warningIt;
+        result.eventsIt.push(warningIt);
+        return;
+      }
+      result.eventsIt.push(
+        'Ferrorullo rimuove ogni Campo (Terrain) attivo sul Campo di Lotta [p. 457].',
+      );
+    },
+  },
+  {
+    id: 'vortighiaccio',
+    aliases: ['ice-spinner'],
+    resolvePostMove: (_input, result) => {
+      result.clearTerrain = true;
+      result.clearAllHazards = true;
+      result.clearAllScreens = true;
+      result.eventsIt.push(
+        'Vortighiaccio rimuove ogni Effetto di Campo e Campo (Terrain) attivo sul Campo di Lotta [p. 496].',
       );
     },
   },
@@ -1913,6 +2065,85 @@ const REGISTRY_ENTRIES: readonly MoveFormulaSpec[] = [
 export const MOVE_FORMULA_CANONICAL_IDS: ReadonlySet<string> = new Set(
   REGISTRY_ENTRIES.map((spec) => spec.id),
 );
+
+// Declarative post-move clear move-ID allowlists shared with Live Room validation
+// (`src/services/roomHelpers/combatValidation.ts`).
+export const CLEAR_ALL_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
+  'scacciabruma',
+  'defog',
+  'pulizie',
+  'tidy-up',
+  'vortighiaccio',
+  'ice-spinner',
+]);
+
+export const CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS: ReadonlySet<string> = new Set([
+  'scacciabruma',
+  'vortighiaccio',
+  'breccia',
+  'psicozanna',
+  'scatenatoro',
+]);
+
+/**
+ * Legacy and English aliases for screen-clearing moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS`.
+ */
+export const CLEAR_ALL_SCREENS_LEGACY_ALIASES: ReadonlySet<string> = new Set([
+  'defog',
+  'ice-spinner',
+  'brick-break',
+  'psychic-fangs',
+  'ira-funesta',
+  'raging-bull',
+]);
+
+export const CLEAR_ALL_SCREENS_MOVE_IDS: ReadonlySet<string> = new Set([
+  ...CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
+  ...CLEAR_ALL_SCREENS_LEGACY_ALIASES,
+]);
+
+export const CLEAR_DEFENDER_SCREENS_CANONICAL_MOVE_IDS: ReadonlySet<string> =
+  new Set(['breccia', 'psicozanna', 'scatenatoro']);
+
+export const CLEAR_DEFENDER_SCREENS_LEGACY_ALIASES: ReadonlySet<string> =
+  new Set(['brick-break', 'psychic-fangs', 'ira-funesta', 'raging-bull']);
+
+export const CLEAR_DEFENDER_SCREENS_MOVE_IDS: ReadonlySet<string> = new Set([
+  ...CLEAR_DEFENDER_SCREENS_CANONICAL_MOVE_IDS,
+  ...CLEAR_DEFENDER_SCREENS_LEGACY_ALIASES,
+]);
+
+export const CLEAR_ATTACKER_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
+  'rapigiro',
+  'rapid-spin',
+  'glitturbine',
+  'mortal-spin',
+]);
+
+export const CLEAR_TERRAIN_MOVE_IDS: ReadonlySet<string> = new Set([
+  'rapigiro',
+  'rapid-spin',
+  'scacciabruma',
+  'defog',
+  'glitturbine',
+  'mortal-spin',
+  'ferrorullo',
+  'steel-roller',
+  'vortighiaccio',
+  'ice-spinner',
+]);
+
+export const CLEAR_ALL_SUBSTITUTES_MOVE_IDS: ReadonlySet<string> = new Set([
+  'pulizie',
+  'tidy-up',
+]);
+
+export const CLEAR_DEFENDER_SHIELD_MOVE_IDS: ReadonlySet<string> = new Set([
+  'fintoattacco',
+  'feint',
+]);
 
 export const MOVE_FORMULA_REGISTRY: Readonly<Record<string, MoveFormulaSpec>> =
   Object.freeze(
@@ -2087,7 +2318,10 @@ export function resolveSpecialPostMoveEffects(
     clearAttackerHazards: false,
     clearAllHazards: false,
     clearAllScreens: false,
+    clearDefenderScreens: false,
     clearTerrain: false,
+    clearAllSubstitutes: false,
+    clearDefenderShield: false,
     clearAttackerTrapped: false,
     clearAttackerLeechSeed: false,
     resetAllStatModifiers: false,

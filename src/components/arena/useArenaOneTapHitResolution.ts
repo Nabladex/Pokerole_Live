@@ -1270,6 +1270,28 @@ export function useArenaOneTapHitResolution({
               nextBf.defenderScreens = [];
               nextBf.screenRoundsLeft = { attacker: {}, defender: {} };
               bfChanged = true;
+            } else if (postRes.clearDefenderScreens) {
+              nextBf.defenderScreens = [];
+              nextBf.screenRoundsLeft = {
+                attacker: { ...(nextBf.screenRoundsLeft?.attacker ?? {}) },
+                defender: {},
+              };
+              bfChanged = true;
+            }
+            if (postRes.clearAllSubstitutes) {
+              if ((nextAtk.substituteHp ?? 0) > 0) {
+                const clearedAtk: PokemonInstance = { ...nextAtk };
+                delete clearedAtk.substituteHp;
+                nextAtk = clearedAtk;
+              }
+              if ((nextTarget.substituteHp ?? 0) > 0) {
+                const clearedTarget: PokemonInstance = { ...nextTarget };
+                delete clearedTarget.substituteHp;
+                nextTarget = clearedTarget;
+              }
+            }
+            if (postRes.clearDefenderShield) {
+              void patchLiveBattle({ shieldActive: false });
             }
             if (postRes.addAttackerScreen) {
               const sc = postRes.addAttackerScreen;
@@ -2425,6 +2447,28 @@ export function useArenaOneTapHitResolution({
         nextBattlefield.defenderScreens = [];
         nextBattlefield.screenRoundsLeft = { attacker: {}, defender: {} };
         battlefieldChanged = true;
+      } else if (postRes.clearDefenderScreens) {
+        nextBattlefield.defenderScreens = [];
+        nextBattlefield.screenRoundsLeft = {
+          attacker: { ...(nextBattlefield.screenRoundsLeft?.attacker ?? {}) },
+          defender: {},
+        };
+        battlefieldChanged = true;
+      }
+      if (postRes.clearAllSubstitutes) {
+        if ((nextAttacker.substituteHp ?? 0) > 0) {
+          const clearedAtk: PokemonInstance = { ...nextAttacker };
+          delete clearedAtk.substituteHp;
+          nextAttacker = clearedAtk;
+        }
+        if ((nextDefender.substituteHp ?? 0) > 0) {
+          const clearedDef: PokemonInstance = { ...nextDefender };
+          delete clearedDef.substituteHp;
+          nextDefender = clearedDef;
+        }
+      }
+      if (postRes.clearDefenderShield) {
+        void patchLiveBattle({ shieldActive: false });
       }
       if (postRes.addAttackerScreen) {
         const sc = postRes.addAttackerScreen;

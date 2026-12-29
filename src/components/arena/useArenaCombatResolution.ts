@@ -547,6 +547,27 @@ export function useArenaCombatResolution({
       bfPatch.attackerScreens = [];
       bfPatch.defenderScreens = [];
       bfPatch.screenRoundsLeft = { attacker: {}, defender: {} };
+    } else if (postRes.clearDefenderScreens) {
+      bfPatch.defenderScreens = [];
+      bfPatch.screenRoundsLeft = {
+        attacker: { ...(activeBattlefield.screenRoundsLeft?.attacker ?? {}) },
+        defender: {},
+      };
+    }
+    if (postRes.clearAllSubstitutes) {
+      if ((nextAttacker.substituteHp ?? 0) > 0) {
+        const clearedAtk: PokemonInstance = { ...nextAttacker };
+        delete clearedAtk.substituteHp;
+        nextAttacker = clearedAtk;
+      }
+      if (nextDefender && (nextDefender.substituteHp ?? 0) > 0) {
+        const clearedDef: PokemonInstance = { ...nextDefender };
+        delete clearedDef.substituteHp;
+        nextDefender = clearedDef;
+      }
+    }
+    if (postRes.clearDefenderShield) {
+      void patchLiveBattle({ shieldActive: false });
     }
     if (postRes.setAttackerTailwindRounds && postRes.setAttackerTailwindRounds > 0) {
       bfPatch.attackerTailwindRounds = postRes.setAttackerTailwindRounds;

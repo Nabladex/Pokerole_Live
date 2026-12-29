@@ -2973,7 +2973,12 @@ export function resolveDamageRollWithDice(
       vulnerabilityExtraDamage = 2;
       dmg += vulnerabilityExtraDamage;
     }
-    if (!moveBypassesShields && input.shieldReduction && input.shieldReduction > 0) {
+    if (
+      !isVulnerableHit &&
+      !moveBypassesShields &&
+      input.shieldReduction &&
+      input.shieldReduction > 0
+    ) {
       shieldReductionApplied = input.shieldReduction;
       dmg = Math.max(0, dmg - shieldReductionApplied);
     }
@@ -4022,6 +4027,12 @@ export interface MultiHitSummary {
   totalMoveRecoil?: number;
   totalContactRecoil?: number;
   contactStatusLogs?: string[];
+  blockedByOutOfRange?: boolean;
+  outOfRangeReasonIt?: string;
+  isVulnerableHit?: boolean;
+  willSpent?: boolean;
+  willNoteIt?: string;
+  willWarningIt?: string;
 }
 
 export function resolveMultiHitAttack(
@@ -4043,6 +4054,45 @@ export function resolveMultiHitAttack(
   const contactStatusLogs: string[] = [];
   let currentAttacker: PokemonInstance = { ...baseDmgInput.attacker };
   let currentDefender: PokemonInstance = { ...baseDmgInput.defender };
+  const masterOverride = Boolean(
+    baseAccInput.masterOverride || baseDmgInput.masterOverride,
+  );
+  let isVulnerableHit = false;
+
+  // Corebook v3.0 ITA [p. 84, 87]: verifica Fuori Tiro prima di tirare i colpi Multi-Colpo
+  if (currentDefender.outOfRange) {
+    const oorCheck = checkOutOfRangeIntangibility(
+      currentDefender,
+      baseDmgInput.move,
+      { attacker: currentAttacker },
+    );
+    if (!oorCheck.canHit && !masterOverride) {
+      const reasonIt =
+        oorCheck.reasonIt ??
+        `${currentDefender.nickname} è Fuori Tiro (${currentDefender.outOfRange.moveNameIt}): ${baseDmgInput.move.nameIt} manca il bersaglio [p. 84].`;
+      return {
+        hitsAttempted: 1,
+        hitsLanded: 0,
+        totalDamage: 0,
+        perHitLogs: [reasonIt],
+        updatedDefender: currentDefender,
+        updatedAttacker: currentAttacker,
+        defenderFainted: currentDefender.currentHp <= 0,
+        attackerFainted: currentAttacker.currentHp <= 0,
+        blockedByOutOfRange: true,
+        outOfRangeReasonIt: reasonIt,
+        willSpent: false,
+        ...(baseDmgInput.move.costsWillPoint
+          ? {
+              willNoteIt: `${currentAttacker.nickname} non spende Punti Volontà per ${baseDmgInput.move.nameIt} (bersaglio Fuori Tiro [p. 82, 84]).`,
+            }
+          : {}),
+      };
+    }
+    if (oorCheck.isVulnerableHit && !masterOverride) {
+      isVulnerableHit = true;
+    }
+  }
   let currentDefenderModifiers: StatModifiers = {
     ...(baseDmgInput.defenderModifiers ?? {}),
   };
@@ -4411,6 +4461,25 @@ export function resolveMultiHitAttack(
     }
   }
 
+  // Corebook v3.0 ITA [p. 82]: spesa Punto Volontà su Mossa Multi-Colpo solo se almeno un colpo va a segno
+  let willSpent = false;
+  let willNoteIt: string | undefined;
+  let willWarningIt: string | undefined;
+  if (baseDmgInput.move.costsWillPoint) {
+    if (hitsLanded <= 0) {
+      willNoteIt = `${currentAttacker.nickname} non spende Punti Volontà per ${baseDmgInput.move.nameIt} (nessun colpo andato a segno [p. 82]).`;
+    } else if (currentAttacker.currentWill > 0) {
+      const spendRes = spendMoveWillPoint(currentAttacker, baseDmgInput.move);
+      currentAttacker = spendRes.updatedPokemon;
+      willSpent = spendRes.spent;
+      willNoteIt = spendRes.noteIt;
+    } else if (masterOverride) {
+      willWarningIt = `⚠️ Override Master: ${currentAttacker.nickname} attiva ${baseDmgInput.move.nameIt} con 0 PV (Costo Punto Volontà ignorato [p. 82]).`;
+    } else {
+      willWarningIt = `⚠️ ${currentAttacker.nickname} ha 0 Punti Volontà per ${baseDmgInput.move.nameIt} (Override Master disponibile [p. 82]).`;
+    }
+  }
+
   return {
     hitsAttempted,
     hitsLanded,
@@ -4420,6 +4489,10 @@ export function resolveMultiHitAttack(
     updatedAttacker: currentAttacker,
     defenderFainted: currentDefender.currentHp <= 0,
     attackerFainted: currentAttacker.currentHp <= 0,
+    ...(isVulnerableHit ? { isVulnerableHit: true } : {}),
+    ...(baseDmgInput.move.costsWillPoint ? { willSpent } : {}),
+    ...(willNoteIt ? { willNoteIt } : {}),
+    ...(willWarningIt ? { willWarningIt } : {}),
     ...(Object.keys(accumulatedDefenderStatBoosts).length > 0
       ? { defenderStatBoosts: accumulatedDefenderStatBoosts }
       : {}),
@@ -5204,7 +5277,10 @@ export interface PostMoveEffectsResult {
   clearAttackerHazards?: boolean;
   clearAllHazards?: boolean;
   clearAllScreens?: boolean;
+  clearDefenderScreens?: boolean;
   clearTerrain?: boolean;
+  clearAllSubstitutes?: boolean;
+  clearDefenderShield?: boolean;
   clearAttackerTrapped?: boolean;
   clearAttackerLeechSeed?: boolean;
   resetAllStatModifiers?: boolean;
@@ -5670,6 +5746,7 @@ export function resolvePostMoveEffects(
     attackerTypes: input.attackerTypes,
     defenderTypes: input.defenderTypes,
     attackerMaxHp: input.attackerMaxHp,
+    terrain: input.terrain,
     attackerTransform: input.attackerTransform,
     defenderTransform: input.defenderTransform,
     rng: input.rng,
@@ -6025,7 +6102,10 @@ export function resolvePostMoveEffects(
     ...(specialPost.clearAttackerHazards ? { clearAttackerHazards: true } : {}),
     ...(specialPost.clearAllHazards ? { clearAllHazards: true } : {}),
     ...(specialPost.clearAllScreens ? { clearAllScreens: true } : {}),
+    ...(specialPost.clearDefenderScreens ? { clearDefenderScreens: true } : {}),
     ...(specialPost.clearTerrain ? { clearTerrain: true } : {}),
+    ...(specialPost.clearAllSubstitutes ? { clearAllSubstitutes: true } : {}),
+    ...(specialPost.clearDefenderShield ? { clearDefenderShield: true } : {}),
     ...(specialPost.clearAttackerTrapped ? { clearAttackerTrapped: true } : {}),
     ...(specialPost.clearAttackerLeechSeed ? { clearAttackerLeechSeed: true } : {}),
     ...(specialPost.resetAllStatModifiers ? { resetAllStatModifiers: true } : {}),
@@ -6710,6 +6790,16 @@ const OUT_OF_RANGE_BYPASS_NO_VULNERABILITY: ReadonlySet<string> = new Set([
   'sonicboom',
   'sonic-boom',
   'sonic boom',
+  // Corebook v3.0 ITA [p. 463]: Primopulsar colpisce bersagli Fuori Tiro senza Vulnerabilità
+  'primopulsar',
+  'origin-pulse',
+  'origin pulse',
+  // Corebook v3.0 ITA [p. 537]: Spade Telluriche colpisce bersagli Fuori Tiro senza Vulnerabilità
+  'spade-telluriche',
+  'spade telluriche',
+  'spadetelluriche',
+  'precipice-blades',
+  'precipice blades',
 ]);
 
 const ZONE_LABELS_IT: Record<OutOfRangeZone, string> = {

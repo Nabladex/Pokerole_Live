@@ -519,6 +519,23 @@ export function PlayerArenaShell({
         clampedHits,
         data.typeChart,
       );
+      if (res.blockedByOutOfRange) {
+        logCombatEvent(
+          'attack',
+          `🕳️ ${
+            res.outOfRangeReasonIt ??
+            `${defender.nickname} è Fuori Tiro: Multi-Colpo ${selectedMove.nameIt} manca il bersaglio!`
+          }`,
+        );
+        incrementCombatantActions(attackerRefId, 'attacker', res.hitsAttempted);
+        return;
+      }
+      if (res.isVulnerableHit && defender.outOfRange) {
+        logCombatEvent(
+          'attack',
+          `⚠️ Vulnerabilità! ${defender.nickname} (${defender.outOfRange.moveNameIt}) è vulnerabile a ${selectedMove.nameIt}: nessuna Reazione, ignora Scudi, Ripari e Schermi, +2 Danni Extra [p. 87].`,
+        );
+      }
       if (
         res.hitsLanded > 0 &&
         shouldConsumeTeraFirstMove({
@@ -566,11 +583,7 @@ export function PlayerArenaShell({
 
       if (selectedMove.costsWillPoint) {
         const localizedMoveName = getLocalizedMoveName(selectedMove, lang);
-        if (nextAttacker.currentWill > 0) {
-          nextAttacker = {
-            ...nextAttacker,
-            currentWill: nextAttacker.currentWill - 1,
-          };
+        if (res.willSpent) {
           attackerChanged = true;
           setWillSpentForRoll(true);
           extraNotes.push(
@@ -579,13 +592,15 @@ export function PlayerArenaShell({
               move: localizedMoveName,
             }),
           );
-        } else {
+        } else if (res.willWarningIt) {
           extraNotes.push(
             t('playerArena.shell.moveNoWillNote', {
               pokemon: nextAttacker.nickname,
               move: localizedMoveName,
             }),
           );
+        } else if (res.willNoteIt) {
+          extraNotes.push(res.willNoteIt);
         }
       }
 
@@ -766,6 +781,31 @@ export function PlayerArenaShell({
           bfPatch.attackerScreens = [];
           bfPatch.defenderScreens = [];
           bfPatch.screenRoundsLeft = { attacker: {}, defender: {} };
+        } else if (postRes.clearDefenderScreens) {
+          bfPatch.defenderScreens = [];
+          bfPatch.screenRoundsLeft = {
+            attacker: {
+              ...(activeBattlefield.screenRoundsLeft?.attacker ?? {}),
+            },
+            defender: {},
+          };
+        }
+        if (postRes.clearAllSubstitutes) {
+          if ((nextAttacker.substituteHp ?? 0) > 0) {
+            const clearedAtk: PokemonInstance = { ...nextAttacker };
+            delete clearedAtk.substituteHp;
+            nextAttacker = clearedAtk;
+            attackerChanged = true;
+          }
+          if ((nextDefender.substituteHp ?? 0) > 0) {
+            const clearedDef: PokemonInstance = { ...nextDefender };
+            delete clearedDef.substituteHp;
+            nextDefender = clearedDef;
+            defenderChanged = true;
+          }
+        }
+        if (postRes.clearDefenderShield) {
+          patchLiveBattle({ shieldActive: false });
         }
         if (
           postRes.addAttackerScreen &&
