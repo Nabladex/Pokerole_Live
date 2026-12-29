@@ -10,6 +10,7 @@ import {
   isDamageImmunityBypassAbility,
   isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
+  isImmuneToRecoilDamage,
   normalizeAbilityId,
   resolveIceFaceShieldDamage,
   resolvePostRollAbilityDamageModifiers,
@@ -2471,6 +2472,9 @@ export function calculateDamagePool(
   ) {
     abilityBonus += 1;
   }
+  if (attackerAb === 'bolladacqua' && effectiveMoveType === 'Water') {
+    abilityBonus += 2;
+  }
   // Corebook v3.0 ambiguity: [p. 84] states Antiproiettile (Bulletproof) stops projectile
   // moves entirely, whereas [p. 555] reduces damage by 1. Preserved as -1 die here so
   // Masters can apply their preferred table ruling via manual override.
@@ -3180,13 +3184,17 @@ export function resolveDamageRollWithDice(
   if (attackerMagicGuard) {
     contactRecoilToAttacker = 0;
   }
+  const attackerRecoilImmune =
+    !input.masterOverride &&
+    isImmuneToRecoilDamage(input.attacker, rollAttackerResolved.fieldContext);
   const lifeOrbApplies =
     Boolean(attackerHeld?.lifeOrb) && !(isFixedDamage && dmg === 0);
   let lifeOrbRecoilToAttacker: number | undefined;
   let lifeOrbNote: string | undefined;
   if (lifeOrbApplies) {
-    if (attackerMagicGuard) {
-      lifeOrbNote = 'Assorbisfera: danno da Contraccolpo bloccato da Magicscudo!';
+    if (attackerRecoilImmune) {
+      const recoilBlockLabel = attackerMagicGuard ? 'Magicscudo' : 'Testadura';
+      lifeOrbNote = `Assorbisfera: danno da Contraccolpo bloccato da ${recoilBlockLabel}!`;
     } else if (rolledSuccesses > 0) {
       const recoil = rollRecoilDamage(rolledSuccesses, rng);
       lifeOrbRecoilToAttacker = recoil.recoilDamage;
@@ -3923,11 +3931,13 @@ export interface MoveRecoilInput {
   fieldContext?: AbilityFieldContext;
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
   battleContext?: BattleResolutionContext;
+  masterOverride?: boolean;
 }
 
 export interface MoveRecoilResult {
   triggered: boolean;
   blockedByMagicGuard: boolean;
+  blockedByAbilityId?: 'magic-guard' | 'testadura';
   diceCount: number;
   roll: DiceRollResult | null;
   recoilDamage: number;
@@ -3977,20 +3987,36 @@ export function resolveMoveRecoilDamage(
     createBattleResolutionContext({
       activePokemon: input.activePokemon,
       fieldContext: input.fieldContext,
+      masterOverride: input.masterOverride,
     });
   const attackerFieldCtx = recoilBattleCtx.forSubject(
     attacker,
     input.fieldContext ?? recoilBattleCtx.baseFieldContext,
   );
-  if (isImmuneToIndirectDamage(attacker, attackerFieldCtx)) {
+  const effectiveMasterOverride = Boolean(
+    input.masterOverride ??
+      input.fieldContext?.masterOverride ??
+      recoilBattleCtx.masterOverride,
+  );
+  if (
+    !effectiveMasterOverride &&
+    isImmuneToRecoilDamage(attacker, attackerFieldCtx)
+  ) {
+    const blockedAb =
+      getEffectiveAbilityId(attacker, attackerFieldCtx) === 'testadura'
+        ? 'testadura'
+        : 'magic-guard';
+    const abilityLabel =
+      blockedAb === 'testadura' ? 'Testadura' : 'Magicscudo';
     return {
       triggered: true,
-      blockedByMagicGuard: true,
+      blockedByMagicGuard: blockedAb === 'magic-guard',
+      blockedByAbilityId: blockedAb,
       diceCount,
       roll: null,
       recoilDamage: 0,
       notes: [
-        `${attacker.nickname}: danno da Contraccolpo bloccato da Magicscudo!`,
+        `${attacker.nickname}: danno da Contraccolpo bloccato da ${abilityLabel}!`,
       ],
     };
   }
@@ -4321,6 +4347,7 @@ export function resolveMultiHitAttack(
         currentAttacker,
         baseDmgInput.fieldContext,
       ),
+      masterOverride: baseDmgInput.masterOverride,
     });
     if (moveRecoil.recoilDamage > 0) {
       currentAttacker = {

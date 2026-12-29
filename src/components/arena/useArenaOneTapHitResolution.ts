@@ -1055,13 +1055,21 @@ export function useArenaOneTapHitResolution({
             move: selectedMove,
             damageResult: targetDmgRoll,
             attacker: nextAtk,
+            activePokemon: collectActiveBattlefieldPokemon({
+              allActiveIds: battleSides.allActiveIds,
+              combatantsById,
+              fallback: [nextAtk, nextTarget],
+            }),
           });
           if (moveRecoil.recoilDamage > 0) {
             targetRecoil += moveRecoil.recoilDamage;
           }
           if (moveRecoil.notes.length > 0) {
             for (const recoilNote of moveRecoil.notes) {
-              if (!moveRecoil.blockedByMagicGuard || !batchNotes.includes(recoilNote)) {
+              if (
+                !(moveRecoil.blockedByMagicGuard || moveRecoil.blockedByAbilityId) ||
+                !batchNotes.includes(recoilNote)
+              ) {
                 batchNotes.push(recoilNote);
               }
             }
@@ -2080,6 +2088,7 @@ export function useArenaOneTapHitResolution({
         move: selectedMove,
         damageResult: resolvedDamage,
         attacker: nextAttacker,
+        activePokemon: singleActivePokemon,
       });
       if (moveRecoil.recoilDamage > 0) {
         recoilTotal += moveRecoil.recoilDamage;

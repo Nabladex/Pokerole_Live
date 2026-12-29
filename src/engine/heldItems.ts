@@ -1,6 +1,12 @@
 import { getOwnRecordValue } from '../utils/recordGuards';
 import type { ChanceRollResult } from './dice';
-import { WEATHER_ROCK_BONUS_ROUNDS } from './abilityWeatherCore';
+import {
+  getRawEffectiveAbilityId,
+  isFullEffectBypassAbility,
+  WEATHER_ROCK_BONUS_ROUNDS,
+  type AbilityFieldContext,
+  type AbilitySource,
+} from './abilityWeatherCore';
 import { calculateBaseStats } from './baseStats';
 import {
   MAX_BATTLE_HEAL_PER_ROUND,
@@ -1132,15 +1138,40 @@ export function checkClearAmuletStatDropBlock(
   defender: Pick<
     PokemonInstance,
     'nickname' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle'
-  >,
+  > &
+    Partial<Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>>,
   options?: {
     isSelfInflicted?: boolean;
     itemsMap?: Record<string, ItemData>;
     masterOverride?: boolean;
+    attacker?: AbilitySource | null;
+    fieldContext?: AbilityFieldContext;
   },
 ): { blocked: boolean; blockedReason?: string } {
   if (options?.masterOverride || options?.isSelfInflicted) {
     return { blocked: false };
+  }
+  if (options?.attacker) {
+    const rawDefAb = getRawEffectiveAbilityId(
+      defender.volatileAbilityId || defender.abilityId,
+    );
+    const attackerFieldCtx: AbilityFieldContext | undefined =
+      rawDefAb === 'gas-reagente'
+        ? { opponents: [rawDefAb] }
+        : options.fieldContext?.opponents?.some(
+              (opp) =>
+                opp !== options.attacker &&
+                getRawEffectiveAbilityId(opp) === 'gas-reagente',
+            )
+          ? {
+              opponents: options.fieldContext.opponents.filter(
+                (opp) => opp !== options.attacker,
+              ),
+            }
+          : undefined;
+    if (isFullEffectBypassAbility(options.attacker, attackerFieldCtx)) {
+      return { blocked: false };
+    }
   }
   if (!isHeldItemActive(defender) || defender.itemConsumedInBattle) {
     return { blocked: false };

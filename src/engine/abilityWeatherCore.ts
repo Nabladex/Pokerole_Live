@@ -175,6 +175,8 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   'delta-stream': 'flusso-delta',
   'sticky-hold': 'antifurto',
   'quick-feet': 'piedisvelti',
+  'rock-head': 'testadura',
+  'water-bubble': 'bolladacqua',
 };
 
 export type AbilitySource =
@@ -266,6 +268,47 @@ export function isImmuneToIndirectDamage(
   fieldContext?: AbilityFieldContext,
 ): boolean {
   return getEffectiveAbilityId(source, fieldContext) === 'magic-guard';
+}
+
+/**
+ * Corebook v3.0 ITA [p. 85, 132, 593]:
+ * Magiscudo (magic-guard) and Testadura (rock-head) block Contraccolpo recoil
+ * damage (from recoil moves and Assorbisfera). Respects opposing Gas Reagente
+ * via `fieldContext`. Unlike `isImmuneToIndirectDamage`, Testadura does NOT
+ * block contact damage (Cartavetro/Spineferrate/Bitorzolelmo), weather,
+ * hazards, or status ticks.
+ */
+export function isImmuneToRecoilDamage(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  const ab = getEffectiveAbilityId(source, fieldContext);
+  return ab === 'magic-guard' || ab === 'testadura';
+}
+
+export type AbilityBypassScope = 'damage-immunity' | 'full-effect';
+
+/**
+ * Corebook v3.0 [p. 580, 584, 592]:
+ * - Rompiforma (mold-breaker) ignores damage-blocking immunities only.
+ * - Teravolt and Piroturbina (turboblaze) ignore both damage-blocking immunities
+ *   and non-immunity defensive/status/stat abilities.
+ * Respects opposing Gas Reagente [p. 566] when `fieldContext` is supplied.
+ */
+export function isDamageImmunityBypassAbility(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  const ab = getEffectiveAbilityId(source, fieldContext);
+  return ab === 'mold-breaker' || ab === 'teravolt' || ab === 'turboblaze';
+}
+
+export function isFullEffectBypassAbility(
+  source?: AbilitySource,
+  fieldContext?: AbilityFieldContext,
+): boolean {
+  const ab = getEffectiveAbilityId(source, fieldContext);
+  return ab === 'teravolt' || ab === 'turboblaze';
 }
 
 export const WEATHER_ROCK_BONUS_ROUNDS = 3;

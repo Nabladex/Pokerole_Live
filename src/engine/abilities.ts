@@ -22,8 +22,12 @@ import {
   getWeatherRockBonusRoundsFromItemId,
   hasAbility,
   isAbilitySuppressedByNeutralizingGas,
+  isDamageImmunityBypassAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
+  isImmuneToRecoilDamage,
   normalizeAbilityId,
+  type AbilityBypassScope,
   type AbilityFieldContext,
   type AbilitySource,
 } from './abilityWeatherCore';
@@ -39,8 +43,12 @@ export {
   getEffectiveAbilityId,
   hasAbility,
   isAbilitySuppressedByNeutralizingGas,
+  isDamageImmunityBypassAbility,
+  isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
+  isImmuneToRecoilDamage,
   normalizeAbilityId,
+  type AbilityBypassScope,
   type AbilityFieldContext,
   type AbilitySource,
 };
@@ -183,31 +191,6 @@ export const UNIGNORABLE_BY_MOLD_BREAKER = new Set([
   'prism-armor',
   'spettroguardia',
 ]);
-
-export type AbilityBypassScope = 'damage-immunity' | 'full-effect';
-
-/**
- * Corebook v3.0 [p. 580, 584, 592]:
- * - Rompiforma (mold-breaker) ignores damage-blocking immunities only.
- * - Teravolt and Piroturbina (turboblaze) ignore both damage-blocking immunities
- *   and non-immunity defensive/status/stat abilities.
- * Respects opposing Gas Reagente [p. 566] when `fieldContext` is supplied.
- */
-export function isDamageImmunityBypassAbility(
-  source?: AbilitySource,
-  fieldContext?: AbilityFieldContext,
-): boolean {
-  const ab = getEffectiveAbilityId(source, fieldContext);
-  return ab === 'mold-breaker' || ab === 'teravolt' || ab === 'turboblaze';
-}
-
-export function isFullEffectBypassAbility(
-  source?: AbilitySource,
-  fieldContext?: AbilityFieldContext,
-): boolean {
-  const ab = getEffectiveAbilityId(source, fieldContext);
-  return ab === 'teravolt' || ab === 'turboblaze';
-}
 
 /**
  * Returns the defender's effective ability ID after accounting for opposing
@@ -1816,6 +1799,7 @@ export interface PostRollAbilityDamageResult {
  * - Multisquame (multiscale) [p. 575]: -1 final damage at full HP on Physical/Special moves.
  * - Spettroguardia (spettroguardia) [p. 589]: -2 final damage at full HP on Physical/Special moves (unignorable).
  * - Antifuoco (antifuoco) [p. 555]: -2 final damage on Fire moves.
+ * - Bolladacqua (bolladacqua) [p. 557]: -1 final damage on Fire moves.
  * - Pellearsa (dry-skin) [p. 578]: +1 final damage on Fire moves.
  * - Sale Purificante (sale-purificante) [p. 585]: -3 final damage on Ghost moves.
  */
@@ -1877,6 +1861,9 @@ export function resolvePostRollAbilityDamageModifiers(
   } else if (defAb === 'antifuoco' && moveType === 'Fire') {
     delta -= 2;
     tags.push('(−2 Antifuoco)');
+  } else if (defAb === 'bolladacqua' && moveType === 'Fire') {
+    delta -= 1;
+    tags.push('(−1 Bolladacqua)');
   } else if (defAb === 'dry-skin' && moveType === 'Fire') {
     delta += 1;
     tags.push('(+1 Pellearsa)');
@@ -2236,6 +2223,27 @@ export function isImmuneToPowderMove(
   options?: PowderImmunityOptions,
 ): boolean {
   if (!pokemon && !species) return false;
+  const rawDefAb = pokemon ? getRawEffectiveAbilityId(pokemon) : '';
+  const attackerFieldCtx: AbilityFieldContext | undefined =
+    options?.attacker
+      ? rawDefAb === 'gas-reagente'
+        ? { opponents: [pokemon!] }
+        : options.fieldContext?.opponents?.some(
+              (opp) =>
+                opp !== options.attacker &&
+                getRawEffectiveAbilityId(opp) === 'gas-reagente',
+            )
+          ? {
+              opponents: options.fieldContext.opponents.filter(
+                (opp) => opp !== options.attacker,
+              ),
+            }
+          : undefined
+      : undefined;
+  const bypassesAllPowderImmunities = Boolean(
+    options?.attacker &&
+      isFullEffectBypassAbility(options.attacker, attackerFieldCtx),
+  );
   const transform = options?.activeTransform;
   const activeTeraType =
     transform &&
@@ -2246,7 +2254,7 @@ export function isImmuneToPowderMove(
   const activeTypes: readonly string[] = activeTeraType
     ? [activeTeraType]
     : (species?.types ?? []);
-  if (activeTypes.includes('Grass')) {
+  if (!bypassesAllPowderImmunities && activeTypes.includes('Grass')) {
     return true;
   }
   if (pokemon) {
@@ -2263,6 +2271,7 @@ export function isImmuneToPowderMove(
     }
   }
   if (
+    !bypassesAllPowderImmunities &&
     pokemon?.heldItem &&
     !pokemon.itemKnockedOff &&
     !pokemon.itemConsumedInBattle
