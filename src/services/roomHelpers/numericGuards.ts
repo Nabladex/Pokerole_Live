@@ -30,6 +30,26 @@ export const MAX_MOXIE_STACKS = 6;
 export const MIN_INITIATIVE_VALUE = -99;
 export const MAX_INITIATIVE_VALUE = 999;
 
+export const MAX_MAP_TOKEN_HP = 999;
+export const MAX_MAP_TOKEN_WILL = 99;
+export const MAX_COMBAT_ROUND = 999;
+export const MAX_COMBAT_ACTIONS = 99;
+
+export const MIN_CONTEST_ROUNDS = 1;
+export const MAX_CONTEST_ROUNDS = 10;
+export const MIN_CONTEST_SOCIAL_STAT = 1;
+export const MAX_CONTEST_SOCIAL_STAT = 5;
+export const MIN_CONTEST_PERFORM_SKILL = 0;
+export const MAX_CONTEST_PERFORM_SKILL = 5;
+export const MIN_CONTEST_CROWD_HYPE = 0;
+export const MAX_CONTEST_CROWD_HYPE = 5;
+export const MAX_CONTEST_APPEAL_DICE_POOL = 50;
+export const MAX_CONTEST_JAM_APPLIED = 10;
+export const MIN_CONTEST_CROWD_BONUS = 0;
+export const MAX_CONTEST_CROWD_BONUS = 20;
+export const MIN_CONTEST_SCORE = 0;
+export const MAX_CONTEST_SCORE = 999;
+
 export const MAX_DICE_POOL_RESULT = 50;
 const MIN_ROLL_NUMBER = -999;
 const MAX_ROLL_NUMBER = 999;

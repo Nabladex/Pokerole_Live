@@ -25,6 +25,13 @@ import {
   sanitizeImageUrl,
 } from '../../utils/mapImage';
 import { getOwnRecordValue } from '../../utils/recordGuards';
+import {
+  MAX_COMBAT_ROUND,
+  MAX_INITIATIVE_VALUE,
+  MAX_MAP_TOKEN_HP,
+  MAX_MAP_TOKEN_WILL,
+  MIN_INITIATIVE_VALUE,
+} from './numericGuards';
 import { isSafeRecordKey } from './shared';
 
 const SAFE_MAP_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -463,12 +470,18 @@ export function normalizeToken(raw: unknown): MapToken | null {
       : 'ally';
   const maxHp =
     typeof obj.maxHp === 'number' && Number.isFinite(obj.maxHp)
-      ? Math.max(1, Math.round(obj.maxHp))
+      ? Math.max(1, Math.min(MAX_MAP_TOKEN_HP, Math.round(obj.maxHp)))
       : 6;
   const currentHp =
     typeof obj.currentHp === 'number' && Number.isFinite(obj.currentHp)
       ? Math.max(0, Math.min(maxHp, Math.round(obj.currentHp)))
       : maxHp;
+  const maxWill =
+    typeof obj.maxWill === 'number' &&
+    Number.isFinite(obj.maxWill) &&
+    obj.maxWill > 0
+      ? Math.max(1, Math.min(MAX_MAP_TOKEN_WILL, Math.round(obj.maxWill)))
+      : undefined;
   const statuses = Array.isArray(obj.statuses)
     ? obj.statuses.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
     : [];
@@ -519,13 +532,13 @@ export function normalizeToken(raw: unknown): MapToken | null {
         : 1,
     currentHp,
     maxHp,
-    ...(typeof obj.maxWill === 'number' && Number.isFinite(obj.maxWill) && obj.maxWill > 0
+    ...(maxWill !== undefined
       ? {
-          maxWill: Math.max(1, Math.round(obj.maxWill)),
+          maxWill,
           currentWill:
             typeof obj.currentWill === 'number' && Number.isFinite(obj.currentWill)
-              ? Math.max(0, Math.min(Math.max(1, Math.round(obj.maxWill)), Math.round(obj.currentWill)))
-              : Math.max(1, Math.round(obj.maxWill)),
+              ? Math.max(0, Math.min(maxWill, Math.round(obj.currentWill)))
+              : maxWill,
         }
       : {}),
     movementCells:
@@ -534,7 +547,10 @@ export function normalizeToken(raw: unknown): MapToken | null {
         : 4,
     initiative:
       typeof obj.initiative === 'number' && Number.isFinite(obj.initiative)
-        ? Math.round(obj.initiative)
+        ? Math.max(
+            MIN_INITIATIVE_VALUE,
+            Math.min(MAX_INITIATIVE_VALUE, Math.round(obj.initiative)),
+          )
         : 10,
     statuses,
     ...(typeof obj.auraRadiusCells === 'number' &&
@@ -764,7 +780,7 @@ export function normalizeRoomMapState(raw: unknown): RoomMapState {
       : {}),
     round:
       typeof obj.round === 'number' && Number.isFinite(obj.round)
-        ? Math.max(1, Math.round(obj.round))
+        ? Math.max(1, Math.min(MAX_COMBAT_ROUND, Math.round(obj.round)))
         : 1,
     ping: normalizePing(obj.ping),
     updatedAt:
@@ -1505,7 +1521,7 @@ export function applyAdvanceMapTurn(
 
   const safeRound =
     typeof state.round === 'number' && Number.isFinite(state.round)
-      ? Math.max(1, Math.round(state.round))
+      ? Math.max(1, Math.min(MAX_COMBAT_ROUND, Math.round(state.round)))
       : 1;
   const currentIdx = state.activeTurnTokenId
     ? sorted.findIndex((t) => t.id === state.activeTurnTokenId)
@@ -1525,7 +1541,7 @@ export function applyAdvanceMapTurn(
   return {
     ...state,
     activeTurnTokenId: nextToken?.id ?? null,
-    round: wrapped ? safeRound + 1 : safeRound,
+    round: wrapped ? Math.min(MAX_COMBAT_ROUND, safeRound + 1) : safeRound,
     updatedAt: now,
   };
 }

@@ -52,8 +52,26 @@ import type {
   WeatherId,
 } from '../../types';
 import {
+  MAX_COMBAT_ACTIONS,
+  MAX_COMBAT_ROUND,
+  MAX_CONTEST_APPEAL_DICE_POOL,
+  MAX_CONTEST_CROWD_BONUS,
+  MAX_CONTEST_CROWD_HYPE,
+  MAX_CONTEST_JAM_APPLIED,
+  MAX_CONTEST_PERFORM_SKILL,
+  MAX_CONTEST_ROUNDS,
+  MAX_CONTEST_SCORE,
+  MAX_CONTEST_SOCIAL_STAT,
+  MAX_INITIATIVE_VALUE,
   MAX_LIVE_BATTLE_EXTRA_DICE,
   MAX_TAILWIND_ROUNDS,
+  MIN_CONTEST_CROWD_BONUS,
+  MIN_CONTEST_CROWD_HYPE,
+  MIN_CONTEST_PERFORM_SKILL,
+  MIN_CONTEST_ROUNDS,
+  MIN_CONTEST_SCORE,
+  MIN_CONTEST_SOCIAL_STAT,
+  MIN_INITIATIVE_VALUE,
   MIN_LIVE_BATTLE_EXTRA_DICE,
   clampFiniteInt,
   clampNonNegativeInt,
@@ -691,11 +709,14 @@ export function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
     typeof e.awaitingNextRoundInitiative === 'boolean'
       ? e.awaitingNextRoundInitiative
       : undefined;
-  const initiativeTieBreaker =
-    typeof e.initiativeTieBreaker === 'number' &&
-    Number.isFinite(e.initiativeTieBreaker)
-      ? e.initiativeTieBreaker
-      : undefined;
+  const initiativeTieBreaker = isFiniteNumber(e.initiativeTieBreaker)
+    ? clampFiniteInt(
+        e.initiativeTieBreaker,
+        MIN_INITIATIVE_VALUE,
+        MAX_INITIATIVE_VALUE,
+        0,
+      )
+    : undefined;
   return {
     refId: e.refId,
     ...(ownerId !== undefined ? { ownerId } : {}),
@@ -704,11 +725,25 @@ export function normalizeTurnEntry(raw: unknown): CombatantTurnEntry | null {
         ? e.displayName
         : e.refId,
     side: e.side === 'foes' ? 'foes' : 'players',
-    baseInitiative: isFiniteNumber(e.baseInitiative) ? e.baseInitiative : 0,
-    initiativeDie: isFiniteNumber(e.initiativeDie) ? e.initiativeDie : 1,
-    initiativeTotal: isFiniteNumber(e.initiativeTotal) ? e.initiativeTotal : 1,
-    actionsUsed: sanitizeNonNegativeFiniteInt(e.actionsUsed),
-    switchesUsedThisRound: sanitizeNonNegativeFiniteInt(e.switchesUsedThisRound),
+    baseInitiative: clampFiniteInt(
+      e.baseInitiative,
+      MIN_INITIATIVE_VALUE,
+      MAX_INITIATIVE_VALUE,
+      0,
+    ),
+    initiativeDie: clampFiniteInt(e.initiativeDie, 0, MAX_INITIATIVE_VALUE, 1),
+    initiativeTotal: clampFiniteInt(
+      e.initiativeTotal,
+      MIN_INITIATIVE_VALUE,
+      MAX_INITIATIVE_VALUE,
+      1,
+    ),
+    actionsUsed: clampNonNegativeInt(e.actionsUsed, MAX_COMBAT_ACTIONS, 0),
+    switchesUsedThisRound: clampNonNegativeInt(
+      e.switchesUsedThisRound,
+      MAX_COMBAT_ACTIONS,
+      0,
+    ),
     turnCompleted: Boolean(e.turnCompleted),
     delayed: Boolean(e.delayed),
     ...(awaitingNextRoundInitiative !== undefined
@@ -724,7 +759,12 @@ export function normalizeTurnTracker(
   raw: unknown,
   fallbackRound = 1,
 ): TurnTrackerState {
-  const base = createDefaultTurnTracker(fallbackRound);
+  const safeFallbackRound = sanitizePositiveInt(
+    fallbackRound,
+    1,
+    MAX_COMBAT_ROUND,
+  );
+  const base = createDefaultTurnTracker(safeFallbackRound);
   if (!raw || typeof raw !== 'object') return base;
   const r = raw as Partial<TurnTrackerState>;
   const entries = Array.isArray(r.entries)
@@ -734,7 +774,7 @@ export function normalizeTurnTracker(
     : [];
   const round =
     isFiniteNumber(r.round) && r.round >= 1
-      ? Math.floor(r.round)
+      ? Math.min(MAX_COMBAT_ROUND, Math.floor(r.round))
       : base.round;
   const activeTurnRefId =
     typeof r.activeTurnRefId === 'string' && r.activeTurnRefId.trim().length > 0
@@ -1064,7 +1104,7 @@ export function normalizeArenaState(
 ): ArenaState {
   const base = createEmptyArenaState();
   if (!raw || typeof raw !== 'object') return base;
-  const round = sanitizePositiveInt(raw.round, 1);
+  const round = sanitizePositiveInt(raw.round, 1, MAX_COMBAT_ROUND);
   const activeNpcTrainerId =
     typeof raw.activeNpcTrainerId === 'string' &&
     raw.activeNpcTrainerId.trim().length > 0
@@ -1094,8 +1134,16 @@ export function normalizeArenaState(
     attackerId,
     defenderId,
     round,
-    attackerActionNumber: sanitizePositiveInt(raw.attackerActionNumber, 1),
-    defenderActionNumber: sanitizePositiveInt(raw.defenderActionNumber, 1),
+    attackerActionNumber: sanitizePositiveInt(
+      raw.attackerActionNumber,
+      1,
+      MAX_COMBAT_ACTIONS,
+    ),
+    defenderActionNumber: sanitizePositiveInt(
+      raw.defenderActionNumber,
+      1,
+      MAX_COMBAT_ACTIONS,
+    ),
     attackerModifiers: sanitizeStatModifiers(raw.attackerModifiers),
     defenderModifiers: sanitizeStatModifiers(raw.defenderModifiers),
     attackerModifierChannels: sanitizeDetailedStatModifiers(
@@ -1645,11 +1693,36 @@ function normalizeContestParticipant(
     ? (raw.socialStats as Record<string, unknown>)
     : {};
   const socialStats: Record<ContestCategory, number> = {
-    tough: normalizeFiniteInt(rawSocial.tough, 1, 1),
-    cool: normalizeFiniteInt(rawSocial.cool, 1, 1),
-    beauty: normalizeFiniteInt(rawSocial.beauty, 1, 1),
-    cute: normalizeFiniteInt(rawSocial.cute, 1, 1),
-    clever: normalizeFiniteInt(rawSocial.clever, 1, 1),
+    tough: clampFiniteInt(
+      rawSocial.tough,
+      MIN_CONTEST_SOCIAL_STAT,
+      MAX_CONTEST_SOCIAL_STAT,
+      1,
+    ),
+    cool: clampFiniteInt(
+      rawSocial.cool,
+      MIN_CONTEST_SOCIAL_STAT,
+      MAX_CONTEST_SOCIAL_STAT,
+      1,
+    ),
+    beauty: clampFiniteInt(
+      rawSocial.beauty,
+      MIN_CONTEST_SOCIAL_STAT,
+      MAX_CONTEST_SOCIAL_STAT,
+      1,
+    ),
+    cute: clampFiniteInt(
+      rawSocial.cute,
+      MIN_CONTEST_SOCIAL_STAT,
+      MAX_CONTEST_SOCIAL_STAT,
+      1,
+    ),
+    clever: clampFiniteInt(
+      rawSocial.clever,
+      MIN_CONTEST_SOCIAL_STAT,
+      MAX_CONTEST_SOCIAL_STAT,
+      1,
+    ),
   };
   return {
     id:
@@ -1664,13 +1737,33 @@ function normalizeContestParticipant(
       : {}),
     ownerName: typeof raw.ownerName === 'string' ? raw.ownerName : '',
     socialStats,
-    performSkill: normalizeFiniteInt(raw.performSkill, 0, 0),
-    introScore: isFiniteNumber(raw.introScore) ? raw.introScore : 0,
+    performSkill: clampFiniteInt(
+      raw.performSkill,
+      MIN_CONTEST_PERFORM_SKILL,
+      MAX_CONTEST_PERFORM_SKILL,
+      0,
+    ),
+    introScore: clampFiniteInt(
+      raw.introScore,
+      MIN_CONTEST_SCORE,
+      MAX_CONTEST_SCORE,
+      0,
+    ),
     ...(typeof raw.introCompleted === 'boolean'
       ? { introCompleted: raw.introCompleted }
       : {}),
-    appealScore: isFiniteNumber(raw.appealScore) ? raw.appealScore : 0,
-    totalScore: isFiniteNumber(raw.totalScore) ? raw.totalScore : 0,
+    appealScore: clampFiniteInt(
+      raw.appealScore,
+      MIN_CONTEST_SCORE,
+      MAX_CONTEST_SCORE,
+      0,
+    ),
+    totalScore: clampFiniteInt(
+      raw.totalScore,
+      MIN_CONTEST_SCORE,
+      MAX_CONTEST_SCORE,
+      0,
+    ),
     ...(typeof raw.lastMoveId === 'string' ? { lastMoveId: raw.lastMoveId } : {}),
     ...(typeof raw.isJammed === 'boolean' ? { isJammed: raw.isJammed } : {}),
   };
@@ -1679,6 +1772,7 @@ function normalizeContestParticipant(
 function normalizeContestAppeal(
   raw: Record<string, unknown>,
   fallbackCategory: ContestCategory,
+  maxRounds: number,
   index: number,
 ): ContestAppealEntry {
   const moveCategory: ContestCategory =
@@ -1691,20 +1785,40 @@ function normalizeContestAppeal(
       typeof raw.id === 'string' && raw.id.trim().length > 0
         ? raw.id
         : `appeal-${index}`,
-    round: normalizeFiniteInt(raw.round, 1, 1),
+    round: clampFiniteInt(raw.round, MIN_CONTEST_ROUNDS, maxRounds, 1),
     participantId:
       typeof raw.participantId === 'string' ? raw.participantId : '',
     moveId: typeof raw.moveId === 'string' ? raw.moveId : '',
     moveName: typeof raw.moveName === 'string' ? raw.moveName : '',
     moveCategory,
-    dicePool: normalizeFiniteInt(raw.dicePool, 0, 0),
-    successes: normalizeFiniteInt(raw.successes, 0, 0),
-    jamApplied: normalizeFiniteInt(raw.jamApplied, 0, 0),
-    hypeBefore: isFiniteNumber(raw.hypeBefore) ? raw.hypeBefore : 0,
-    hypeAfter: isFiniteNumber(raw.hypeAfter) ? raw.hypeAfter : 0,
-    crowdBonus: isFiniteNumber(raw.crowdBonus) ? raw.crowdBonus : 0,
+    dicePool: clampFiniteInt(raw.dicePool, 0, MAX_CONTEST_APPEAL_DICE_POOL, 0),
+    successes: clampFiniteInt(raw.successes, 0, MAX_CONTEST_APPEAL_DICE_POOL, 0),
+    jamApplied: clampFiniteInt(raw.jamApplied, 0, MAX_CONTEST_JAM_APPLIED, 0),
+    hypeBefore: clampFiniteInt(
+      raw.hypeBefore,
+      MIN_CONTEST_CROWD_HYPE,
+      MAX_CONTEST_CROWD_HYPE,
+      0,
+    ),
+    hypeAfter: clampFiniteInt(
+      raw.hypeAfter,
+      MIN_CONTEST_CROWD_HYPE,
+      MAX_CONTEST_CROWD_HYPE,
+      0,
+    ),
+    crowdBonus: clampFiniteInt(
+      raw.crowdBonus,
+      MIN_CONTEST_CROWD_BONUS,
+      MAX_CONTEST_CROWD_BONUS,
+      0,
+    ),
     repeatPenalty: Boolean(raw.repeatPenalty),
-    totalPoints: isFiniteNumber(raw.totalPoints) ? raw.totalPoints : 0,
+    totalPoints: clampFiniteInt(
+      raw.totalPoints,
+      MIN_CONTEST_SCORE,
+      MAX_CONTEST_SCORE,
+      0,
+    ),
     noteIt: typeof raw.noteIt === 'string' ? raw.noteIt : '',
   };
 }
@@ -1722,6 +1836,18 @@ export function normalizeContestState(raw: unknown): ContestState | null {
     VALID_CONTEST_PHASES.has(c.phase as ContestPhase)
       ? (c.phase as ContestPhase)
       : 'setup';
+  const maxRounds = clampFiniteInt(
+    c.maxRounds,
+    MIN_CONTEST_ROUNDS,
+    MAX_CONTEST_ROUNDS,
+    3,
+  );
+  const currentRound = clampFiniteInt(
+    c.currentRound,
+    MIN_CONTEST_ROUNDS,
+    maxRounds,
+    1,
+  );
   const participants: ContestParticipant[] = Array.isArray(c.participants)
     ? c.participants
         .filter((p): p is Record<string, unknown> => isPlainObject(p))
@@ -1730,7 +1856,7 @@ export function normalizeContestState(raw: unknown): ContestState | null {
   const appeals: ContestAppealEntry[] = Array.isArray(c.appeals)
     ? c.appeals
         .filter((a): a is Record<string, unknown> => isPlainObject(a))
-        .map((a, idx) => normalizeContestAppeal(a, category, idx))
+        .map((a, idx) => normalizeContestAppeal(a, category, maxRounds, idx))
     : [];
   return {
     id:
@@ -1745,9 +1871,14 @@ export function normalizeContestState(raw: unknown): ContestState | null {
         ? (c.rank as RankId)
         : 'starter',
     phase,
-    currentRound: normalizeFiniteInt(c.currentRound, 1, 1),
-    maxRounds: normalizeFiniteInt(c.maxRounds, 3, 1),
-    crowdHype: isFiniteNumber(c.crowdHype) ? c.crowdHype : 0,
+    currentRound,
+    maxRounds,
+    crowdHype: clampFiniteInt(
+      c.crowdHype,
+      MIN_CONTEST_CROWD_HYPE,
+      MAX_CONTEST_CROWD_HYPE,
+      0,
+    ),
     participants,
     activeTurnIndex: Math.min(
       Math.max(0, participants.length - 1),

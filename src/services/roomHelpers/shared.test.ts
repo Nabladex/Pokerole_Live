@@ -69,6 +69,20 @@ describe('roomHelpers/shared', () => {
       expect(sanitizePositiveInt(NaN, NaN)).toBe(1);
       expect(sanitizePositiveInt(NaN, -5)).toBe(1);
     });
+
+    it('clamps values and fallbacks when an optional finite max is provided while preserving unbounded default behavior', () => {
+      expect(sanitizePositiveInt(5000)).toBe(5000);
+      expect(sanitizePositiveInt(5000, 1, 999)).toBe(999);
+      expect(sanitizePositiveInt(999, 1, 999)).toBe(999);
+      expect(sanitizePositiveInt(42.9, 1, 99)).toBe(42);
+      expect(sanitizePositiveInt(-10, 1, 99)).toBe(1);
+      expect(sanitizePositiveInt(NaN, 500, 99)).toBe(99);
+      expect(sanitizePositiveInt(NaN, 50, 99.8)).toBe(50);
+      expect(sanitizePositiveInt(10, 1, 0)).toBe(1);
+      expect(sanitizePositiveInt(10, 1, -5)).toBe(1);
+      expect(sanitizePositiveInt(5000, 1, NaN)).toBe(5000);
+      expect(sanitizePositiveInt(5000, 1, Infinity)).toBe(5000);
+    });
   });
 
   describe('buildUniquePokemonInstanceId', () => {

@@ -25,9 +25,24 @@ import {
   normalizeRoomManualNewDayReport,
   normalizeStringIdArray,
   normalizeTurnEntry,
+  normalizeTurnTracker,
   resolvePokemonMaxWillBound,
   sanitizeStatuses,
 } from './normalize';
+import {
+  MAX_COMBAT_ACTIONS,
+  MAX_COMBAT_ROUND,
+  MAX_CONTEST_APPEAL_DICE_POOL,
+  MAX_CONTEST_CROWD_BONUS,
+  MAX_CONTEST_CROWD_HYPE,
+  MAX_CONTEST_JAM_APPLIED,
+  MAX_CONTEST_PERFORM_SKILL,
+  MAX_CONTEST_ROUNDS,
+  MAX_CONTEST_SCORE,
+  MAX_CONTEST_SOCIAL_STAT,
+  MAX_INITIATIVE_VALUE,
+  MIN_INITIATIVE_VALUE,
+} from './numericGuards';
 import { normalizeRoomDocument as normalizeRoomDocumentDirect } from './normalizeRoomDocument';
 import normalizeSource from './normalize.ts?raw';
 import appSource from '../../App.tsx?raw';
@@ -1676,6 +1691,229 @@ describe('roomHelpers state normalizers', () => {
           volatileAbilityId: 'forzainteriore',
         }),
       ).toBe(baseline + 1);
+    });
+
+    it('clamps extreme positive, negative, and fractional turn entry, turn tracker, and arena numeric fields', () => {
+      const highEntry = normalizeTurnEntry({
+        refId: 'p1:charizard',
+        side: 'players',
+        baseInitiative: 5000.8,
+        initiativeDie: 2000.9,
+        initiativeTotal: 99999.4,
+        initiativeTieBreaker: 12345.7,
+        actionsUsed: 500.9,
+        switchesUsedThisRound: 250.4,
+      });
+      expect(highEntry).toMatchObject({
+        baseInitiative: MAX_INITIATIVE_VALUE,
+        initiativeDie: MAX_INITIATIVE_VALUE,
+        initiativeTotal: MAX_INITIATIVE_VALUE,
+        initiativeTieBreaker: MAX_INITIATIVE_VALUE,
+        actionsUsed: MAX_COMBAT_ACTIONS,
+        switchesUsedThisRound: MAX_COMBAT_ACTIONS,
+      });
+
+      const lowEntry = normalizeTurnEntry({
+        refId: 'p1:snorlax',
+        side: 'players',
+        baseInitiative: -500.9,
+        initiativeDie: -10.5,
+        initiativeTotal: -999.9,
+        initiativeTieBreaker: -300.7,
+        actionsUsed: -5,
+        switchesUsedThisRound: -2,
+      });
+      expect(lowEntry).toMatchObject({
+        baseInitiative: MIN_INITIATIVE_VALUE,
+        initiativeDie: 0,
+        initiativeTotal: MIN_INITIATIVE_VALUE,
+        initiativeTieBreaker: MIN_INITIATIVE_VALUE,
+        actionsUsed: 0,
+        switchesUsedThisRound: 0,
+      });
+
+      const fractionalValidEntry = normalizeTurnEntry({
+        refId: 'p1:gengar',
+        side: 'foes',
+        baseInitiative: 14.9,
+        initiativeDie: 4.8,
+        initiativeTotal: 18.2,
+        initiativeTieBreaker: 2.7,
+        actionsUsed: 3.9,
+        switchesUsedThisRound: 1.6,
+      });
+      expect(fractionalValidEntry).toMatchObject({
+        baseInitiative: 14,
+        initiativeDie: 4,
+        initiativeTotal: 18,
+        initiativeTieBreaker: 2,
+        actionsUsed: 3,
+        switchesUsedThisRound: 1,
+      });
+
+      const cappedTracker = normalizeTurnTracker(
+        {
+          active: true,
+          round: 50000.9,
+          entries: [],
+        },
+        99999,
+      );
+      expect(cappedTracker.round).toBe(MAX_COMBAT_ROUND);
+
+      const fallbackCappedTracker = normalizeTurnTracker(null, 50000);
+      expect(fallbackCappedTracker.round).toBe(MAX_COMBAT_ROUND);
+
+      const cappedArena = normalizeArenaState({
+        round: 99999.8,
+        attackerActionNumber: 500.7,
+        defenderActionNumber: 999.2,
+      });
+      expect(cappedArena.round).toBe(MAX_COMBAT_ROUND);
+      expect(cappedArena.attackerActionNumber).toBe(MAX_COMBAT_ACTIONS);
+      expect(cappedArena.defenderActionNumber).toBe(MAX_COMBAT_ACTIONS);
+      expect(cappedArena.turnTracker?.round).toBe(MAX_COMBAT_ROUND);
+    });
+
+    it('clamps extreme contest state fields to engine limits and preserves currentRound <= maxRounds', () => {
+      const clampedHigh = normalizeContestState({
+        id: 'c-clamped-high',
+        title: 'Gara Estrema',
+        category: 'beauty',
+        phase: 'appeal',
+        maxRounds: 99,
+        currentRound: 50,
+        crowdHype: 42.9,
+        participants: [
+          {
+            id: 'part-1',
+            refId: 'p1:milotic',
+            name: 'Milotic',
+            speciesId: 'milotic',
+            ownerName: 'Lucinda',
+            socialStats: {
+              tough: 99,
+              cool: -5,
+              beauty: 4.9,
+              cute: 0,
+              clever: 500,
+            },
+            performSkill: 99.8,
+            introScore: 50000.9,
+            appealScore: 80000.4,
+            totalScore: 130000.7,
+          },
+        ],
+        appeals: [
+          {
+            id: 'app-1',
+            round: 25,
+            participantId: 'part-1',
+            moveId: 'ice-beam',
+            moveName: 'Geloraggio',
+            moveCategory: 'beauty',
+            dicePool: 500,
+            successes: 400,
+            jamApplied: 99,
+            hypeBefore: 20,
+            hypeAfter: -5,
+            crowdBonus: 100.8,
+            repeatPenalty: false,
+            totalPoints: 5000.9,
+            noteIt: 'Test',
+          },
+        ],
+      });
+
+      expect(clampedHigh?.maxRounds).toBe(MAX_CONTEST_ROUNDS);
+      expect(clampedHigh?.currentRound).toBe(MAX_CONTEST_ROUNDS);
+      expect(clampedHigh?.crowdHype).toBe(MAX_CONTEST_CROWD_HYPE);
+      expect(clampedHigh?.participants[0]?.socialStats).toEqual({
+        tough: MAX_CONTEST_SOCIAL_STAT,
+        cool: 1,
+        beauty: 4,
+        cute: 1,
+        clever: MAX_CONTEST_SOCIAL_STAT,
+      });
+      expect(clampedHigh?.participants[0]?.performSkill).toBe(
+        MAX_CONTEST_PERFORM_SKILL,
+      );
+      expect(clampedHigh?.participants[0]?.introScore).toBe(MAX_CONTEST_SCORE);
+      expect(clampedHigh?.participants[0]?.appealScore).toBe(MAX_CONTEST_SCORE);
+      expect(clampedHigh?.participants[0]?.totalScore).toBe(MAX_CONTEST_SCORE);
+      expect(clampedHigh?.appeals[0]).toMatchObject({
+        round: MAX_CONTEST_ROUNDS,
+        dicePool: MAX_CONTEST_APPEAL_DICE_POOL,
+        successes: MAX_CONTEST_APPEAL_DICE_POOL,
+        jamApplied: MAX_CONTEST_JAM_APPLIED,
+        hypeBefore: MAX_CONTEST_CROWD_HYPE,
+        hypeAfter: 0,
+        crowdBonus: MAX_CONTEST_CROWD_BONUS,
+        totalPoints: MAX_CONTEST_SCORE,
+      });
+
+      // currentRound clamps against maxRounds when maxRounds < MAX_CONTEST_ROUNDS
+      const roundBoundedByMax = normalizeContestState({
+        id: 'c-round-bound',
+        title: 'Gara Breve',
+        category: 'cool',
+        phase: 'appeal',
+        maxRounds: 3,
+        currentRound: 8,
+        crowdHype: -4,
+        participants: [
+          {
+            id: 'part-neg',
+            refId: 'p1:pika',
+            name: 'Pikachu',
+            speciesId: 'pikachu',
+            ownerName: 'Ash',
+            socialStats: { tough: 2, cool: 3, beauty: 4, cute: 5, clever: 1 },
+            performSkill: -3,
+            introScore: -10,
+            appealScore: -20,
+            totalScore: -30,
+          },
+        ],
+        appeals: [
+          {
+            id: 'app-neg',
+            round: 7,
+            participantId: 'part-neg',
+            moveId: 'quick-attack',
+            moveName: 'Attacco Rapido',
+            moveCategory: 'cool',
+            dicePool: -5,
+            successes: -2,
+            jamApplied: -1,
+            hypeBefore: -3,
+            hypeAfter: -1,
+            crowdBonus: -4,
+            repeatPenalty: true,
+            totalPoints: -15,
+            noteIt: '',
+          },
+        ],
+      });
+      expect(roundBoundedByMax?.maxRounds).toBe(3);
+      expect(roundBoundedByMax?.currentRound).toBe(3);
+      expect(roundBoundedByMax?.crowdHype).toBe(0);
+      expect(roundBoundedByMax?.participants[0]).toMatchObject({
+        performSkill: 0,
+        introScore: 0,
+        appealScore: 0,
+        totalScore: 0,
+      });
+      expect(roundBoundedByMax?.appeals[0]).toMatchObject({
+        round: 3,
+        dicePool: 0,
+        successes: 0,
+        jamApplied: 0,
+        hypeBefore: 0,
+        hypeAfter: 0,
+        crowdBonus: 0,
+        totalPoints: 0,
+      });
     });
   });
 });

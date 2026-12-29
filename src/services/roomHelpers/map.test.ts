@@ -55,6 +55,14 @@ import {
 import { applyAuthorizedRoomMapAction } from '../roomService';
 import { resolveTokenLiveSheet } from '../../components/map/tokenSheetResolver';
 import type { MapHotspot, MapToken, NpcTrainer, PokemonInstance, Trainer } from '../../types';
+import { normalizeToken } from './map';
+import {
+  MAX_COMBAT_ROUND,
+  MAX_INITIATIVE_VALUE,
+  MAX_MAP_TOKEN_HP,
+  MAX_MAP_TOKEN_WILL,
+  MIN_INITIATIVE_VALUE,
+} from './numericGuards';
 
 describe('roomHelpers/map', () => {
   it('creates default map state with Borgo Estivo, Villaggio, and Bosco Smeraldo', () => {
@@ -2061,5 +2069,119 @@ describe('roomHelpers/map', () => {
       affiliation: 'enemy',
       linkedNpcId: 'npc_boss_1',
     });
+  });
+
+  it('clamps extreme positive, negative, and fractional token maxHp, maxWill, initiative, and map round while preserving valid high-rank values', () => {
+    const extremeHigh = normalizeToken({
+      id: 'tok_extreme_high',
+      kind: 'pokemon',
+      name: 'Eternatus',
+      affiliation: 'enemy',
+      maxHp: 1e9,
+      currentHp: 5e8,
+      maxWill: 5000.7,
+      currentWill: 4000.9,
+      initiative: 999999.4,
+    });
+    expect(extremeHigh?.maxHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(extremeHigh?.currentHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(extremeHigh?.maxWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(extremeHigh?.currentWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(extremeHigh?.initiative).toBe(MAX_INITIATIVE_VALUE);
+
+    const extremeLow = normalizeToken({
+      id: 'tok_extreme_low',
+      kind: 'pokemon',
+      name: 'Shuckle',
+      affiliation: 'ally',
+      maxHp: -50,
+      currentHp: -10,
+      maxWill: 1000,
+      currentWill: -3,
+      initiative: -99999.8,
+    });
+    expect(extremeLow?.maxHp).toBe(1);
+    expect(extremeLow?.currentHp).toBe(0);
+    expect(extremeLow?.maxWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(extremeLow?.currentWill).toBe(0);
+    expect(extremeLow?.initiative).toBe(MIN_INITIATIVE_VALUE);
+
+    const validHighRank = normalizeToken({
+      id: 'tok_valid_dynamax',
+      kind: 'pokemon',
+      name: 'Dynamax Charizard',
+      affiliation: 'ally',
+      maxHp: 320,
+      currentHp: 280,
+      maxWill: 18,
+      currentWill: 12,
+      initiative: -12,
+    });
+    expect(validHighRank?.maxHp).toBe(320);
+    expect(validHighRank?.currentHp).toBe(280);
+    expect(validHighRank?.maxWill).toBe(18);
+    expect(validHighRank?.currentWill).toBe(12);
+    expect(validHighRank?.initiative).toBe(-12);
+
+    // Upsert and patch paths preserve invariants currentHp <= maxHp and currentWill <= maxWill
+    let state = createDefaultRoomMapState(2000);
+    const mapId = state.activeMapId;
+    state = applyUpsertMapToken(
+      state,
+      mapId,
+      {
+        id: 'tok_clamped_upsert',
+        kind: 'pokemon',
+        name: 'Boss',
+        affiliation: 'enemy',
+        x: 50,
+        y: 50,
+        size: 2,
+        maxHp: 50000,
+        currentHp: 49999,
+        maxWill: 500,
+        currentWill: 450,
+        movementCells: 6,
+        initiative: 50000,
+        statuses: [],
+      },
+      2001,
+    );
+    const upserted = state.maps
+      .find((m) => m.id === mapId)
+      ?.tokens.find((t) => t.id === 'tok_clamped_upsert');
+    expect(upserted?.maxHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(upserted?.currentHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(upserted?.maxWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(upserted?.currentWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(upserted?.initiative).toBe(MAX_INITIATIVE_VALUE);
+
+    state = applyPatchMapToken(
+      state,
+      mapId,
+      'tok_clamped_upsert',
+      {
+        maxHp: 12000,
+        currentHp: 15000,
+        maxWill: 250,
+        currentWill: 300,
+        initiative: -1000,
+      },
+      2002,
+    );
+    const patched = state.maps
+      .find((m) => m.id === mapId)
+      ?.tokens.find((t) => t.id === 'tok_clamped_upsert');
+    expect(patched?.maxHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(patched?.currentHp).toBe(MAX_MAP_TOKEN_HP);
+    expect(patched?.maxWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(patched?.currentWill).toBe(MAX_MAP_TOKEN_WILL);
+    expect(patched?.initiative).toBe(MIN_INITIATIVE_VALUE);
+
+    const normalizedMap = normalizeRoomMapState({
+      ...state,
+      round: 99999,
+    });
+    expect(normalizedMap.round).toBe(MAX_COMBAT_ROUND);
   });
 });
