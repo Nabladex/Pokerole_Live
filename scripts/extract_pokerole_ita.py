@@ -1450,6 +1450,19 @@ SPECIES_EVOLUTIVE_STAGE_OVERRIDES: dict[str, str] = {
     "greninja-morfosintonia": "Final",
 }
 
+DEFAULT_HEIGHT_M = 0.7
+DEFAULT_WEIGHT_KG = 10.0
+
+# Explicit dimension overrides for cards whose PDF uses non-numeric placeholders (e.g. ???kg / ??? lbs).
+SPECIES_DIMENSION_OVERRIDES: dict[str, dict[str, float]] = {
+    "eternatus-poison-dragon-2": {"heightM": 100.0, "weightKg": 999.9},
+}
+
+POKEDEX_UNKNOWN_DIM_RE = re.compile(
+    r"(?:^|\s)\?+\s*(?:kg|m)\s*(?:/\s*\?+\s*(?:lbs?|ft|in|['\"]))?(?=\s|$)|(?:^|\s)\?+\s*lbs?\b",
+    re.IGNORECASE,
+)
+
 POKEDEX_DESC_BLEED_RE = re.compile(
     r"Stadio Evolutiv|Tempo di Evoluzione|Evolve con|Evolve tramite|Evolve per|Evolves by|\?\?\?kg|\?\?\?\s*lbs",
     re.IGNORECASE,
@@ -1571,18 +1584,95 @@ def strip_leading_ability_bleed(
     return cleaned
 
 
+def _parse_localized_number(raw: str) -> float:
+    """Parse numeric strings with optional decimal/thousands separators and trailing '+'."""
+    s = raw.strip().rstrip("+").replace(" ", "")
+    if "." in s and "," in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        if re.fullmatch(r"[1-9]\d{0,2}(?:,\d{3})+", s):
+            s = s.replace(",", "")
+        else:
+            s = s.replace(",", ".")
+    elif "." in s:
+        if re.fullmatch(r"[1-9]\d{0,2}(?:\.\d{3})+", s):
+            s = s.replace(".", "")
+    return float(s)
+
+
+def parse_pokedex_dimensions(info_text: str) -> tuple[float, float, bool, bool]:
+    """Parse height (m) and weight (kg) from Pokédex info text, reporting fallback usage."""
+    height_m = DEFAULT_HEIGHT_M
+    height_fallback = True
+    m_h = re.search(r"(\d+(?:[.,]\d+)*)\s*\+?\s*m\b", info_text, re.IGNORECASE)
+    if m_h:
+        height_m = _parse_localized_number(m_h.group(1))
+        height_fallback = False
+    else:
+        m_cm = re.search(r"(\d+(?:[.,]\d+)*)\s*\+?\s*cm\b", info_text, re.IGNORECASE)
+        if m_cm:
+            height_m = round(_parse_localized_number(m_cm.group(1)) / 100.0, 2)
+            height_fallback = False
+        else:
+            m_ft_in = re.search(r"(\d+)\s*'\s*(\d+(?:[.,]\d+)?)?\s*\"?", info_text)
+            m_ft = re.search(r"(\d+(?:[.,]\d+)*)\s*\+?\s*ft\b", info_text, re.IGNORECASE)
+            if m_ft_in:
+                feet = float(m_ft_in.group(1))
+                inches = _parse_localized_number(m_ft_in.group(2)) if m_ft_in.group(2) else 0.0
+                height_m = round((feet + inches / 12.0) * 0.3048, 2)
+                height_fallback = False
+            elif m_ft:
+                height_m = round(_parse_localized_number(m_ft.group(1)) * 0.3048, 2)
+                height_fallback = False
+
+    weight_kg = DEFAULT_WEIGHT_KG
+    weight_fallback = True
+    m_w_kg = re.search(r"(\d+(?:[.,]\d+)*)\s*\+?\s*kg\b", info_text, re.IGNORECASE)
+    if m_w_kg:
+        weight_kg = _parse_localized_number(m_w_kg.group(1))
+        weight_fallback = False
+    else:
+        m_w_ton = re.search(
+            r"(\d+(?:[.,]\d+)*)\s*\+?\s*(?:tonnellat[ae]|tons?|mt|t)\b",
+            info_text,
+            re.IGNORECASE,
+        )
+        if m_w_ton:
+            weight_kg = round(_parse_localized_number(m_w_ton.group(1)) * 1000.0, 1)
+            weight_fallback = False
+        else:
+            m_w_lbs = re.search(r"(\d+(?:[.,]\d+)*)\s*\+?\s*lbs?\b", info_text, re.IGNORECASE)
+            if m_w_lbs:
+                weight_kg = round(_parse_localized_number(m_w_lbs.group(1)) * 0.45359237, 1)
+                weight_fallback = False
+
+    return height_m, weight_kg, height_fallback, weight_fallback
+
+
 def clean_pokedex_description(
     info_lines: list[tuple[float, float, float, float, float, str]],
     ab_raw: str,
     ability_names: list[str] | None = None,
 ) -> str:
-    """Filter height/weight/unknown-weight lines, strip ability bleed, and drop orphaned fragments."""
-    desc_lines = [
-        l[5] for l in info_lines
-        if not re.match(r"^(ALTEZZA|PESO|HEIGHT|WEIGHT)\b", l[5], re.IGNORECASE)
-        and not re.search(r"(?:\d+(?:[.,]\d+)?|\?+)\s*(?:m\s*/|kg\s*/|lbs)", l[5], re.IGNORECASE)
-        and len(l[5]) > 14
-    ]
+    """Filter height/weight/unknown-weight lines, strip placeholder tokens and ability bleed, and drop orphaned fragments."""
+    desc_lines: list[str] = []
+    for l in info_lines:
+        raw_line = clean_text(POKEDEX_UNKNOWN_DIM_RE.sub(" ", l[5]))
+        if not raw_line:
+            continue
+        if re.match(r"^(ALTEZZA|PESO|HEIGHT|WEIGHT)\b", raw_line, re.IGNORECASE):
+            continue
+        if re.search(
+            r"(?:\d+(?:[.,]\d+)*\s*\+?|\?+)\s*(?:m\s*/|kg\s*/|lbs?|tons?|tonnellat[ae])",
+            raw_line,
+            re.IGNORECASE,
+        ):
+            continue
+        if len(raw_line) > 14:
+            desc_lines.append(raw_line)
     # Skip short category subtitle like "Pokémon Seme" if multiple lines
     if len(desc_lines) > 1 and desc_lines[0].startswith("Pokémon "):
         desc_lines = desc_lines[1:]
@@ -1970,10 +2060,7 @@ def extract_pokedex(
                 key=lambda l: (l[1], l[0]),
             )
             info_text = clean_text(" ".join(l[5] for l in info_lines))
-            m_h = re.search(r"(\d+(?:[.,]\d+)?)\s*m\b", info_text)
-            m_w = re.search(r"(\d+(?:[.,]\d+)?)\s*kg\b", info_text, re.IGNORECASE)
-            height_m = float(m_h.group(1).replace(",", ".")) if m_h else 0.7
-            weight_kg = float(m_w.group(1).replace(",", ".")) if m_w else 10.0
+            height_m, weight_kg, height_fallback, weight_fallback = parse_pokedex_dimensions(info_text)
 
             resolved_ability_names = [
                 ability_id_to_name_it[aid]
@@ -2068,6 +2155,8 @@ def extract_pokedex(
                 "descriptionIt": description_it,
                 "learnset": learnset,
                 "_pno": pno,
+                "_height_fallback": height_fallback,
+                "_weight_fallback": weight_fallback,
             })
 
     # Disambiguate any cards sharing the exact same name (e.g. Ogerpon masks, Rotom/Deoxys forms)
@@ -2132,13 +2221,36 @@ def extract_pokedex(
                 c["id"] = sid
                 used_ids.add(sid)
 
+    dimension_fallbacks: list[dict[str, Any]] = []
     for c in cards:
         c.pop("_pno", None)
+        height_fb = bool(c.pop("_height_fallback", False))
+        weight_fb = bool(c.pop("_weight_fallback", False))
+        dim_override = SPECIES_DIMENSION_OVERRIDES.get(c["id"])
+        if dim_override:
+            if "heightM" in dim_override:
+                c["heightM"] = dim_override["heightM"]
+                height_fb = False
+            if "weightKg" in dim_override:
+                c["weightKg"] = dim_override["weightKg"]
+                weight_fb = False
+        if height_fb or weight_fb:
+            missing: list[str] = []
+            if height_fb:
+                missing.append(f"heightM={DEFAULT_HEIGHT_M}")
+            if weight_fb:
+                missing.append(f"weightKg={DEFAULT_WEIGHT_KG}")
+            dimension_fallbacks.append({
+                "id": c["id"],
+                "name": c["name"],
+                "fallbacks": missing,
+            })
 
     stats = {
         "cards_extracted": len(cards),
         "unmatched_abilities": unmatched_abilities,
         "unmatched_moves": unmatched_moves,
+        "dimension_fallbacks": dimension_fallbacks,
     }
     return cards, stats
 
@@ -2283,6 +2395,10 @@ def main() -> int:
         print("\n[WARN] Unmatched move tokens (top 40):")
         for k, c in stats["unmatched_moves"].most_common(40):
             print(f"  {c:3d}x {k!r}")
+    if stats["dimension_fallbacks"]:
+        print(f"\n[WARN] Species using fallback dimensions without override ({len(stats['dimension_fallbacks'])}):")
+        for fb in stats["dimension_fallbacks"]:
+            print(f"  {fb['id']} ({fb['name']}): {', '.join(fb['fallbacks'])}")
 
     errors = validate_datasets(abilities, moves, pokedex)
     if errors:

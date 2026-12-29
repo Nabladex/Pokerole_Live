@@ -200,6 +200,62 @@ describe('public/data/pokedex.json data and sprite integrity', () => {
     expect(smoliv?.weightKg).toBe(6.5);
   });
 
+  it('stores canonical Corebook weightKg on all 13 repaired heavy species and heightM on eternatus-poison-dragon-2', () => {
+    const expectedRepairedWeights: Readonly<Record<string, number>> = {
+      steelix: 400.0,
+      'mega-steelix': 740.0,
+      wailord: 398.0,
+      kyogre: 352.0,
+      archeokyogre: 430.0,
+      groudon: 950.0,
+      archeogroudon: 999.7,
+      regigigas: 420.0,
+      cosmoem: 999.9,
+      'uc-04-propulsus': 999.9,
+      copperajah: 650.0,
+      grandizanne: 320.0,
+      'eternatus-poison-dragon-2': 999.9,
+    };
+
+    for (const [speciesId, expectedWeightKg] of Object.entries(
+      expectedRepairedWeights,
+    )) {
+      const species = pokedexById.get(speciesId);
+      expect(
+        species,
+        `Expected species "${speciesId}" to exist in pokedex.json`,
+      ).toBeDefined();
+      expect(species?.id).toBe(speciesId);
+      expect(
+        species?.weightKg,
+        `Expected "${speciesId}" to have weightKg ${expectedWeightKg}`,
+      ).toBe(expectedWeightKg);
+    }
+
+    const eternamax = pokedexById.get('eternatus-poison-dragon-2');
+    expect(eternamax?.heightM).toBe(100.0);
+    expect(eternamax?.weightKg).toBe(999.9);
+
+    // Keep all 22 genuinely light 10.0 kg species unchanged
+    const weight10Species = pokedex.filter((sp) => sp.weightKg === 10.0);
+    expect(weight10Species).toHaveLength(22);
+    expect(pokedexById.get('metapod')?.weightKg).toBe(10.0);
+    expect(pokedexById.get('vulpix')?.weightKg).toBe(10.0);
+    expect(pokedexById.get('magikarp')?.weightKg).toBe(10.0);
+  });
+
+  it('prevents tall species from storing fallback weightKg 10.0 and forbids unknown dimension placeholders in descriptionIt', () => {
+    const tallFallbackOffenders = pokedex
+      .filter((sp) => sp.heightM >= 2.0 && sp.weightKg === 10.0)
+      .map((sp) => `${sp.id}(heightM=${sp.heightM},weightKg=${sp.weightKg})`);
+    expect(tallFallbackOffenders).toEqual([]);
+
+    const unknownDimensionPlaceholderOffenders = pokedex
+      .filter((sp) => /\?\?\?kg|\?\?\?\s*lbs/i.test(sp.descriptionIt))
+      .map((sp) => sp.id);
+    expect(unknownDimensionPlaceholderOffenders).toEqual([]);
+  });
+
   it('marks all Mega forms (including mega-zygarde) as evolutiveStage Final', () => {
     const megaForms = pokedex.filter((sp) => sp.id.startsWith('mega-'));
     expect(megaForms.length).toBeGreaterThanOrEqual(93);
