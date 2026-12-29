@@ -35,6 +35,7 @@ export const shellEnMessages: Record<ShellTranslationKey, string> = {
   "welcome.startFirstPokemon": "Start: add your first Pokémon",
   "welcome.startAsPlayer": "Start as Player",
   "welcome.joinLiveRoom": "Join Live Room",
+  "welcome.tryDemoParty": "Try demo party (Bulbasaur & Sparky)",
   "welcome.masterCardTitle": "I'm the Master",
   "welcome.masterCardDesc": "Full tactical interface with the Master Panel, encounter generator, and all controls visible.",
   "welcome.startAsMaster": "Start as Master",

@@ -435,6 +435,7 @@ interface GameStoreState {
     trainerSheet?: RoomPlayerTrainerSheet;
   }) => void;
   exitLiveSession: () => void;
+  loadDemoSession: (trainerName?: string) => void;
   resetLocalSession: (options?: {
     preserveTrainerName?: boolean;
   }) => { ok: true } | { ok: false; error: string };
@@ -788,10 +789,10 @@ export const useGameStore = create<GameStoreState>()(
       sceneClock: { ...DEFAULT_SCENE_CLOCK },
       activeMasterRequest: null,
       trainer: createInitialTrainer(),
-      team: createInitialTeam(),
+      team: [],
       box: [],
-      selectedTeamId: 'starter-bulbasaur',
-      wildRoster: createInitialWildRoster(),
+      selectedTeamId: null,
+      wildRoster: [],
       npcRoster: [],
       arena: createInitialArena(),
       extendedCheck: null,
@@ -991,6 +992,32 @@ export const useGameStore = create<GameStoreState>()(
               }
             : { activeMasterRequest: null },
         ),
+
+      loadDemoSession: (trainerName) =>
+        set((state) => {
+          const demoTeam = createInitialTeam();
+          const trimmedName =
+            typeof trainerName === 'string' ? trainerName.trim() : '';
+          const nextName =
+            trimmedName.length > 0 && !isPlaceholderTrainerName(trimmedName)
+              ? trimmedName
+              : state.trainer.name;
+          return {
+            trainer: {
+              ...state.trainer,
+              name: nextName,
+            },
+            team: demoTeam,
+            selectedTeamId: demoTeam[0]?.instanceId ?? null,
+            wildRoster: createInitialWildRoster(),
+            uiRole: 'player',
+            activeTab: 'team',
+            pendingOpenAddPokemon: false,
+            roomDialogOpen: false,
+            roomDialogIntent: null,
+            pendingInviteRoomCode: null,
+          };
+        }),
 
       resetLocalSession: (options) => {
         const currentState = get();
