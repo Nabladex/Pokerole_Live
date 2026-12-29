@@ -475,6 +475,15 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                       const needsSwap = atCap && !effectiveMasterMoveOverride;
                       const isSwapOpenForRow =
                         activePendingSwap?.moveId === move.id;
+                      const swapPanelId = `manage-moves-swap-panel-${move.id}`;
+                      const isRememberSwapOpen =
+                        isSwapOpenForRow &&
+                        activePendingSwap?.kind === 'remember';
+                      const isTutorSwapOpen =
+                        isSwapOpenForRow && activePendingSwap?.kind === 'tutor';
+                      const isToggleSwapOpen =
+                        isSwapOpenForRow &&
+                        activePendingSwap?.kind === 'toggle';
                       const learnCost =
                         moveMode === 'species'
                           ? getLearnsetMoveTpCost(
@@ -584,6 +593,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   aria-expanded={
                                     needsSwap ? isOvercomeSwapOpen : undefined
                                   }
+                                  aria-controls={
+                                    needsSwap && isOvercomeSwapOpen
+                                      ? swapPanelId
+                                      : undefined
+                                  }
                                   title={
                                     !oc.allowed && effectiveMasterMoveOverride
                                       ? `${oc.reasonIt ?? 'Requisiti non soddisfatti.'} — Override Master attivo: impara comunque (${oc.tpCost} PA)`
@@ -627,9 +641,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 <button
                                   type="button"
                                   aria-expanded={
-                                    needsSwap
-                                      ? isSwapOpenForRow &&
-                                        activePendingSwap?.kind === 'remember'
+                                    needsSwap ? isRememberSwapOpen : undefined
+                                  }
+                                  aria-controls={
+                                    needsSwap && isRememberSwapOpen
+                                      ? swapPanelId
                                       : undefined
                                   }
                                   title={
@@ -682,9 +698,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               <button
                                 type="button"
                                 aria-expanded={
-                                  needsSwap
-                                    ? isSwapOpenForRow &&
-                                      activePendingSwap?.kind === 'tutor'
+                                  needsSwap ? isTutorSwapOpen : undefined
+                                }
+                                aria-controls={
+                                  needsSwap && isTutorSwapOpen
+                                    ? swapPanelId
                                     : undefined
                                 }
                                 title={
@@ -737,8 +755,12 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 type="button"
                                 aria-expanded={
                                   !isKnown && needsSwap
-                                    ? isSwapOpenForRow &&
-                                      activePendingSwap?.kind === 'toggle'
+                                    ? isToggleSwapOpen
+                                    : undefined
+                                }
+                                aria-controls={
+                                  !isKnown && needsSwap && isToggleSwapOpen
+                                    ? swapPanelId
                                     : undefined
                                 }
                                 onClick={() => {
@@ -770,7 +792,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                         </div>
 
                         {isSwapOpenForRow && activePendingSwap && (
-                          <div className="mt-2.5 space-y-2 border-t border-[var(--pr-border)] pt-2.5">
+                          <div
+                            id={swapPanelId}
+                            className="mt-2.5 space-y-2 border-t border-[var(--pr-border)] pt-2.5"
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--pr-text)]">
                                 <ArrowLeftRight

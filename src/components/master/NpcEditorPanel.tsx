@@ -314,6 +314,9 @@ export function NpcEditorPanel({
                       <button
                         type="button"
                         aria-expanded={inlineAdderOpen}
+                        aria-controls={
+                          inlineAdderOpen ? 'npc-inline-pokemon-adder' : undefined
+                        }
                         onClick={() => setInlineAdderOpen((open) => !open)}
                         className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                       >
@@ -363,6 +366,7 @@ export function NpcEditorPanel({
 
                   {inlineAdderOpen && (
                     <div
+                      id="npc-inline-pokemon-adder"
                       ref={inlineAdderRef}
                       className="space-y-2.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-3"
                     >
