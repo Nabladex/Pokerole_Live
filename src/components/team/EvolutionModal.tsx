@@ -6,6 +6,7 @@ import { RankIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
 import { StatusMessage } from '../ui/StatusMessage';
+import { useModalDialog } from '../ui/useModalDialog';
 import { clampInt, normalizeEvolutionItemKey } from './helpers';
 import type { TeamTabCtx } from './useTeamTabController';
 
@@ -21,20 +22,18 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     evolutionItemStatus,
     evolveBusy,
     evolveConsumeItem,
-    evolveDialogRef,
     evolveError,
     evolveFreeRetrain,
     evolveTargetId,
     evolveTitleId,
     evolveTpCost,
     evolveTpCostDraft,
+    handleCloseEvolveModal,
     handleConfirmEvolve,
-    handleEvolveDialogCancel,
-    handleEvolveDialogClose,
     handleOneClickStoneEvolve,
     handleSelectEvolveTarget,
+    isEvolveDialogOpen,
     normalizedTrainer,
-    requestCloseEvolveModal,
     selectedEvolutionReadiness,
     selectedPokemon,
     selectedSpecies,
@@ -44,6 +43,17 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     setEvolveTpCost,
     setEvolveTpCostDraft,
   } = ctx;
+
+  const {
+    dialogRef: evolveDialogRef,
+    requestClose: requestCloseEvolveModal,
+    handleCancel: handleEvolveDialogCancel,
+    handleClose: handleEvolveDialogClose,
+  } = useModalDialog({
+    open: isEvolveDialogOpen ?? Boolean(selectedPokemon),
+    onClose: handleCloseEvolveModal ?? (() => {}),
+    busy: evolveBusy,
+  });
 
   return (
     <>

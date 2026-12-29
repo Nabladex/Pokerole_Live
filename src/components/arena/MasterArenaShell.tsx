@@ -5,7 +5,7 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef } from 'react';
 import battleSketchImg from '../../assets/corebook/sketches/battle.webp';
 import { resolveArenaTurnBannerState } from '../../engine';
 import { useRovingTablist } from '../../hooks/useRovingTablist';
@@ -16,10 +16,7 @@ import { ArenaBattleHud, ArenaCombatLogSection } from './ArenaBattleHud';
 import { ArenaMasterBanners } from './ArenaMasterBanners';
 import { ArenaReactionsAndPivot } from './ArenaReactionsAndPivot';
 import { ArenaTurnTrackerBar } from './ArenaTurnTrackerBar';
-import { MasterActionsTab } from './MasterActionsTab';
-import { MasterControlsTab } from './MasterControlsTab';
 import { MasterFightTab } from './MasterFightTab';
-import { MasterSwitchTab } from './MasterSwitchTab';
 import {
   MASTER_BANNER_TONE_STYLES,
   isMasterPromptDefenderNpcOrWildPure,
@@ -40,6 +37,25 @@ import type { ArenaTabProps, MasterArenaTabId } from './types';
 import { useArenaActionControllers } from './useArenaActionControllers';
 import { useArenaDerivedState } from './useArenaDerivedState';
 import { useMasterArenaDerivedState } from './useMasterArenaDerivedState';
+
+const loadMasterSwitchTab = () => import('./MasterSwitchTab');
+const MasterSwitchTab = lazy(() =>
+  loadMasterSwitchTab().then((m) => ({ default: m.MasterSwitchTab })),
+);
+const loadMasterActionsTab = () => import('./MasterActionsTab');
+const MasterActionsTab = lazy(() =>
+  loadMasterActionsTab().then((m) => ({ default: m.MasterActionsTab })),
+);
+const loadMasterControlsTab = () => import('./MasterControlsTab');
+const MasterControlsTab = lazy(() =>
+  loadMasterControlsTab().then((m) => ({ default: m.MasterControlsTab })),
+);
+
+function prefetchMasterArenaTab(tabId: MasterArenaTabId) {
+  if (tabId === 'switch') void loadMasterSwitchTab();
+  else if (tabId === 'actions') void loadMasterActionsTab();
+  else if (tabId === 'controls') void loadMasterControlsTab();
+}
 
 const MASTER_ARENA_TABS: ReadonlyArray<{
   id: MasterArenaTabId;
@@ -1756,6 +1772,8 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
                 type="button"
                 {...masterTablist.getTabProps(tab.id)}
                 onClick={() => setMasterArenaTab(tab.id)}
+                onMouseEnter={() => prefetchMasterArenaTab(tab.id)}
+                onFocus={() => prefetchMasterArenaTab(tab.id)}
                 className={`font-display rounded-xl px-3 py-2 text-xs font-bold transition-all ${
                   active
                     ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
@@ -1771,9 +1789,25 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
 
       <div {...masterTablist.getPanelProps(masterArenaTab)}>
         {masterArenaTab === 'fight' && <MasterFightTab ctx={fightTabCtx} />}
-        {masterArenaTab === 'switch' && <MasterSwitchTab ctx={switchTabCtx} />}
-        {masterArenaTab === 'actions' && <MasterActionsTab ctx={actionsTabCtx} />}
-        {masterArenaTab === 'controls' && <MasterControlsTab ctx={controlsTabCtx} />}
+        {masterArenaTab !== 'fight' && (
+          <Suspense
+            fallback={
+              <output className="block rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-6 text-center text-xs text-[var(--pr-text-muted)]">
+                {t('common.loading')}
+              </output>
+            }
+          >
+            {masterArenaTab === 'switch' && (
+              <MasterSwitchTab ctx={switchTabCtx} />
+            )}
+            {masterArenaTab === 'actions' && (
+              <MasterActionsTab ctx={actionsTabCtx} />
+            )}
+            {masterArenaTab === 'controls' && (
+              <MasterControlsTab ctx={controlsTabCtx} />
+            )}
+          </Suspense>
+        )}
       </div>
 
       <ArenaCombatLogSection ctx={combatLogCtx} />

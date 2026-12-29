@@ -158,20 +158,18 @@ function makeModalCtx(overrides: Partial<TeamTabCtx> = {}): TeamTabCtx {
     evolutionItemStatus: null,
     evolveBusy: false,
     evolveConsumeItem: false,
-    evolveDialogRef: { current: null },
     evolveError: null,
     evolveFreeRetrain: false,
     evolveTargetId: 'raichu',
     evolveTitleId: 'evolve-modal-title',
     evolveTpCost: 10,
     evolveTpCostDraft: '10',
+    handleCloseEvolveModal: vi.fn(),
     handleConfirmEvolve: vi.fn(),
-    handleEvolveDialogCancel: vi.fn(),
-    handleEvolveDialogClose: vi.fn(),
     handleOneClickStoneEvolve: vi.fn(),
     handleSelectEvolveTarget: vi.fn(),
+    isEvolveDialogOpen: true,
     normalizedTrainer: normalizeTrainer(useGameStore.getState().trainer),
-    requestCloseEvolveModal: vi.fn(),
     selectedEvolutionReadiness: null,
     selectedPokemon: pokemon,
     selectedSpecies: pikachu,
@@ -399,6 +397,16 @@ describe('EvolutionModal inline error banner', () => {
     expect(html).not.toContain('Chiudi errore evoluzione');
   });
 
+  function captureModalTree(ctx: TeamTabCtx, data: GameData): ReactNode {
+    let captured: ReactNode = null;
+    function Probe() {
+      captured = EvolutionModal({ ctx, data });
+      return null;
+    }
+    renderToStaticMarkup(<Probe />);
+    return captured;
+  }
+
   it('dismisses the inline alert by calling setEvolveError(null)', () => {
     const { data } = makeGameData();
     const setEvolveError = vi.fn();
@@ -407,7 +415,7 @@ describe('EvolutionModal inline error banner', () => {
       setEvolveError,
     });
 
-    const tree = EvolutionModal({ ctx, data });
+    const tree = captureModalTree(ctx, data);
     const dismissButtons = findElements(
       tree,
       (el) =>
@@ -424,12 +432,12 @@ describe('EvolutionModal inline error banner', () => {
 
   it('routes backdrop clicks through requestCloseEvolveModal and respects evolveBusy', () => {
     const { data } = makeGameData();
-    const requestCloseEvolveModal = vi.fn();
+    const handleCloseEvolveModal = vi.fn();
 
-    const idleTree = EvolutionModal({
-      ctx: makeModalCtx({ evolveBusy: false, requestCloseEvolveModal }),
+    const idleTree = captureModalTree(
+      makeModalCtx({ evolveBusy: false, handleCloseEvolveModal }),
       data,
-    });
+    );
     const idleDialog = findElements(idleTree, (el) => el.type === 'dialog')[0];
     const idleOnClick = idleDialog.props.onClick as (e: {
       target: unknown;
@@ -439,25 +447,25 @@ describe('EvolutionModal inline error banner', () => {
     const dialogTarget = {};
     // Clicking inside the dialog should not close
     idleOnClick({ target: {}, currentTarget: dialogTarget });
-    expect(requestCloseEvolveModal).not.toHaveBeenCalled();
+    expect(handleCloseEvolveModal).not.toHaveBeenCalled();
 
-    // Clicking the backdrop calls requestCloseEvolveModal
+    // Clicking the backdrop calls handleCloseEvolveModal
     idleOnClick({ target: dialogTarget, currentTarget: dialogTarget });
-    expect(requestCloseEvolveModal).toHaveBeenCalledTimes(1);
+    expect(handleCloseEvolveModal).toHaveBeenCalledTimes(1);
 
     // Clicking the backdrop while busy does not close
-    requestCloseEvolveModal.mockClear();
-    const busyTree = EvolutionModal({
-      ctx: makeModalCtx({ evolveBusy: true, requestCloseEvolveModal }),
+    handleCloseEvolveModal.mockClear();
+    const busyTree = captureModalTree(
+      makeModalCtx({ evolveBusy: true, handleCloseEvolveModal }),
       data,
-    });
+    );
     const busyDialog = findElements(busyTree, (el) => el.type === 'dialog')[0];
     const busyOnClick = busyDialog.props.onClick as (e: {
       target: unknown;
       currentTarget: unknown;
     }) => void;
     busyOnClick({ target: dialogTarget, currentTarget: dialogTarget });
-    expect(requestCloseEvolveModal).not.toHaveBeenCalled();
+    expect(handleCloseEvolveModal).not.toHaveBeenCalled();
   });
 });
 
@@ -526,7 +534,7 @@ describe('useTeamTabController evolveError lifecycle', () => {
     });
     expect(harness.getCtx().evolveError).toBeNull();
 
-    // Trigger failure again, then verify requestCloseEvolveModal clears evolveError
+    // Trigger failure again, then verify handleCloseEvolveModal clears evolveError
     act(() => {
       harness!.getCtx().handleSelectEvolveTarget('raichu');
       harness!.getCtx().setEvolveTpCost(10);
@@ -539,7 +547,7 @@ describe('useTeamTabController evolveError lifecycle', () => {
     expect(harness.getCtx().evolveError).toBeTruthy();
 
     act(() => {
-      harness!.getCtx().requestCloseEvolveModal();
+      harness!.getCtx().handleCloseEvolveModal();
     });
     expect(harness.getCtx().evolveError).toBeNull();
 

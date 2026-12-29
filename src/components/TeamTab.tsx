@@ -1,15 +1,9 @@
-import { useCallback, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect } from 'react';
 import { Archive, Backpack, Plus, Radio, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import teamOneSketchImg from '../assets/corebook/sketches/team-1.webp';
 import { useI18n } from '../i18n';
 import { useGameStore } from '../store/useGameStore';
 import { HpHeartIcon, PokeballIcon } from './icons';
-import { AddPokemonModal } from './team/AddPokemonModal';
-import { EggsDaycareSubTab } from './team/EggsDaycareSubTab';
-import { EvolutionModal } from './team/EvolutionModal';
-import { LiveCompanionsSubTab } from './team/LiveCompanionsSubTab';
-import { ManageMovesModal } from './team/ManageMovesModal';
-import { PcBoxSubTab } from './team/PcBoxSubTab';
 import { PokemonEditorPanel } from './team/PokemonEditorPanel';
 import { SquadraSubTab } from './team/SquadraSubTab';
 import type { TeamTabProps } from './team/types';
@@ -17,6 +11,44 @@ import { useTeamTabController } from './team/useTeamTabController';
 import type { SkillCheckPrefill } from './SkillCheckDialog';
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { CheckboxField } from './ui/CheckboxField';
+
+const loadAddPokemonModal = () => import('./team/AddPokemonModal');
+const AddPokemonModal = lazy(() =>
+  loadAddPokemonModal().then((m) => ({ default: m.AddPokemonModal })),
+);
+const loadManageMovesModal = () => import('./team/ManageMovesModal');
+const ManageMovesModal = lazy(() =>
+  loadManageMovesModal().then((m) => ({ default: m.ManageMovesModal })),
+);
+const loadEvolutionModal = () => import('./team/EvolutionModal');
+const EvolutionModal = lazy(() =>
+  loadEvolutionModal().then((m) => ({ default: m.EvolutionModal })),
+);
+const loadPcBoxSubTab = () => import('./team/PcBoxSubTab');
+const PcBoxSubTab = lazy(() =>
+  loadPcBoxSubTab().then((m) => ({ default: m.PcBoxSubTab })),
+);
+const loadEggsDaycareSubTab = () => import('./team/EggsDaycareSubTab');
+const EggsDaycareSubTab = lazy(() =>
+  loadEggsDaycareSubTab().then((m) => ({ default: m.EggsDaycareSubTab })),
+);
+const loadLiveCompanionsSubTab = () => import('./team/LiveCompanionsSubTab');
+const LiveCompanionsSubTab = lazy(() =>
+  loadLiveCompanionsSubTab().then((m) => ({ default: m.LiveCompanionsSubTab })),
+);
+
+const prefetchAddPokemonModal = () => {
+  void loadAddPokemonModal();
+};
+const prefetchPcBoxSubTab = () => {
+  void loadPcBoxSubTab();
+};
+const prefetchEggsDaycareSubTab = () => {
+  void loadEggsDaycareSubTab();
+};
+const prefetchLiveCompanionsSubTab = () => {
+  void loadLiveCompanionsSubTab();
+};
 
 export function TeamTab({
   data,
@@ -31,6 +63,7 @@ export function TeamTab({
   );
   const ctx = useTeamTabController(data);
   const {
+    addModalOpen,
     box,
     centerBusy,
     centerIncludePcBox,
@@ -44,8 +77,10 @@ export function TeamTab({
     handlePokemonCenterHeal,
     handleSubTabKeyDown,
     injuredPokemonCount,
+    isEvolveDialogOpen,
     isLive,
     isMasterControl,
+    isMovesDialogOpen,
     isPokedexAddLocked,
     otherParticipantsCount,
     pcBoxNotice,
@@ -82,6 +117,12 @@ export function TeamTab({
     isPokedexAddLocked,
     handleOpenAddModal,
   ]);
+
+  const subTabFallback = (
+    <output className="block rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface)] px-4 py-6 text-center text-xs text-[var(--pr-text-muted)]">
+      {t('common.loading')}
+    </output>
+  );
 
   return (
     <div className="space-y-6 rounded-2xl p-1 sm:p-2">
@@ -136,6 +177,8 @@ export function TeamTab({
           <button
             type="button"
             onClick={handleOpenAddModal}
+            onMouseEnter={prefetchAddPokemonModal}
+            onFocus={prefetchAddPokemonModal}
             disabled={team.length >= 6 || isPokedexAddLocked}
             title={
               isPokedexAddLocked
@@ -266,6 +309,8 @@ export function TeamTab({
                     setActiveSubTab('uova');
                     setEggsPanelOpen(true);
                   }}
+                  onMouseEnter={prefetchEggsDaycareSubTab}
+                  onFocus={prefetchEggsDaycareSubTab}
                   className="pr-target-min inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -369,6 +414,8 @@ export function TeamTab({
           aria-controls={`${subTabsBaseId}-panel-box`}
           tabIndex={effectiveSubTab === 'box' ? 0 : -1}
           onClick={() => setActiveSubTab('box')}
+          onMouseEnter={prefetchPcBoxSubTab}
+          onFocus={prefetchPcBoxSubTab}
           onKeyDown={(e) => handleSubTabKeyDown(e, 'box')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'box'
@@ -400,6 +447,8 @@ export function TeamTab({
           aria-controls={`${subTabsBaseId}-panel-uova`}
           tabIndex={effectiveSubTab === 'uova' ? 0 : -1}
           onClick={() => setActiveSubTab('uova')}
+          onMouseEnter={prefetchEggsDaycareSubTab}
+          onFocus={prefetchEggsDaycareSubTab}
           onKeyDown={(e) => handleSubTabKeyDown(e, 'uova')}
           className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
             effectiveSubTab === 'uova'
@@ -436,6 +485,8 @@ export function TeamTab({
             aria-controls={`${subTabsBaseId}-panel-compagni`}
             tabIndex={effectiveSubTab === 'compagni' ? 0 : -1}
             onClick={() => setActiveSubTab('compagni')}
+            onMouseEnter={prefetchLiveCompanionsSubTab}
+            onFocus={prefetchLiveCompanionsSubTab}
             onKeyDown={(e) => handleSubTabKeyDown(e, 'compagni')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-colors ${
               effectiveSubTab === 'compagni'
@@ -473,6 +524,8 @@ export function TeamTab({
               <button
                 type="button"
                 onClick={() => setActiveSubTab('box')}
+                onMouseEnter={prefetchPcBoxSubTab}
+                onFocus={prefetchPcBoxSubTab}
                 className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-surface)] px-2.5 py-1 text-xs font-bold text-[var(--pr-accent-sky-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
               >
                 <Archive className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -497,21 +550,29 @@ export function TeamTab({
         aria-labelledby={`${subTabsBaseId}-tab-${effectiveSubTab}`}
         className="space-y-6"
       >
-        {effectiveSubTab !== 'compagni' && (
-          <>
-            <SquadraSubTab
-              ctx={ctx}
-              data={data}
-              onOpenSkillCheck={onOpenSkillCheck}
-              onOpenBag={handleOpenBag}
-            />
+        {effectiveSubTab === 'squadra' && (
+          <SquadraSubTab
+            ctx={ctx}
+            data={data}
+            onOpenSkillCheck={onOpenSkillCheck}
+            onOpenBag={handleOpenBag}
+          />
+        )}
+        {effectiveSubTab === 'box' && (
+          <Suspense fallback={subTabFallback}>
             <PcBoxSubTab ctx={ctx} data={data} />
+          </Suspense>
+        )}
+        {effectiveSubTab === 'uova' && (
+          <Suspense fallback={subTabFallback}>
             <EggsDaycareSubTab ctx={ctx} data={data} />
-          </>
+          </Suspense>
         )}
         <PokemonEditorPanel ctx={ctx} data={data} />
         {effectiveSubTab === 'compagni' && isLive && (
-          <LiveCompanionsSubTab ctx={ctx} data={data} />
+          <Suspense fallback={subTabFallback}>
+            <LiveCompanionsSubTab ctx={ctx} data={data} />
+          </Suspense>
         )}
       </div>
       {visibleSubTabs
@@ -526,9 +587,21 @@ export function TeamTab({
           />
         ))}
 
-      <AddPokemonModal ctx={ctx} data={data} />
-      <ManageMovesModal ctx={ctx} data={data} />
-      <EvolutionModal ctx={ctx} data={data} />
+      {addModalOpen && (
+        <Suspense fallback={null}>
+          <AddPokemonModal ctx={ctx} data={data} />
+        </Suspense>
+      )}
+      {isMovesDialogOpen && (
+        <Suspense fallback={null}>
+          <ManageMovesModal ctx={ctx} data={data} />
+        </Suspense>
+      )}
+      {isEvolveDialogOpen && (
+        <Suspense fallback={null}>
+          <EvolutionModal ctx={ctx} data={data} />
+        </Suspense>
+      )}
     </div>
   );
 }

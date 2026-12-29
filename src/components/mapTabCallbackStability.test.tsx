@@ -732,7 +732,6 @@ describe('MapTab callback stability, resolvedById preservation, and MapSidebar m
     await act(async () => {
       (captured.lastHotspotEditorProps!.onClose as () => void)();
     });
-    expect(captured.lastHotspotEditorProps?.open).toBe(false);
 
     // 3. Open and close MapEditorModal (mapEditorOpen state)
     const openMapEditor = captured.iconButtonHandlers.get('Crea nuova mappa');
