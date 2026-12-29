@@ -230,6 +230,8 @@ export function applyStatDeltaMapWithAbilitiesResult(
           isSelfInflicted: params.isSelfInflicted,
           itemsMap: params.itemsMap,
           masterOverride: params.allowMasterOverride,
+          attacker: params.sourcePokemon,
+          fieldContext: effectiveFieldContext,
         });
         if (clearAmuletCheck.blocked) {
           if (clearAmuletCheck.blockedReason) {
@@ -265,6 +267,8 @@ export function applyStatDeltaMapWithAbilitiesResult(
             isSelfInflicted: params.isSelfInflicted,
             itemsMap: params.itemsMap,
             masterOverride: false,
+            attacker: params.sourcePokemon,
+            fieldContext: effectiveFieldContext,
           }).blocked
         ) {
           params.logs.push(

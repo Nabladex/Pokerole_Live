@@ -354,6 +354,8 @@ export function resolveTargetSecondaryEffects(
         isSelfInflicted: false,
         itemsMap,
         masterOverride,
+        attacker: sourcePokemon,
+        fieldContext,
       });
       if (clearAmuletCheck.blocked) {
         if (clearAmuletCheck.blockedReason) {
@@ -451,6 +453,8 @@ export function resolveTargetSecondaryEffects(
         isSelfInflicted: false,
         itemsMap,
         masterOverride,
+        attacker: nextAttacker,
+        fieldContext,
       });
       if (clearAmuletCheck.blocked) {
         if (clearAmuletCheck.blockedReason) {
