@@ -353,6 +353,7 @@ export interface MasterUiCtx {
       forceReleaseTwoTurn?: boolean;
       moveOverride?: MoveData;
       attackerOverride?: PokemonInstance;
+      overrideDisabledMove?: boolean;
     },
   ) => void;
   handleRollDamageOnly: () => void;

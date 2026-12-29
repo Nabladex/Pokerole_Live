@@ -28,7 +28,6 @@ import {
 } from '../../engine';
 import {
   checkDisabledMoveRestriction,
-  consumeDisabledMoveOverride,
   doesReactionSummaryNegateAdditionalEffects,
   recordRechargeAction,
   resolveWillPointOnAccuracy,
@@ -92,8 +91,17 @@ import {
   type ArenaDerivedState,
 } from './useArenaDerivedState';
 
+export interface DisabledMoveOverrideAuthorization {
+  pokemonId: string;
+  moveId: string;
+  round: number;
+}
+
 export interface UseArenaOneTapHitResolutionParams {
   derived: ArenaDerivedState;
+  authorizedDisabledMoveOverrideRef?: {
+    current: DisabledMoveOverrideAuthorization | null;
+  };
 }
 
 const DEFAULT_RESOLVE_HIT_ERROR_IT =
@@ -101,6 +109,7 @@ const DEFAULT_RESOLVE_HIT_ERROR_IT =
 
 export function useArenaOneTapHitResolution({
   derived,
+  authorizedDisabledMoveOverrideRef,
 }: UseArenaOneTapHitResolutionParams) {
   const {
     data,
@@ -212,13 +221,22 @@ export function useArenaOneTapHitResolution({
       !selectedMove ||
       !effectiveAccuracyResult?.hit
     ) {
+      if (authorizedDisabledMoveOverrideRef) {
+        authorizedDisabledMoveOverrideRef.current = null;
+      }
       return;
     }
 
     // Corebook v3.0 ITA [p. 89]: Inibizione blocca la mossa indicata da disabledMoveId (salvo Override Master)
+    const authorizedOverride = authorizedDisabledMoveOverrideRef?.current ?? null;
+    const matchesAuthorizedOverride = Boolean(
+      authorizedOverride &&
+        authorizedOverride.pokemonId === attacker.instanceId &&
+        authorizedOverride.moveId === selectedMove.id.trim().toLowerCase() &&
+        authorizedOverride.round === activeArena.round,
+    );
     const disabledOverrideActive = Boolean(
-      masterBattleOptions?.allowFreeTransformations ||
-        consumeDisabledMoveOverride(attacker.instanceId, selectedMove.id),
+      masterBattleOptions?.allowFreeTransformations || matchesAuthorizedOverride,
     );
     const disabledCheck = checkDisabledMoveRestriction({
       pokemon: attacker,
@@ -226,6 +244,9 @@ export function useArenaOneTapHitResolution({
       masterOverride: disabledOverrideActive,
     });
     if (!disabledCheck.allowed) {
+      if (authorizedDisabledMoveOverrideRef) {
+        authorizedDisabledMoveOverrideRef.current = null;
+      }
       logCombatEvent(
         'status',
         disabledCheck.softWarningIt ??
@@ -247,6 +268,9 @@ export function useArenaOneTapHitResolution({
       },
     );
     if (psychicMoveBlock.blocked) {
+      if (authorizedDisabledMoveOverrideRef) {
+        authorizedDisabledMoveOverrideRef.current = null;
+      }
       logCombatEvent(
         'status',
         `⚠️ ${
@@ -2666,6 +2690,9 @@ export function useArenaOneTapHitResolution({
       await patchLiveBattle(singleLiveBattlePatch);
     }
     } finally {
+      if (authorizedDisabledMoveOverrideRef) {
+        authorizedDisabledMoveOverrideRef.current = null;
+      }
       resolveHitInFlightRef.current = false;
       setResolveHitBusy(false);
     }

@@ -47,10 +47,7 @@ import {
   rollMorphosynchroStatusCure,
   shouldConsumeTeraFirstMove,
 } from '../../engine';
-import {
-  authorizeDisabledMoveOverrideOnce,
-  checkDisabledMoveRestriction,
-} from '../../engine/arenaActionRules';
+import { checkDisabledMoveRestriction } from '../../engine/arenaActionRules';
 import { resolveTargetSecondaryEffects } from '../../engine/combatEffects';
 import { getCombatantSide } from '../../engine/multiBattle';
 import { getLocalizedTransformationLabel, useI18n } from '../../i18n';
@@ -1023,6 +1020,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                             forceReleaseTwoTurn: true,
                             moveOverride: chargedMove,
                             attackerOverride: clearedAttacker,
+                            overrideDisabledMove,
                           });
                         }
                       }}
@@ -1801,13 +1799,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                 type="button"
                 disabled={!selectedMove}
                 onClick={() => {
-                  if (overrideDisabledMove && attacker && selectedMove) {
-                    authorizeDisabledMoveOverrideOnce(
-                      attacker.instanceId,
-                      selectedMove.id,
-                    );
-                  }
-                  void handleRollAccuracy(true);
+                  void handleRollAccuracy(true, { overrideDisabledMove });
                 }}
                 className="pr-btn-primary text-sm"
               >
@@ -1819,13 +1811,7 @@ export const MasterFightTab = memo(function MasterFightTab({
                 type="button"
                 disabled={!selectedMove}
                 onClick={() => {
-                  if (overrideDisabledMove && attacker && selectedMove) {
-                    authorizeDisabledMoveOverrideOnce(
-                      attacker.instanceId,
-                      selectedMove.id,
-                    );
-                  }
-                  void handleRollAccuracy(false);
+                  void handleRollAccuracy(false, { overrideDisabledMove });
                 }}
                 className="pr-btn-secondary px-3.5 py-2 text-xs"
               >
