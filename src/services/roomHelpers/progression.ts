@@ -1,6 +1,7 @@
 import {
   MAX_EGG_INCUBATION_DAYS,
   MAX_EXTENDED_CHECK_DICE,
+  MAX_MANUAL_NEW_DAY_DAYS,
   MIN_EGG_TOTAL_DAYS,
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
@@ -55,15 +56,84 @@ import {
   DEFAULT_ROOM_PLAYER_MONEY,
   PLAYER_BOUNDS,
   buildSyntheticTrainerFromRoomPlayer,
+  clampNonNegativeBoundedInt,
   extractTrainerSheetFromTrainer,
   generatePatchId,
   makeLocalLogEntry,
+  sanitizeBoundedInventory,
   sanitizeFiniteInt,
   stripUndefined,
   type RoomDocument,
   type RoomManualNewDayReport,
   type RoomRole,
 } from './shared';
+
+export const ROOM_NEW_DAY_REPORT_BOUNDS = {
+  maxSummaryLines: 40,
+  maxSummaryLineLength: 320,
+  maxWarnings: 40,
+  maxWarningLength: 320,
+  maxPickupFinds: 60,
+  maxReadyEggs: 60,
+  maxOutcomePickupFinds: 30,
+  maxOutcomeWarnings: 20,
+  maxOutcomeReadyEggs: 30,
+  maxOutcomeExpiredVitamins: 30,
+  maxCombatLogTextLength: 500,
+} as const;
+
+function truncateReportText(text: string, maxLength: number): string {
+  if (text.length <= maxLength) return text;
+  if (maxLength <= 1) return text.slice(0, Math.max(0, maxLength));
+  return `${text.slice(0, maxLength - 1)}…`;
+}
+
+function compactReportStringArray(
+  lines: readonly string[],
+  maxItems: number,
+  maxLineLength: number,
+  overflowLabel: (omitted: number) => string,
+): string[] {
+  if (lines.length <= maxItems) {
+    return lines.map((line) => truncateReportText(line, maxLineLength));
+  }
+  const keptCount = Math.max(1, maxItems - 1);
+  const omitted = lines.length - keptCount;
+  return [
+    ...lines.slice(0, keptCount).map((line) => truncateReportText(line, maxLineLength)),
+    truncateReportText(overflowLabel(omitted), maxLineLength),
+  ];
+}
+
+function compactTrainerOutcomeForRoomReport(
+  outcome: ManualNewDayReport['trainerOutcome'],
+): ManualNewDayReport['trainerOutcome'] {
+  return {
+    ...outcome,
+    pickupFinds: outcome.pickupFinds.slice(
+      0,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomePickupFinds,
+    ),
+    readyToHatchEggIds: outcome.readyToHatchEggIds.slice(
+      0,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomeReadyEggs,
+    ),
+    ...(outcome.expiredVitamins
+      ? {
+          expiredVitamins: outcome.expiredVitamins.slice(
+            0,
+            ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomeExpiredVitamins,
+          ),
+        }
+      : {}),
+    warningsIt: compactReportStringArray(
+      outcome.warningsIt,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxOutcomeWarnings,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxWarningLength,
+      (omitted) => `… (+${omitted} altri avvisi)`,
+    ),
+  };
+}
 
 export interface RoomVitaminPayload {
   targetPlayerId: string;
@@ -1182,7 +1252,10 @@ export function applyManualNewDayTickInRoomDoc(
 } {
   const normalized = normalizeRoomDocument(roomDoc);
   const opts = payload.options;
-  const safeDays = sanitizeFiniteInt(opts.days);
+  const safeDays = Math.min(
+    MAX_MANUAL_NEW_DAY_DAYS,
+    sanitizeFiniteInt(opts.days),
+  );
   const prevClock: SceneClock = normalizeSceneClock(normalized.sceneClock);
   const emptyOutcome: ManualNewDayReport['trainerOutcome'] = {
     trainerName: '',
@@ -1263,12 +1336,25 @@ export function applyManualNewDayTickInRoomDoc(
       tick.trainer.currentWill !== prevTrainer.currentWill ||
       JSON.stringify(tick.trainer.statuses ?? []) !==
         JSON.stringify(prevTrainer.statuses ?? []);
+    const boundedMoney = clampNonNegativeBoundedInt(
+      tick.trainer.money,
+      PLAYER_BOUNDS.money,
+      DEFAULT_ROOM_PLAYER_MONEY,
+    );
+    const boundedInventory = sanitizeBoundedInventory(
+      tick.trainer.inventory ?? {},
+    );
+    const boundedMegaCharges = clampNonNegativeBoundedInt(
+      tick.trainer.megaCharges ?? PLAYER_BOUNDS.megaCharges,
+      PLAYER_BOUNDS.megaCharges,
+      PLAYER_BOUNDS.megaCharges,
+    );
     updatedPlayerIds.push(pid);
     firestoreFields[`players.${pid}.team`] = tick.team;
     firestoreFields[`players.${pid}.pcBox`] = tick.pcBox;
-    firestoreFields[`players.${pid}.money`] = tick.trainer.money;
-    firestoreFields[`players.${pid}.inventory`] = tick.trainer.inventory ?? {};
-    firestoreFields[`players.${pid}.megaCharges`] = tick.trainer.megaCharges ?? 10;
+    firestoreFields[`players.${pid}.money`] = boundedMoney;
+    firestoreFields[`players.${pid}.inventory`] = boundedInventory;
+    firestoreFields[`players.${pid}.megaCharges`] = boundedMegaCharges;
     firestoreFields[`players.${pid}.eggs`] = tick.trainer.eggs ?? [];
     if (entry.trainerSheet !== undefined || trainerStateChanged) {
       firestoreFields[`players.${pid}.trainerSheet`] =
@@ -1286,22 +1372,40 @@ export function applyManualNewDayTickInRoomDoc(
     summaryLinesIt.push(
       `${entry.trainerName}: ${tick.report.summaryLinesIt.join(' • ')}`,
     );
-    trainerOutcomesByPlayer[pid] = tick.report.trainerOutcome;
-    lastOutcome = tick.report.trainerOutcome;
+    const compactOutcome = compactTrainerOutcomeForRoomReport(
+      tick.report.trainerOutcome,
+    );
+    trainerOutcomesByPlayer[pid] = compactOutcome;
+    lastOutcome = compactOutcome;
   }
+
+  const rawSummaryLines =
+    summaryLinesIt.length > 0
+      ? summaryLinesIt
+      : [`Avanzato di ${safeDays} giorn${safeDays === 1 ? 'o' : 'i'}.`];
 
   const report: RoomManualNewDayReport = {
     daysAdvanced: safeDays,
-    summaryLinesIt:
-      summaryLinesIt.length > 0
-        ? summaryLinesIt
-        : [`Avanzato di ${safeDays} giorn${safeDays === 1 ? 'o' : 'i'}.`],
-    readyToHatchEggIds,
-    pickupFinds,
+    summaryLinesIt: compactReportStringArray(
+      rawSummaryLines,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxSummaryLines,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxSummaryLineLength,
+      (omitted) => `… (+${omitted} altre voci)`,
+    ),
+    readyToHatchEggIds: readyToHatchEggIds.slice(
+      0,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxReadyEggs,
+    ),
+    pickupFinds: pickupFinds.slice(0, ROOM_NEW_DAY_REPORT_BOUNDS.maxPickupFinds),
     honeyGatherPokedollars,
     daycarePaByPokemonId,
     rationsConsumed,
-    warningsIt,
+    warningsIt: compactReportStringArray(
+      warningsIt,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxWarnings,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxWarningLength,
+      (omitted) => `… (+${omitted} altri avvisi)`,
+    ),
     trainerOutcome: lastOutcome,
     trainerOutcomesByPlayer,
   };
@@ -1309,7 +1413,10 @@ export function applyManualNewDayTickInRoomDoc(
   const logEntry = makeLocalLogEntry(
     normalized.arena.round,
     'info',
-    `🌅 Giorno ${nextSceneClock.day}: ${report.summaryLinesIt.join(' | ')}`,
+    truncateReportText(
+      `🌅 Giorno ${nextSceneClock.day}: ${report.summaryLinesIt.join(' | ')}`,
+      ROOM_NEW_DAY_REPORT_BOUNDS.maxCombatLogTextLength,
+    ),
     now,
   );
   const nextArena: ArenaState = {

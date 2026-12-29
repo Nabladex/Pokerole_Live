@@ -85,6 +85,9 @@ import {
 } from './trainer';
 import {
   CRAFTING_RECIPES,
+  MAX_MANUAL_NEW_DAY_DAYS,
+  MAX_TRAINER_INVENTORY_KEYS,
+  MAX_TRAINER_MONEY,
   addExtendedCheckContribution,
   advanceEggsByDays,
   advanceExtendedCheckRound,
@@ -27906,6 +27909,174 @@ describe('Canonical vs legacy slug alignment (weather, trapping, abilities)', ()
     });
     expect(res.nextWeather).toBe('snow');
     expect(res.weatherRounds).toBe(4);
+  });
+
+  it('clamps days to MAX_MANUAL_NEW_DAY_DAYS and aggregates Pickup finds by (pokemonId, itemId)', () => {
+    const pickupMon = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    pickupMon.instanceId = 'pickup-1';
+    pickupMon.nickname = 'Zigzag';
+    pickupMon.abilityId = 'raccolta';
+
+    const honeyMon = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    honeyMon.instanceId = 'honey-1';
+    honeyMon.nickname = 'Combee';
+    honeyMon.abilityId = 'mielincetta';
+
+    // Always triggers Pickup (< 0.5) and picks index 0 of pool
+    const daily = resolveOutOfCombatDailyAbilities({
+      team: [pickupMon, honeyMon],
+      speciesMap,
+      days: 1_000_000,
+      triggerHoneyGather: true,
+      triggerRegenerator: false,
+      triggerPickup: true,
+      rng: () => 0,
+    });
+
+    expect(daily.honeyGatherPokedollars).toBe(200 * MAX_MANUAL_NEW_DAY_DAYS);
+    expect(daily.pickupFinds).toHaveLength(1);
+    expect(daily.pickupFinds[0]?.pokemonId).toBe('pickup-1');
+    expect(daily.pickupFinds[0]?.quantity).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+    const pickupNotes = daily.notesIt.filter((n) => n.includes('(Raccolta'));
+    expect(pickupNotes).toHaveLength(1);
+    expect(pickupNotes[0]).toContain(`${MAX_MANUAL_NEW_DAY_DAYS}x`);
+
+    const trainer = normalizeTrainer({
+      name: 'Ash',
+      money: 0,
+      inventory: {},
+    });
+    const tick = executeManualNewDayTick({
+      trainer,
+      team: [pickupMon],
+      speciesMap,
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 10_000,
+        applyLongRest: false,
+        rechargeKeyStone: false,
+        advanceDaycare: false,
+        healLethalDamage: false,
+        consumeRations: false,
+        advanceEggs: false,
+        triggerHoneyGather: false,
+        triggerRegenerator: false,
+        triggerPickup: true,
+      },
+      rng: () => 0,
+    });
+    expect(tick.report.daysAdvanced).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+    expect(tick.report.pickupFinds).toHaveLength(1);
+    expect(tick.report.pickupFinds[0]?.quantity).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+    const foundItemId = tick.report.pickupFinds[0]?.itemId;
+    expect(foundItemId).toBeDefined();
+    if (foundItemId) {
+      expect(tick.trainer.inventory?.[foundItemId]).toBe(MAX_MANUAL_NEW_DAY_DAYS);
+    }
+  });
+
+  it('clamps Honey Gather money at MAX_TRAINER_MONEY and enforces 300-key inventory limit on Pickup with warnings', () => {
+    const honeyMon = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    honeyMon.instanceId = 'honey-cap';
+    honeyMon.nickname = 'Vespiquen';
+    honeyMon.abilityId = 'mielincetta';
+
+    const pickupMon = createPokemonFromSpecies(
+      speciesMap.pikachu,
+      'starter',
+      movesMap,
+    );
+    pickupMon.instanceId = 'pickup-cap';
+    pickupMon.nickname = 'Linoone';
+    pickupMon.abilityId = 'raccolta';
+
+    // Determine the first two pool items by running a 2-day alternating rng check
+    const fullInventory: Record<string, number> = {};
+    // Pre-populate 300 distinct keys including 'pozione' (existing key)
+    fullInventory['pozione'] = 5;
+    for (let i = 1; i < MAX_TRAINER_INVENTORY_KEYS; i++) {
+      fullInventory[`filler-item-${i}`] = 1;
+    }
+    expect(Object.keys(fullInventory)).toHaveLength(MAX_TRAINER_INVENTORY_KEYS);
+
+    // Day 1: rng=0.1 (<0.5), itemIdx=0 -> 'pozione' (existing key, should increment)
+    // Day 2: rng=0.1 (<0.5), itemIdx=last -> non-existing key (should be skipped with warning)
+    const rolls = [0.1, 0.0, 0.1, 0.99];
+    let rollIdx = 0;
+    const rng = () => rolls[rollIdx++ % rolls.length] ?? 0.9;
+
+    const trainer = normalizeTrainer({
+      name: 'Maxed',
+      money: MAX_TRAINER_MONEY,
+      inventory: fullInventory,
+    });
+
+    const tick = executeManualNewDayTick({
+      trainer,
+      team: [honeyMon, pickupMon],
+      speciesMap,
+      itemsMap: {
+        pozione: {
+          id: 'pozione',
+          nameIt: 'Pozione',
+          category: 'healing',
+          price: 100,
+          descriptionIt: 'Cura PS',
+          effectIt: 'Cura PS',
+        },
+        'nuovo-oggetto': {
+          id: 'nuovo-oggetto',
+          nameIt: 'Nuovo Oggetto',
+          category: 'care',
+          price: 100,
+          descriptionIt: 'Oggetto test',
+          effectIt: 'Oggetto test',
+        },
+      },
+      options: {
+        ...DEFAULT_MANUAL_NEW_DAY_OPTIONS,
+        days: 2,
+        applyLongRest: false,
+        rechargeKeyStone: false,
+        advanceDaycare: false,
+        healLethalDamage: false,
+        consumeRations: false,
+        advanceEggs: false,
+        triggerHoneyGather: true,
+        triggerRegenerator: false,
+        triggerPickup: true,
+      },
+      rng,
+    });
+
+    expect(tick.trainer.money).toBe(MAX_TRAINER_MONEY);
+    expect(tick.report.honeyGatherPokedollars).toBe(0);
+    expect(
+      tick.report.warningsIt.some((w) => w.includes('Mielincetta limitata')),
+    ).toBe(true);
+
+    expect(Object.keys(tick.trainer.inventory ?? {})).toHaveLength(
+      MAX_TRAINER_INVENTORY_KEYS,
+    );
+    expect(tick.trainer.inventory?.['pozione']).toBe(6);
+    expect(tick.trainer.inventory?.['nuovo-oggetto']).toBeUndefined();
+    expect(
+      tick.report.warningsIt.some(
+        (w) => w.includes('zaino pieno') && w.includes('Nuovo Oggetto'),
+      ),
+    ).toBe(true);
   });
 });
 

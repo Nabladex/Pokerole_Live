@@ -10,6 +10,7 @@ import {
   type RareCandyTargetAttribute,
 } from '../../engine/leveling';
 import {
+  MAX_MANUAL_NEW_DAY_DAYS,
   addExtendedCheckContribution,
   advanceExtendedCheckRound,
   applyMedicineTreatment,
@@ -314,7 +315,7 @@ export function runLocalManualNewDayTick(payload: {
   const rawDays = payload.options.days;
   const safeDays =
     typeof rawDays === 'number' && Number.isFinite(rawDays)
-      ? Math.max(0, Math.floor(rawDays))
+      ? Math.max(0, Math.min(MAX_MANUAL_NEW_DAY_DAYS, Math.floor(rawDays)))
       : 0;
   const baseSceneClock = normalizeSceneClock(state.sceneClock);
   const res = executeManualNewDayTick({

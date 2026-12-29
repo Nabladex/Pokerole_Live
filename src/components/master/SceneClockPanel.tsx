@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import { MAX_MANUAL_NEW_DAY_DAYS } from '../../engine/outOfCombat';
 import {
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
@@ -621,7 +622,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                   <input
                     type="number"
                     min={1}
-                    max={365}
+                    max={MAX_MANUAL_NEW_DAY_DAYS}
                     aria-label="Numero giorni tick manuale"
                     value={tickOptions.days}
                     onChange={(e) =>
@@ -629,7 +630,10 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         ...prev,
                         days: Math.max(
                           1,
-                          Math.min(365, Math.trunc(Number(e.target.value) || 1)),
+                          Math.min(
+                            MAX_MANUAL_NEW_DAY_DAYS,
+                            Math.trunc(Number(e.target.value) || 1),
+                          ),
                         ),
                       }))
                     }

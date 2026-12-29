@@ -1836,6 +1836,10 @@ export interface OutOfCombatDailyAbilitiesResult {
   notesIt: string[];
 }
 
+export const MAX_MANUAL_NEW_DAY_DAYS = 365;
+export const MAX_TRAINER_MONEY = 999_999_999;
+export const MAX_TRAINER_INVENTORY_KEYS = 300;
+
 export function resolveOutOfCombatDailyAbilities(input: {
   team: readonly PokemonInstance[];
   speciesMap?: Record<string, PokemonSpecies>;
@@ -1861,7 +1865,7 @@ export function resolveOutOfCombatDailyAbilities(input: {
       notesIt: [],
     };
   }
-  const safeDays = Math.floor(input.days);
+  const safeDays = Math.min(MAX_MANUAL_NEW_DAY_DAYS, Math.floor(input.days));
   const rng = input.rng ?? Math.random;
   const defenseMode = input.defenseMode ?? 'videogame';
   let honeyGatherPokedollars = 0;
@@ -1873,6 +1877,15 @@ export function resolveOutOfCombatDailyAbilities(input: {
     itemId: string;
     quantity: number;
   }> = [];
+  const pickupFindByKey = new Map<
+    string,
+    {
+      pokemonId: string;
+      pokemonName: string;
+      itemId: string;
+      quantity: number;
+    }
+  >();
   const notesIt: string[] = [];
 
   const updatedTeam = input.team.map((p) => {
@@ -1935,19 +1948,33 @@ export function resolveOutOfCombatDailyAbilities(input: {
     if (input.triggerPickup && hasAbility(p, 'raccolta', 'pickup')) {
       const tier = getPickupValueTierForRank(p.rank);
       const pool = getPickupPoolForRank(p.rank, input.itemsMap);
+      const pokemonPickupCounts = new Map<string, number>();
       for (let d = 0; d < safeDays; d++) {
         // 50% base chance per roll for a Pickup find (deterministic via injectable rng)
         if (rng() < 0.5) {
           const itemIdx = Math.min(pool.length - 1, Math.floor(rng() * pool.length));
           const itemId = pool[itemIdx] ?? tier.fallbackItemIds[0] ?? 'pozione';
-          pickupFinds.push({
+          pokemonPickupCounts.set(itemId, (pokemonPickupCounts.get(itemId) ?? 0) + 1);
+        }
+      }
+      for (const [itemId, quantity] of pokemonPickupCounts.entries()) {
+        const key = `${p.instanceId}\0${itemId}`;
+        const existing = pickupFindByKey.get(key);
+        if (existing) {
+          existing.quantity += quantity;
+        } else {
+          const entry = {
             pokemonId: p.instanceId,
             pokemonName: p.nickname,
             itemId,
-            quantity: 1,
-          });
-          notesIt.push(`${p.nickname} (Raccolta — ${tier.labelIt}): trova 1x ${itemId}.`);
+            quantity,
+          };
+          pickupFindByKey.set(key, entry);
+          pickupFinds.push(entry);
         }
+        notesIt.push(
+          `${p.nickname} (Raccolta — ${tier.labelIt}): trova ${quantity}x ${itemId}.`,
+        );
       }
     }
 
@@ -1985,7 +2012,7 @@ export function executeManualNewDayTick(input: {
   const rawDays = input.options.days;
   const safeDays =
     typeof rawDays === 'number' && Number.isFinite(rawDays)
-      ? Math.max(0, Math.floor(rawDays))
+      ? Math.max(0, Math.min(MAX_MANUAL_NEW_DAY_DAYS, Math.floor(rawDays)))
       : 1;
   const opts = input.options;
   const defenseMode = input.defenseMode ?? 'videogame';
@@ -2320,14 +2347,62 @@ export function executeManualNewDayTick(input: {
     }
   }
 
+  const prevMoney =
+    typeof trainer.money === 'number' && Number.isFinite(trainer.money)
+      ? Math.max(0, Math.floor(trainer.money))
+      : 0;
+  let effectiveHoneyGatherPokedollars = 0;
   if (dailyAb.honeyGatherPokedollars > 0) {
+    const unclampedMoney = prevMoney + dailyAb.honeyGatherPokedollars;
+    const nextMoney = Math.min(MAX_TRAINER_MONEY, unclampedMoney);
+    effectiveHoneyGatherPokedollars = Math.max(0, nextMoney - prevMoney);
     trainer = {
       ...trainer,
-      money: trainer.money + dailyAb.honeyGatherPokedollars,
+      money: nextMoney,
+    };
+    if (unclampedMoney > MAX_TRAINER_MONEY) {
+      warningsIt.push(
+        `Mielincetta limitata al tetto massimo di ₽${MAX_TRAINER_MONEY.toLocaleString('it-IT')} (accreditati +₽${effectiveHoneyGatherPokedollars.toLocaleString('it-IT')} su +₽${dailyAb.honeyGatherPokedollars.toLocaleString('it-IT')}).`,
+      );
+    }
+  } else if (prevMoney > MAX_TRAINER_MONEY) {
+    trainer = {
+      ...trainer,
+      money: MAX_TRAINER_MONEY,
     };
   }
+
+  const appliedPickupFinds: ManualNewDayReport['pickupFinds'] = [];
+  const skippedPickupByItem = new Map<string, number>();
   for (const find of dailyAb.pickupFinds) {
+    const currentInv = trainer.inventory ?? {};
+    const hasExistingKey = Object.prototype.hasOwnProperty.call(
+      currentInv,
+      find.itemId,
+    );
+    if (
+      !hasExistingKey &&
+      Object.keys(currentInv).length >= MAX_TRAINER_INVENTORY_KEYS
+    ) {
+      skippedPickupByItem.set(
+        find.itemId,
+        (skippedPickupByItem.get(find.itemId) ?? 0) + find.quantity,
+      );
+      continue;
+    }
     trainer = adjustInventory(trainer, find.itemId, find.quantity);
+    appliedPickupFinds.push(find);
+  }
+  if (skippedPickupByItem.size > 0) {
+    const skippedLabels = Array.from(skippedPickupByItem.entries()).map(
+      ([itemId, qty]) => {
+        const itemName = input.itemsMap?.[itemId]?.nameIt ?? itemId;
+        return `${qty}x ${itemName}`;
+      },
+    );
+    warningsIt.push(
+      `Raccolta: zaino pieno (limite ${MAX_TRAINER_INVENTORY_KEYS} oggetti distinti), oggetti scartati: ${skippedLabels.join(', ')}.`,
+    );
   }
   summaryLinesIt.push(...dailyAb.notesIt);
 
@@ -2337,8 +2412,8 @@ export function executeManualNewDayTick(input: {
     keyStoneRecharged,
     rationsConsumed,
     lethalHealedCount,
-    honeyGatherPokedollars: dailyAb.honeyGatherPokedollars,
-    pickupFinds: dailyAb.pickupFinds,
+    honeyGatherPokedollars: effectiveHoneyGatherPokedollars,
+    pickupFinds: appliedPickupFinds,
     daycarePaByPokemonId,
     readyToHatchEggIds,
     regeneratorHealedByPokemonId: dailyAb.regeneratorHealedByPokemonId,
@@ -2355,8 +2430,8 @@ export function executeManualNewDayTick(input: {
       daysAdvanced: safeDays,
       summaryLinesIt,
       readyToHatchEggIds,
-      pickupFinds: dailyAb.pickupFinds,
-      honeyGatherPokedollars: dailyAb.honeyGatherPokedollars,
+      pickupFinds: appliedPickupFinds,
+      honeyGatherPokedollars: effectiveHoneyGatherPokedollars,
       daycarePaByPokemonId,
       rationsConsumed,
       ...(expiredVitamins.length > 0 ? { expiredVitamins } : {}),
