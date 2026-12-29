@@ -819,13 +819,6 @@
     "reaction": 3,
     "isShield": true,
     "shieldReduction": 3,
-    "statChanges": [
-      {
-        "target": "self",
-        "stat": "special",
-        "delta": -1
-      }
-    ],
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Reazione 3. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa Fisica o Speciale con Reazione. Nega gli Effetti Aggiuntivi delle Mosse con Reazioni e Reazioni Tardive che Bersagliano l'Utilizzatore e gli Alleati.",
     "flavorIt": "Il Pokémon risponde con prontezza di riflessi, proteggendo sé e la squadra e neutralizzando anche le mosse più rapide."
   },
@@ -1820,13 +1813,6 @@
     "reaction": 3,
     "isShield": true,
     "shieldReduction": 3,
-    "statChanges": [
-      {
-        "target": "foe",
-        "stat": "special",
-        "delta": -1
-      }
-    ],
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Reazione 3. Tipo Scudo. Riduce 3 Danni che i Bersagli riceverebbero da una Mossa Fisica o Speciale. Nega gli Effetti Aggiuntivi di ogni Mossa contro i Bersagli.",
     "flavorIt": "Il Pokémon usa il proprio corpo per offrire riparo e protezione a chiunque possa. È la roccia su cui gli altri trovano sostegno."
   },
@@ -2804,10 +2790,18 @@
     "accuracySkills": [
       "perform"
     ],
-    "target": "single",
+    "target": "allFoes",
     "isRanged": true,
-    "effectIt": "Bersaglio Singolo.",
-    "isSound": true
+    "isSound": true,
+    "chanceEffects": [
+      {
+        "dice": 1,
+        "descriptionIt": "1 Dado Opp.: Addormentare il bersaglio",
+        "status": "sleep"
+      }
+    ],
+    "effectIt": "Bersaglia Tutti gli Avversari a Portata. Tipo Suono. Mossa Esclusiva. Tira 1 Dado Opportunità per Addormentare il Bersaglio. Se ha successo, l'Utilizzatore può scegliere di cambiare Forma successivamente.",
+    "flavorIt": "L'Utilizzatore canta e danza su una melodia così splendida che non ti accorgerai nemmeno di stare piangendo mentre la ascolti."
   },
   {
     "id": "canzone-ardente",
@@ -8048,8 +8042,21 @@
     "accuracySkills": [
       "athletic"
     ],
-    "target": "single",
-    "effectIt": "Bersaglio Singolo."
+    "target": "self",
+    "statChanges": [
+      {
+        "target": "self",
+        "stat": "defense",
+        "delta": 1
+      },
+      {
+        "target": "self",
+        "stat": "strength",
+        "delta": 1
+      }
+    ],
+    "effectIt": "Su Sé Stesso. Aumenta di 1 la Forza e la Difesa dell'Utilizzatore.",
+    "flavorIt": "Il Pokémon mostra i propri muscoli attraverso pose che mettono in risalto la sua forma fisica e la sua disciplina nel bodybuilding."
   },
   {
     "id": "granmartello",
@@ -8650,13 +8657,6 @@
     "reaction": 5,
     "isShield": true,
     "shieldReduction": 3,
-    "statChanges": [
-      {
-        "target": "self",
-        "stat": "special",
-        "delta": -1
-      }
-    ],
     "effectIt": "Su Sé Stesso. Reazione 5. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa Fisica o Speciale. Nega gli Effetti Aggiuntivi di Qualsiasi Mossa che colpisce l'Utilizzatore.",
     "flavorIt": "Il Pokémon percepisce le intenzioni dell'attaccante e reagisce appena in tempo per ridurre al minimo i danni."
   },
@@ -9622,8 +9622,11 @@
     "accuracySkills": [
       "nature"
     ],
-    "target": "single",
-    "effectIt": "Bersaglio Singolo."
+    "target": "self",
+    "healHp": 3,
+    "costsWillPoint": true,
+    "effectIt": "Su Sé Stesso. Cura Semplice. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Di Notte e con Meteo Sole Cocente, questa Mossa diventa Cura Completa. Le condizioni Meteo Pioggia, Tempesta di Sabbia e Bufera riducono la cura a 1 PS (Cura Minore).",
+    "flavorIt": "Il Pokémon utilizza il potere della luna per curare le proprie ferite."
   },
   {
     "id": "lucidatura",
@@ -12353,13 +12356,6 @@
     "reaction": 5,
     "isShield": true,
     "shieldReduction": 3,
-    "statChanges": [
-      {
-        "target": "self",
-        "stat": "special",
-        "delta": -1
-      }
-    ],
     "effectIt": "Su Sé Stesso. Reazione 5. Tipo Scudo. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa Fisica o Speciale. Nega gli Effetti Aggiuntivi delle Mosse che Bersagliano l'Utilizzatore.",
     "flavorIt": "Il Pokémon evoca un'imponente barriera di energia che respinge i colpi e neutralizza ogni maleficio."
   },
@@ -13454,13 +13450,6 @@
     "reaction": 1,
     "isShield": true,
     "shieldReduction": 3,
-    "statChanges": [
-      {
-        "target": "self",
-        "stat": "special",
-        "delta": -1
-      }
-    ],
     "effectIt": "Bersaglia l'Utilizzatore e gli Alleati a Tiro. Tipo Scudo. Reazione 1. Riduce 3 Danni che l'Utilizzatore riceverebbe da una Mossa Fisica o Speciale.",
     "flavorIt": "Il Pokémon impugna il tappetino. “Questo... è il mio scudo. Non è granché, ma è mio.” E funziona."
   },

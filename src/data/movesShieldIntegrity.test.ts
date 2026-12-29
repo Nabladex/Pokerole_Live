@@ -138,4 +138,45 @@ describe('public/data/moves.json shield metadata integrity', () => {
       ).toBeUndefined();
     }
   });
+
+  it('never attaches bogus special: -1 statChanges from damage-reduction clauses on Shield moves', () => {
+    const REPAIRED_SHIELD_IDS = [
+      'anticipo',
+      'bodyguard',
+      'individua',
+      'protect',
+      'ribaltappeto',
+    ] as const;
+
+    for (const id of REPAIRED_SHIELD_IDS) {
+      const move = movesById.get(id);
+      expect(move, `Expected Shield move ${id} to exist`).toBeDefined();
+      expect(move?.isShield, `${id} must keep isShield: true`).toBe(true);
+      expect(move?.shieldReduction, `${id} must keep shieldReduction: 3`).toBe(3);
+      expect(move?.reaction, `${id} must keep reaction priority`).toBeGreaterThan(0);
+      expect(
+        move?.statChanges,
+        `${id} must not carry bogus statChanges from damage-reduction text`,
+      ).toBeUndefined();
+    }
+
+    const shieldMovesWithBogusSpecialDebuff = moves
+      .filter((move) => move.isShield === true)
+      .filter((move) =>
+        (move.statChanges ?? []).some(
+          (sc) => sc.stat === 'special' && sc.delta < 0,
+        ),
+      )
+      .map((move) => move.id);
+
+    expect(shieldMovesWithBogusSpecialDebuff).toEqual([]);
+
+    // Conditional melee-retaliation Shield moves remain intact without unconditional statChanges
+    for (const id of ['scudo-reale', 'sbarramento', 'telatrappola'] as const) {
+      const move = movesById.get(id);
+      expect(move?.isShield, `${id} must remain a Shield move`).toBe(true);
+      expect(move?.shieldReduction, `${id} must keep shieldReduction: 3`).toBe(3);
+      expect(move?.statChanges, `${id} conditional retaliation must not be unconditional statChanges`).toBeUndefined();
+    }
+  });
 });

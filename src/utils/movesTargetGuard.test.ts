@@ -87,7 +87,7 @@ describe('Move dataset target integrity guard (public/data/moves.json)', () => {
 
     const allFoesCount = allMoves.filter((m) => m.target === 'allFoes').length;
     const alliesCount = allMoves.filter((m) => m.target === 'allies').length;
-    expect(allFoesCount).toBe(53);
+    expect(allFoesCount).toBe(54);
     expect(alliesCount).toBe(14);
 
     for (const id of [
