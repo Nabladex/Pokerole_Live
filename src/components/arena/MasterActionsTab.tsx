@@ -409,7 +409,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                               }
                               className={`pr-btn-compact inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${
                                 selected
-                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]'
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]'
                                   : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                               }`}
                             >
@@ -428,7 +428,9 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                                 className={`font-mono-num text-[10px] ${
                                   isKo
                                     ? 'text-[var(--pr-accent-crimson-text)]'
-                                    : ''
+                                    : selected
+                                      ? 'text-[var(--pr-accent-gold-text)]'
+                                      : ''
                                 }`}
                               >
                                 ({isKo ? 'KO' : `${entry.pokemon.currentHp} PS`})

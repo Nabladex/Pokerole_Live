@@ -71,7 +71,7 @@ export function BagMenuPanel({
                         onClick={() => setBagTargetRefId(it.refId)}
                         className={`inline-flex min-h-10 items-center gap-1.5 rounded-lg border-2 px-2.5 py-1 text-xs font-bold transition-colors ${
                           selected
-                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16 text-[var(--pr-text)]'
+                            ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                         }`}
                       >
@@ -88,7 +88,9 @@ export function BagMenuPanel({
                           className={`font-mono-num text-[11px] ${
                             isKo
                               ? 'text-[var(--pr-accent-crimson-text)]'
-                              : ''
+                              : selected
+                                ? 'text-[var(--pr-accent-gold-text)]'
+                                : ''
                           }`}
                         >
                           ({isKo ? 'KO' : `${it.pokemon.currentHp} PS`})

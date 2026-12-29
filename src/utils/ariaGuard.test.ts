@@ -1292,6 +1292,11 @@ const PROHIBITED_FOCUS_TOKEN_PATTERNS: ReadonlyArray<{
     regex:
       /(?<![A-Za-z0-9_-])focus(?:-visible|-within)?:ring-\[var\(--(?:pr-pokedex-gold|pr-accent-crimson)\)\](?:\/\d+)?(?![A-Za-z0-9_-])/g,
   },
+  {
+    rule: 'hardcoded-hex-focus-outline',
+    regex:
+      /(?<![A-Za-z0-9_-])focus(?:-visible|-within)?:outline-\[#(?!38b6c9\])[0-9a-f]{3,8}\](?:\/\d{1,3})?(?![A-Za-z0-9_-])/gi,
+  },
 ];
 
 const BARE_OUTLINE_NONE_REGEX = /(?<![A-Za-z0-9_:-])outline-none(?![A-Za-z0-9_-])/g;
@@ -2482,6 +2487,36 @@ describe('Static JSX focus indicator guardrail (WCAG 2.2 SC 1.4.11 / SC 2.4.7 / 
     `;
 
     expect(findProhibitedFocusStyleViolations(fixture, 'GoodFocusControls.tsx')).toEqual([]);
+  });
+
+  it('flags arbitrary hardcoded hex focus outlines (focus*:outline-[#...]) so controls inherit the global C40 focus ring', () => {
+    const fixture = `
+      export function BadHexFocusControls() {
+        return (
+          <div>
+            <button type="button" className="pr-attr-bar focus-visible:outline-2 focus-visible:outline-[#F9EAC7]">
+              Forza
+            </button>
+            <button type="button" className="bg-[var(--pr-surface)] focus-visible:outline-[#B82525]">
+              Allenatore
+            </button>
+            <input className="focus:outline-[#123456]" />
+            <div className="focus-within:outline-[#abcdef]/80" />
+          </div>
+        );
+      }
+    `;
+
+    const violations = findProhibitedFocusStyleViolations(
+      fixture,
+      'BadHexFocusControls.tsx',
+    );
+    expect(violations.map((v) => v.rule)).toEqual([
+      'hardcoded-hex-focus-outline',
+      'hardcoded-hex-focus-outline',
+      'hardcoded-hex-focus-outline',
+      'hardcoded-hex-focus-outline',
+    ]);
   });
 
   it('ensures no production .tsx file under src/ overrides focus indicators with outline-none or low-contrast colors', () => {

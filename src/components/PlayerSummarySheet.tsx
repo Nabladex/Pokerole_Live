@@ -1022,7 +1022,7 @@ export function PlayerSummarySheet({
                         })
                       }
                       title={`Tira prova: ${attrLabel}`}
-                      className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F9EAC7]"
+                      className="pr-attr-bar group flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left shadow-2xs transition-all"
                     >
                       {barContent}
                     </button>
@@ -1085,7 +1085,7 @@ export function PlayerSummarySheet({
                         })
                       }
                       title={`Tira prova: ${skillLabel}`}
-                      className="group flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#F9EAC7]"
+                      className="group flex min-h-6 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-white/15"
                     >
                       {rowContent}
                     </button>
