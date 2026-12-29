@@ -1,5 +1,5 @@
 import { type GroupRewardPayload, type HabitatId, type MultiEntryCombatantInput, type NarrativeAbilityReminder, type QuickLootResult, type QuickNpcCategory, type QuickNpcProfile, RANK_CONFIGS, SCENE_ENVIRONMENT_LABELS_IT, type SecretRollEntry, TIME_OF_DAY_LABELS_IT, type TravelComplication, type TurnTrackerCombatantInput, advanceSceneClock, calculateDerivedStats, createDefaultTurnTracker, createPokemonFromSpecies, detectMultiEntryAbilities, evaluateTrainerRankPromotion, findNpcTrainerForPokemon, generateWildPokemon, getNarrativeAbilityReminders, normalizeSceneClock, normalizeTrainer, rerollWildMoves, resolveBattleSides, rollTurnTrackerInitiatives, syncBattlefieldSides, upsertCombatantInTracker } from '../../engine';
-import { resolvePickupEndOfScene } from '../../engine/outOfCombat';
+import { MAX_EXTENDED_CHECK_DICE, resolvePickupEndOfScene } from '../../engine/outOfCombat';
 import { type BattleFormationPayload, type LiveRoomCampaignSnapshot, type RoomPlayerEntry, makeCombatantRef, normalizeCampaignJournalState, normalizeMasterBattleOptions, parseLiveRoomSnapshotJson } from '../../services/roomHelpers';
 import { MAX_NPC_NOTES_LENGTH } from '../../services/roomHelpers/normalize';
 import {
@@ -16,6 +16,7 @@ import {
   closeLocalExtendedCheck,
   runLocalManualNewDayTick,
   startLocalExtendedCheck,
+  submitLocalExtendedCheckContribution,
 } from '../../store/actions/progressionActions';
 import { useGameStore } from '../../store/useGameStore';
 import { useRoomStore } from '../../store/useRoomStore';
@@ -202,6 +203,7 @@ export function useMasterTabController(data: GameData) {
   const roomStatus = useRoomStore((s) => s.status);
   const roomCode = useRoomStore((s) => s.roomCode);
   const roomRole = useRoomStore((s) => s.role);
+  const roomPlayerId = useRoomStore((s) => s.playerId);
   const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
   const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
   const roomWeather = useRoomStore((s) => s.roomDoc?.weather);
@@ -250,6 +252,9 @@ export function useMasterTabController(data: GameData) {
     (s) => s.applyRoomPokemonCenterHeal,
   );
   const startRoomExtendedCheck = useRoomStore((s) => s.startRoomExtendedCheck);
+  const submitRoomExtendedCheckContribution = useRoomStore(
+    (s) => s.submitRoomExtendedCheckContribution,
+  );
   const advanceRoomExtendedCheckRound = useRoomStore(
     (s) => s.advanceRoomExtendedCheckRound,
   );
@@ -2195,6 +2200,81 @@ export function useMasterTabController(data: GameData) {
     });
   };
 
+  const handleAddExtendedCheckContribution = async (input: {
+    actorName?: string;
+    successes: number;
+    diceRolled?: number;
+    note?: string;
+  }): Promise<boolean> => {
+    const currentCheck = isLive
+      ? useRoomStore.getState().roomDoc?.extendedCheck
+      : useGameStore.getState().extendedCheck;
+    if (!currentCheck || currentCheck.status !== 'active') {
+      return false;
+    }
+    const safeActorName = input.actorName?.trim() || 'Master';
+    const safeDiceRolled =
+      typeof input.diceRolled === 'number' && Number.isFinite(input.diceRolled)
+        ? Math.min(MAX_EXTENDED_CHECK_DICE, Math.max(0, Math.floor(input.diceRolled)))
+        : 0;
+    const maxAllowedSuccesses =
+      safeDiceRolled === 0 ? MAX_EXTENDED_CHECK_DICE : safeDiceRolled;
+    const safeSuccesses = Number.isFinite(input.successes)
+      ? Math.min(maxAllowedSuccesses, Math.max(1, Math.floor(input.successes)))
+      : 1;
+    const safeNote = input.note?.trim() || undefined;
+
+    let succeeded = false;
+    await runBusyAction('ext-contrib', async () => {
+      if (isLive) {
+        const next = await submitRoomExtendedCheckContribution({
+          playerId: roomPlayerId || 'master',
+          playerName: 'Master',
+          actorName: safeActorName,
+          successes: safeSuccesses,
+          diceRolled: safeDiceRolled,
+          ...(safeNote ? { note: safeNote } : {}),
+        });
+        if (!next) {
+          showMasterToast(
+            getLiveError('Impossibile registrare il contributo nella Prova Estesa.'),
+            'error',
+          );
+          return;
+        }
+        succeeded = true;
+        const outcomeNote =
+          next.status === 'succeeded' ? ' ✅ Obiettivo raggiunto!' : '';
+        showMasterToast(
+          `🧭 [Master] ${safeActorName} +${safeSuccesses} succ. in "${next.title}" (${next.currentSuccesses}/${next.targetSuccesses}).${outcomeNote}`,
+        );
+      } else {
+        const next = submitLocalExtendedCheckContribution({
+          playerId: 'local-master',
+          playerName: 'Master',
+          actorName: safeActorName,
+          successes: safeSuccesses,
+          diceRolled: safeDiceRolled,
+          ...(safeNote ? { note: safeNote } : {}),
+        });
+        if (!next) {
+          showMasterToast(
+            'Impossibile registrare il contributo nella Prova Estesa.',
+            'error',
+          );
+          return;
+        }
+        succeeded = true;
+        const outcomeNote =
+          next.status === 'succeeded' ? ' ✅ Obiettivo raggiunto!' : '';
+        const msg = `🧭 [Master Locale] ${safeActorName} contribuisce +${safeSuccesses} successi a "${next.title}" (${next.currentSuccesses}/${next.targetSuccesses}).${outcomeNote}`;
+        showMasterToast(msg);
+        appendCombatLog('info', msg);
+      }
+    });
+    return succeeded;
+  };
+
   const handleAdvanceExtendedCheckRound = async () => {
     await runBusyAction('ext-round', async () => {
       if (isLive) {
@@ -2855,6 +2935,7 @@ export function useMasterTabController(data: GameData) {
     handleAddJournalEntry,
     handleAddNpcInlinePokemon,
     handleAddObjective,
+    handleAddExtendedCheckContribution,
     handleAdvanceExtendedCheckRound,
     handleAdvanceSceneAction,
     handleAwardBadge,

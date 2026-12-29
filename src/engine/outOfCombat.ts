@@ -1449,8 +1449,10 @@ export function addExtendedCheckContribution(
   const safeDiceRolled = Number.isFinite(contribution.diceRolled)
     ? Math.min(MAX_EXTENDED_CHECK_DICE, Math.max(0, Math.floor(contribution.diceRolled)))
     : 0;
+  const maxAllowedSuccesses =
+    safeDiceRolled === 0 ? MAX_EXTENDED_CHECK_DICE : safeDiceRolled;
   const safeSuccesses = Number.isFinite(contribution.successes)
-    ? Math.min(safeDiceRolled, Math.max(0, Math.floor(contribution.successes)))
+    ? Math.min(maxAllowedSuccesses, Math.max(0, Math.floor(contribution.successes)))
     : 0;
   const safeRound =
     typeof contribution.round === 'number' && Number.isFinite(contribution.round)

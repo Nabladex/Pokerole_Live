@@ -1111,8 +1111,10 @@ export function applyExtendedCheckContributionInRoomDoc(
     MAX_EXTENDED_CHECK_DICE,
     Math.max(0, sanitizeFiniteInt(contribution.diceRolled)),
   );
+  const maxAllowedSuccesses =
+    safeDiceRolled === 0 ? MAX_EXTENDED_CHECK_DICE : safeDiceRolled;
   const safeSuccesses = Math.min(
-    safeDiceRolled,
+    maxAllowedSuccesses,
     Math.max(0, sanitizeFiniteInt(contribution.successes)),
   );
   const safeActorName =
