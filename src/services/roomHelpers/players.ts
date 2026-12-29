@@ -1889,7 +1889,15 @@ export function applyGroupRestInRoomDoc(
   targetPlayerIds: string[],
   speciesMap: Record<string, PokemonSpecies>,
   defenseMode: DefenseRuleMode,
-  options: { mode?: GroupRestMode; consumeFood?: boolean } = {},
+  options: {
+    mode?: GroupRestMode;
+    consumeFood?: boolean;
+    hours?: number;
+    days?: number;
+    masterFullRecovery?: boolean;
+    allowMasterOverride?: boolean;
+    nextDay?: boolean;
+  } = {},
   patchIdFactory: () => string = generatePatchId,
   now: number = Date.now(),
 ): {
@@ -1910,7 +1918,19 @@ export function applyGroupRestInRoomDoc(
     const entry = normalized.players[pid];
     if (!entry) continue;
 
-    const tempTrainer = buildSyntheticTrainerFromRoomPlayer(entry);
+    const rawZMoveUsedToday = Boolean(
+      roomDoc.players?.[pid]?.trainerSheet?.zMoveUsedToday,
+    );
+    const entryWithZMove: RoomPlayerEntry = rawZMoveUsedToday
+      ? {
+          ...entry,
+          trainerSheet: {
+            ...(entry.trainerSheet ?? {}),
+            zMoveUsedToday: true,
+          },
+        }
+      : entry;
+    const tempTrainer = buildSyntheticTrainerFromRoomPlayer(entryWithZMove);
 
     const restRes = runPartyRest(
       tempTrainer,
@@ -1927,6 +1947,8 @@ export function applyGroupRestInRoomDoc(
     const trainerStateChanged =
       restRes.updatedTrainer.currentHp !== tempTrainer.currentHp ||
       restRes.updatedTrainer.currentWill !== tempTrainer.currentWill ||
+      Boolean(restRes.updatedTrainer.zMoveUsedToday) !==
+        Boolean(tempTrainer.zMoveUsedToday) ||
       JSON.stringify(restRes.updatedTrainer.statuses ?? []) !==
         JSON.stringify(tempTrainer.statuses ?? []);
     const nextTrainerSheet =

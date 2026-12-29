@@ -16,10 +16,12 @@ import {
   TIME_OF_DAY_LABELS_IT,
   calculateDerivedStats,
   canUseMoveAsPriorityReaction,
+  checkEnvChallengeItemUseBlock,
   getInventoryCount,
   hasAbility,
   normalizeTrainer,
   recruitWildByFriendship,
+  resolveHealingZoneAction,
   rollPokemonManeuver,
   rollTrainerManeuver,
   type NeutralManeuverId,
@@ -61,6 +63,8 @@ export const MasterActionsTab = memo(function MasterActionsTab({
 }) {
   const italianFallbackLangProps = useItalianFallbackLangProps();
   const [battleBagMasterOverride, setBattleBagMasterOverride] = useState(false);
+  const [healingZoneCustomHp, setHealingZoneCustomHp] = useState<string>('');
+  const [healingZoneStatusId, setHealingZoneStatusId] = useState<string>('');
   const [bagTargetSelection, setBagTargetSelection] = useState<{
     refId: string;
     forAttackerRefId: string | null;
@@ -260,6 +264,80 @@ export const MasterActionsTab = memo(function MasterActionsTab({
     ? (data.speciesMap[bagTargetPokemon.speciesId] ??
       (bagTargetPokemon === attacker ? attackerSpecies : undefined))
     : undefined;
+
+  const isHealingZonesActive =
+    activeBattlefield?.envChallenge === 'healing-zones';
+  const healingZoneTargetStatuses = bagTargetPokemon?.statuses ?? [];
+  const selectedHealingZoneStatusId =
+    healingZoneTargetStatuses.find((s) => s.id === healingZoneStatusId)?.id ??
+    healingZoneTargetStatuses[0]?.id;
+
+  const handleMasterHealingZoneAction = (mode: 'heal_hp' | 'cure_status') => {
+    if (
+      !bagTargetPokemon ||
+      !bagTargetSpecies ||
+      !effectiveBagTargetRefId
+    ) {
+      return;
+    }
+    const res = resolveHealingZoneAction(
+      activeBattlefield.envChallenge,
+      bagTargetPokemon,
+      bagTargetSpecies,
+      mode,
+      {
+        defenseMode: activeDefenseMode,
+        statusIdToCure:
+          mode === 'cure_status' ? selectedHealingZoneStatusId : undefined,
+        masterOverride: true,
+      },
+    );
+    if (!res.ok) {
+      logCombatEvent('info', res.messageIt);
+      return;
+    }
+
+    let nextPokemon = res.updatedPokemon;
+    let finalMessage = res.messageIt;
+    if (mode === 'heal_hp') {
+      const trimmed = healingZoneCustomHp.trim();
+      if (trimmed.length > 0) {
+        const parsed = Math.trunc(Number(trimmed));
+        if (Number.isFinite(parsed) && parsed > 0 && parsed !== 2) {
+          const maxHp = calculateDerivedStats(
+            bagTargetPokemon,
+            bagTargetSpecies,
+            activeDefenseMode,
+          ).maxHp;
+          const customNextHp = Math.min(
+            maxHp,
+            bagTargetPokemon.currentHp + parsed,
+          );
+          const customHealed = Math.max(
+            0,
+            customNextHp - bagTargetPokemon.currentHp,
+          );
+          nextPokemon = {
+            ...bagTargetPokemon,
+            currentHp: customNextHp,
+          };
+          finalMessage = `💚 Zone di Cura (Override Master +${parsed} PS): ${bagTargetPokemon.nickname} recupera ${customHealed} PS (${customNextHp}/${maxHp}).`;
+        }
+      }
+    }
+
+    replaceCombatantPokemonByMode(isLive, effectiveBagTargetRefId, nextPokemon);
+    const targetSide =
+      effectiveBagTargetRefId === attackerRefId
+        ? 'attacker'
+        : effectiveBagTargetRefId === defenderRefId
+          ? 'defender'
+          : null;
+    incrementCombatantActions(effectiveBagTargetRefId, targetSide, 1);
+    const deactivationReminder =
+      "Ricorda: questa Zona di Cura si disattiva dopo l'uso (Corebook v3.0 ITA, p. 95).";
+    logCombatEvent('info', `${finalMessage} • ${deactivationReminder}`);
+  };
 
   return (
     <>
@@ -466,6 +544,7 @@ export const MasterActionsTab = memo(function MasterActionsTab({
                       onClick={() => {
                         const res = applyTrainerItemToPokemon({
                           applyItem: applyItemToPokemon,
+                          checkItemUseBlock: checkEnvChallengeItemUseBlock,
                           pokemon: bagTargetPokemon,
                           species: bagTargetSpecies,
                           item,
@@ -512,6 +591,86 @@ export const MasterActionsTab = memo(function MasterActionsTab({
               )}
             </div>
           </div>
+
+          {isHealingZonesActive && (
+            <div className="space-y-2 rounded-xl border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-surface-inset)] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--pr-accent-emerald-text)]">
+                  <HpHeartIcon size={13} className="shrink-0" />
+                  <span>
+                    Zone di Cura (su{' '}
+                    {bagTargetPokemon
+                      ? formatCombatantDisplayName(bagTargetPokemon)
+                      : '—'}
+                    )
+                  </span>
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)]">
+                  <span>Override PS Master</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    placeholder="2"
+                    value={healingZoneCustomHp}
+                    onChange={(e) => setHealingZoneCustomHp(e.target.value)}
+                    className="pr-input font-mono-num min-h-9 !w-16 py-1.5 text-xs"
+                  />
+                </label>
+              </div>
+              <p className="text-[11px] text-[var(--pr-text-muted)]">
+                Spende 1 Azione per recuperare 2 PS (o valore Override Master) o
+                curare un Problema di Stato; la zona usata si disattiva (Corebook
+                v3.0 ITA, p. 95).
+              </p>
+              {healingZoneTargetStatuses.length > 1 && (
+                <label className="flex items-center justify-between gap-2 text-[11px] text-[var(--pr-text-muted)]">
+                  <span>Stato da curare</span>
+                  <select
+                    value={selectedHealingZoneStatusId ?? ''}
+                    onChange={(e) => setHealingZoneStatusId(e.target.value)}
+                    className="pr-input min-h-9 !w-auto min-w-[140px] py-1.5 text-xs"
+                  >
+                    {healingZoneTargetStatuses.map((st) => (
+                      <option key={st.id} value={st.id}>
+                        {STATUS_LABELS_IT[st.id] ?? st.id}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={
+                    !bagTargetPokemon ||
+                    !bagTargetSpecies ||
+                    !effectiveBagTargetRefId ||
+                    bagTargetPokemon.currentHp <= 0
+                  }
+                  onClick={() => handleMasterHealingZoneAction('heal_hp')}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <HpHeartIcon size={13} className="shrink-0" />
+                  <span>Usa Zona di Cura (+PS)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={
+                    !bagTargetPokemon ||
+                    !bagTargetSpecies ||
+                    !effectiveBagTargetRefId ||
+                    bagTargetPokemon.currentHp <= 0 ||
+                    healingZoneTargetStatuses.length === 0
+                  }
+                  onClick={() => handleMasterHealingZoneAction('cure_status')}
+                  className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-chip-teal-bg)] px-3 py-1.5 text-xs font-bold text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/25 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <span>Zona di Cura (Cura Stato)</span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
       {/* Blocco 4: Multi-Colpo, 2 Turni, Reazioni & Fuga */}

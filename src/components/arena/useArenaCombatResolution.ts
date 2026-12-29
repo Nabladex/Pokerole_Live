@@ -30,6 +30,7 @@ import {
   resolveFreezeIceBlockDamage,
   resolveMoveRecoilDamage,
   resolvePostMoveEffects,
+  resolveShatteredWorldRandomTarget,
   rollAccuracy,
   rollDamage,
   shouldConsumeTeraFirstMove,
@@ -1429,12 +1430,52 @@ export function useArenaCombatResolution({
         speciesById: data.speciesMap,
         activeRedirections,
       });
-      const candidateTargetIds =
+      const baseCandidateTargetIds =
         targetRes.targetRefIds.length > 0
           ? targetRes.targetRefIds
           : defenderRefId
             ? [defenderRefId]
             : [];
+      let candidateTargetIds = baseCandidateTargetIds;
+      let shatteredSelectedTargetId: string | null = null;
+      if (activeBattlefield.envChallenge === 'shattered-world') {
+        const shatteredCandidates = Array.from(
+          new Set([
+            ...battleSides.allActiveIds,
+            ...(attackerRefId ? [attackerRefId] : []),
+            ...(defenderRefId ? [defenderRefId] : []),
+          ]),
+        ).filter((refId) => {
+          const mon = combatantsById[refId];
+          return Boolean(mon && mon.currentHp > 0);
+        });
+        const shatteredRes = resolveShatteredWorldRandomTarget(
+          activeBattlefield.envChallenge,
+          shatteredCandidates,
+          Math.random,
+          {
+            masterOverride: Boolean(
+              masterBattleOptions?.allowFreeTransformations,
+            ),
+            manualTarget: baseCandidateTargetIds[0] ?? defenderRefId ?? undefined,
+          },
+        );
+        if (shatteredRes.randomized && shatteredRes.target) {
+          shatteredSelectedTargetId = shatteredRes.target;
+          candidateTargetIds = [shatteredRes.target];
+          const chosenName =
+            combatantsById[shatteredRes.target]?.nickname ?? shatteredRes.target;
+          logCombatEvent(
+            'info',
+            `🌀 ${
+              shatteredRes.warningIt ??
+              'Mondo Infranto: bersaglio scelto casualmente.'
+            } → ${chosenName}`,
+          );
+        } else if (shatteredRes.warningIt) {
+          logCombatEvent('info', `🌀 ${shatteredRes.warningIt}`);
+        }
+      }
       const reactionTargetIds = candidateTargetIds.filter((tId) => {
         if (!tId || tId === attackerRefId) return false;
         const mon = combatantsById[tId];
@@ -1508,37 +1549,51 @@ export function useArenaCombatResolution({
         } else {
           setArenaPendingReactions(batchPrompts, batchLogEntry);
         }
-      } else if (
-        defender &&
-        defender.currentHp > 0 &&
-        defenderRefId &&
-        attackerRefId !== defenderRefId
-      ) {
-        const basePrompt = createPendingReactionPrompt({
-          attackerRefId,
-          attackerName: effectiveAttacker.nickname,
-          defenderRefId,
-          defenderOwnerId: isLive
-            ? (defenderCombatant?.ownerId ?? combatantOwnerById[defenderRefId] ?? 'wild')
-            : (combatantOwnerById[defenderRefId] ?? 'wild'),
-          defenderName: defender.nickname,
-          moveId: moveToUse.id,
-          moveName: moveToUse.nameIt,
-          accuracySuccesses: acc.netSuccesses,
-          isNeverMiss: effectiveReactionMoveAccuracy.neverMiss,
-        });
-        const prompt = rollUsedZMove
-          ? { ...basePrompt, isZMove: true }
-          : basePrompt;
-        const promptLogText = formatPendingReactionPromptLog(prompt);
-        if (isLive) {
-          void setRoomPendingReaction(prompt, {
-            kind: 'reaction',
-            text: promptLogText,
+      } else {
+        const singleTargetRefId =
+          shatteredSelectedTargetId !== null
+            ? shatteredSelectedTargetId
+            : defenderRefId;
+        const singleTargetMon = singleTargetRefId
+          ? (combatantsById[singleTargetRefId] ??
+            (singleTargetRefId === defenderRefId ? defender : null))
+          : null;
+        if (
+          singleTargetMon &&
+          singleTargetMon.currentHp > 0 &&
+          singleTargetRefId &&
+          attackerRefId !== singleTargetRefId
+        ) {
+          const basePrompt = createPendingReactionPrompt({
+            attackerRefId,
+            attackerName: effectiveAttacker.nickname,
+            defenderRefId: singleTargetRefId,
+            defenderOwnerId: isLive
+              ? ((singleTargetRefId === defenderRefId
+                  ? defenderCombatant?.ownerId
+                  : undefined) ??
+                  combatantOwnerById[singleTargetRefId] ??
+                  'wild')
+              : (combatantOwnerById[singleTargetRefId] ?? 'wild'),
+            defenderName: singleTargetMon.nickname,
+            moveId: moveToUse.id,
+            moveName: moveToUse.nameIt,
+            accuracySuccesses: acc.netSuccesses,
+            isNeverMiss: effectiveReactionMoveAccuracy.neverMiss,
           });
-        } else {
-          setArenaPendingReaction(prompt);
-          appendCombatLog('reaction', promptLogText);
+          const prompt = rollUsedZMove
+            ? { ...basePrompt, isZMove: true }
+            : basePrompt;
+          const promptLogText = formatPendingReactionPromptLog(prompt);
+          if (isLive) {
+            void setRoomPendingReaction(prompt, {
+              kind: 'reaction',
+              text: promptLogText,
+            });
+          } else {
+            setArenaPendingReaction(prompt);
+            appendCombatLog('reaction', promptLogText);
+          }
         }
       }
     }

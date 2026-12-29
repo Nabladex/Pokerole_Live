@@ -78,6 +78,7 @@ export interface RoomPlayerTrainerSheet {
   extraSkills?: TrainerExtraSkill[];
   milestones?: TrainerMilestone[];
   avatarUrl?: string;
+  zMoveUsedToday?: boolean;
 }
 
 export interface RoomPlayerEntry {
@@ -714,6 +715,7 @@ export function extractTrainerSheetFromTrainer(
     extraSkills: trainer.extraSkills,
     milestones: trainer.milestones,
     avatarUrl: trainer.avatarUrl,
+    ...(trainer.zMoveUsedToday ? { zMoveUsedToday: true } : {}),
   };
 }
 
@@ -729,7 +731,7 @@ export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Tra
             : {}),
         }
       : undefined;
-  return normalizeTrainer({
+  const normalized = normalizeTrainer({
     ...(sheet ?? {}),
     ...(mergedSkills !== undefined ? { skills: mergedSkills } : {}),
     name: entry.trainerName,
@@ -747,6 +749,10 @@ export function buildSyntheticTrainerFromRoomPlayer(entry: RoomPlayerEntry): Tra
     badges: entry.badges ?? 0,
     badgeList: entry.badgeList ?? [],
   });
+  return {
+    ...normalized,
+    zMoveUsedToday: Boolean(sheet?.zMoveUsedToday),
+  };
 }
 
 export const VALID_CONTEST_PHASES: ReadonlySet<ContestState['phase']> = strSet(

@@ -164,37 +164,44 @@ export function applyRemotePlayerSnapshotToGameStore(
       shouldApply('trainerSheet') && remoteSelf.trainerSheet !== undefined
         ? normalizeRoomPlayerTrainerSheet(remoteSelf.trainerSheet)
         : undefined;
+    const remoteZMoveUsedToday =
+      shouldApply('trainerSheet') && remoteSelf.trainerSheet !== undefined
+        ? Boolean(remoteSelf.trainerSheet.zMoveUsedToday)
+        : undefined;
     const effectiveRank =
       shouldApply('trainerRank') && remoteSelf.trainerRank !== undefined
         ? remoteSelf.trainerRank
         : localState.trainer.rank;
     const nextTrainerSheetFields = normalizedRemoteSheet
-      ? extractTrainerSheetFromTrainer(
-          normalizeTrainer({
-            ...localState.trainer,
-            ...normalizedRemoteSheet,
-            avatarUrl: normalizedRemoteSheet.avatarUrl,
-            ...(normalizedRemoteSheet.skills !== undefined
-              ? {
-                  skills: {
-                    ...normalizedRemoteSheet.skills,
-                    ...(typeof normalizedRemoteSheet.throwSkill === 'number' &&
-                    normalizedRemoteSheet.skills.throw === undefined
-                      ? { throw: normalizedRemoteSheet.throwSkill }
-                      : {}),
-                  },
-                }
-              : typeof normalizedRemoteSheet.throwSkill === 'number'
+      ? {
+          ...extractTrainerSheetFromTrainer(
+            normalizeTrainer({
+              ...localState.trainer,
+              ...normalizedRemoteSheet,
+              avatarUrl: normalizedRemoteSheet.avatarUrl,
+              ...(normalizedRemoteSheet.skills !== undefined
                 ? {
                     skills: {
-                      ...(localState.trainer.skills ?? {}),
-                      throw: normalizedRemoteSheet.throwSkill,
+                      ...normalizedRemoteSheet.skills,
+                      ...(typeof normalizedRemoteSheet.throwSkill === 'number' &&
+                      normalizedRemoteSheet.skills.throw === undefined
+                        ? { throw: normalizedRemoteSheet.throwSkill }
+                        : {}),
                     },
                   }
-                : {}),
-            rank: effectiveRank,
-          }),
-        )
+                : typeof normalizedRemoteSheet.throwSkill === 'number'
+                  ? {
+                      skills: {
+                        ...(localState.trainer.skills ?? {}),
+                        throw: normalizedRemoteSheet.throwSkill,
+                      },
+                    }
+                  : {}),
+              rank: effectiveRank,
+            }),
+          ),
+          zMoveUsedToday: remoteZMoveUsedToday ?? false,
+        }
       : undefined;
 
     const sanitizedRemoteOpenPotions = sanitizeOpenPotionUnits(
