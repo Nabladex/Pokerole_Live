@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import {
+  ensureActiveEnNamespacesLoaded,
+  getCatalogVersion,
+  subscribeCatalog,
+} from './catalogRegistry';
+import {
   getEnDataOverlayVersion,
   subscribeEnDataOverlay,
 } from './dataOverlay';
-import {
-  ensureEnMessagesLoaded,
-  getEnMessagesVersion,
-  subscribeEnMessages,
-} from './enLoader';
 import type { TranslationKey } from './it';
 import { getIntlLocale } from './locale';
 import {
@@ -33,9 +33,9 @@ export function useI18n() {
     getLanguage,
     getServerLanguageSnapshot,
   );
-  const enMessagesVersion = useSyncExternalStore(
-    subscribeEnMessages,
-    getEnMessagesVersion,
+  const catalogVersion = useSyncExternalStore(
+    subscribeCatalog,
+    getCatalogVersion,
     getServerOverlayVersionSnapshot,
   );
   const dataOverlayVersion = useSyncExternalStore(
@@ -47,16 +47,16 @@ export function useI18n() {
 
   useEffect(() => {
     if (lang === 'en') {
-      void ensureEnMessagesLoaded();
+      void ensureActiveEnNamespacesLoaded();
     }
   }, [lang]);
 
   const t = useCallback(
     (key: TranslationKey, params?: TranslationParams) => {
-      void enMessagesVersion;
+      void catalogVersion;
       return translate(key, params, lang);
     },
-    [lang, enMessagesVersion],
+    [lang, catalogVersion],
   );
 
   return {

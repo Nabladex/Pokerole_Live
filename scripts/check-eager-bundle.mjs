@@ -117,6 +117,15 @@ export const FORBIDDEN_EAGER_CONTENT_PATTERNS = [
   /Elettrorizzatore/,
   /Stato non presente\./,
   /terascoppio/,
+  // Lazy i18n feature namespace sentinels (must never leak into eager chunks)
+  /masterArena\.hud\.stageTitle/,
+  /playerArena\.shell\.moveWillSpentNote/,
+  /skillCheck\.preset\.pokemon\.explore/,
+  /shopBag\.header\.defaultTitle/,
+  /contest\.setup\.added/,
+  /map\.sidebar\.movementValue/,
+  /team\.editor\.rankUpTitle/,
+  /master\.players\.trade\.moneySuccessLog/,
 ];
 
 export const FORBIDDEN_ENTRY_CONTENT_PATTERNS = [

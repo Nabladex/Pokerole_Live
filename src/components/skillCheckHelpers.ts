@@ -5,7 +5,7 @@ import {
   calculateTrainerDerivedStats,
   getEffectivePhysicalAttribute,
 } from '../engine';
-import { itMessages, type TranslationKey } from '../i18n';
+import type { TranslationKey } from '../i18n';
 import type {
   AttributeOrTraitKey,
   PokemonInstance,
@@ -91,49 +91,49 @@ export const POKEMON_PRESETS: Array<{
   skill: PokemonSkillKey;
 }> = [
   {
-    label: itMessages['skillCheck.preset.pokemon.explore'],
+    label: 'Esplorazione (Per + Allerta)',
     labelKey: 'skillCheck.preset.pokemon.explore',
     attr: 'insight',
     skill: 'alert',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.athletic'],
+    label: 'Atletica (For + Atletica)',
     labelKey: 'skillCheck.preset.pokemon.athletic',
     attr: 'strength',
     skill: 'athletic',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.stealth'],
+    label: 'Furtività (Des + Furtività)',
     labelKey: 'skillCheck.preset.pokemon.stealth',
     attr: 'dexterity',
     skill: 'stealth',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.nature'],
+    label: 'Natura (Per + Natura)',
     labelKey: 'skillCheck.preset.pokemon.nature',
     attr: 'insight',
     skill: 'nature',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.intimidate'],
+    label: 'Intimidire (Grinta + Intimidire)',
     labelKey: 'skillCheck.preset.pokemon.intimidate',
     attr: 'tough',
     skill: 'intimidate',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.allure'],
+    label: 'Fascino (Grazia + Fascino)',
     labelKey: 'skillCheck.preset.pokemon.allure',
     attr: 'cute',
     skill: 'charm',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.perform'],
+    label: 'Esibizione (Classe + Esibire)',
     labelKey: 'skillCheck.preset.pokemon.perform',
     attr: 'cool',
     skill: 'perform',
   },
   {
-    label: itMessages['skillCheck.preset.pokemon.evasion'],
+    label: 'Schivata (Des + Evasione)',
     labelKey: 'skillCheck.preset.pokemon.evasion',
     attr: 'dexterity',
     skill: 'evasion',

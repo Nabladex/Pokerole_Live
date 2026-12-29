@@ -227,19 +227,15 @@ describe('i18n core', () => {
     });
 
     it('interpolates {param} placeholders', () => {
-      const original = itMessages['common.search'];
-      const mutableIt = itMessages as Record<string, string>;
-      mutableIt['common.search'] = 'Cerca {count} di {total}';
-      try {
-        expect(
-          translate('common.search', { count: 3, total: 10 }, 'it'),
-        ).toBe('Cerca 3 di 10');
-        expect(
-          translate('common.search', { count: 3 }, 'it'),
-        ).toBe('Cerca 3 di {total}');
-      } finally {
-        mutableIt['common.search'] = original;
-      }
+      setEnMessagesForTests({
+        'common.search': 'Search {count} of {total}',
+      });
+      expect(
+        translate('common.search', { count: 3, total: 10 }, 'en'),
+      ).toBe('Search 3 of 10');
+      expect(
+        translate('common.search', { count: 3 }, 'en'),
+      ).toBe('Search 3 of {total}');
     });
 
     it('falls back to Italian when an English entry is empty or missing', () => {

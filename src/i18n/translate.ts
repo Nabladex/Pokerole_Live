@@ -1,5 +1,5 @@
-import { getLoadedEnMessages } from './enLoader';
-import { itMessages, type TranslationKey } from './it';
+import { getCatalogMessage } from './catalogRegistry';
+import type { TranslationKey } from './it';
 import { getLanguage, type AppLanguage } from './store';
 
 export type TranslationParams = Record<string, string | number>;
@@ -11,8 +11,7 @@ export function translate(
   params?: TranslationParams,
   lang: AppLanguage = getLanguage(),
 ): string {
-  const enEntry = lang === 'en' ? getLoadedEnMessages()?.[key] : undefined;
-  const template = enEntry ? enEntry : itMessages[key];
+  const template = getCatalogMessage(lang, key);
 
   if (!params) {
     return template;

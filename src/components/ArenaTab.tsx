@@ -1,7 +1,7 @@
 import { Radio, WifiOff } from 'lucide-react';
 import { Suspense, lazy, useMemo } from 'react';
 import { normalizeTrainer } from '../engine';
-import { useI18n } from '../i18n';
+import { loadWithI18n, useI18n } from '../i18n';
 import { makeCombatantRef } from '../services/roomHelpers';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
@@ -11,15 +11,19 @@ import type { ArenaTabProps } from './arena/types';
 import { PokeballIcon } from './icons';
 
 const PlayerArenaShell = lazy(() =>
-  import('./arena/PlayerArenaShell').then((m) => ({
-    default: m.PlayerArenaShell,
-  })),
+  loadWithI18n(['playerArena', 'arena', 'shared'], () =>
+    import('./arena/PlayerArenaShell').then((m) => ({
+      default: m.PlayerArenaShell,
+    })),
+  ),
 );
 
 const MasterArenaShell = lazy(() =>
-  import('./arena/MasterArenaShell').then((m) => ({
-    default: m.MasterArenaShell,
-  })),
+  loadWithI18n(['masterArena', 'arena', 'shared'], () =>
+    import('./arena/MasterArenaShell').then((m) => ({
+      default: m.MasterArenaShell,
+    })),
+  ),
 );
 
 function ArenaViewFallback() {

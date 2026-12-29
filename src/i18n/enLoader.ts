@@ -1,79 +1,35 @@
-import type { TranslationKey } from './it';
+import {
+  ensureAllEnNamespacesLoaded,
+  getCatalogVersion,
+  getLoadedEnCatalog,
+  resetEnCatalogForTests,
+  setEnCatalogForTests,
+  subscribeCatalog,
+  type MessagesDict,
+} from './catalogRegistry';
 
-export type EnMessagesDict = Partial<Record<TranslationKey, string>>;
-
-let loadedEnMessages: EnMessagesDict | null = null;
-let enMessagesVersion = 0;
-let loaderEpoch = 0;
-let inflightPromise: Promise<EnMessagesDict> | null = null;
-const listeners = new Set<() => void>();
-
-function notifyListeners(): void {
-  for (const listener of listeners) {
-    listener();
-  }
-}
+export type EnMessagesDict = MessagesDict;
 
 export function getLoadedEnMessages(): EnMessagesDict | null {
-  return loadedEnMessages;
+  return getLoadedEnCatalog();
 }
 
 export function getEnMessagesVersion(): number {
-  return enMessagesVersion;
+  return getCatalogVersion();
 }
 
 export function subscribeEnMessages(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
+  return subscribeCatalog(listener);
 }
 
 export function ensureEnMessagesLoaded(): Promise<EnMessagesDict> {
-  if (loadedEnMessages !== null) {
-    return Promise.resolve(loadedEnMessages);
-  }
-  if (inflightPromise !== null) {
-    return inflightPromise;
-  }
-
-  const requestEpoch = loaderEpoch;
-
-  const requestPromise = import('./en')
-    .then((mod) => {
-      if (loaderEpoch !== requestEpoch) {
-        return loadedEnMessages ?? {};
-      }
-      loadedEnMessages = mod.enMessages;
-      enMessagesVersion += 1;
-      notifyListeners();
-      return loadedEnMessages;
-    })
-    .catch(() => {
-      return {};
-    })
-    .finally(() => {
-      if (inflightPromise === requestPromise) {
-        inflightPromise = null;
-      }
-    });
-
-  inflightPromise = requestPromise;
-  return requestPromise;
+  return ensureAllEnNamespacesLoaded();
 }
 
 export function setEnMessagesForTests(messages: EnMessagesDict | null): void {
-  loaderEpoch += 1;
-  inflightPromise = null;
-  loadedEnMessages = messages;
-  enMessagesVersion += 1;
-  notifyListeners();
+  setEnCatalogForTests(messages);
 }
 
 export function resetEnMessagesForTests(): void {
-  loaderEpoch += 1;
-  inflightPromise = null;
-  loadedEnMessages = null;
-  enMessagesVersion += 1;
-  notifyListeners();
+  resetEnCatalogForTests();
 }
