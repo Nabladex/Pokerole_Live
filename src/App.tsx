@@ -260,6 +260,34 @@ function describeMasterRequest(
   );
 }
 
+type InviteConflictTransition =
+  | { action: 'none' }
+  | { action: 'show'; activeRoomCode: string; inviteCode: string }
+  | { action: 'promote'; inviteCode: string }
+  | { action: 'clear' };
+
+function resolveInviteConflictTransition(
+  inviteConflictCode: string | null,
+  roomCode: string | null,
+  savedRoomCode: string | null,
+): InviteConflictTransition {
+  if (!inviteConflictCode) {
+    return { action: 'none' };
+  }
+  const activeRoomCode = roomCode ?? savedRoomCode;
+  if (!activeRoomCode) {
+    return { action: 'promote', inviteCode: inviteConflictCode };
+  }
+  if (normalizeRoomCode(activeRoomCode) === inviteConflictCode) {
+    return { action: 'clear' };
+  }
+  return {
+    action: 'show',
+    activeRoomCode,
+    inviteCode: inviteConflictCode,
+  };
+}
+
 function AppShell() {
   const { lang, t } = useI18n();
   const storageWarning = useStorageWarning();
@@ -277,6 +305,7 @@ function AppShell() {
   );
 
   const roomCode = useRoomStore((s) => s.roomCode);
+  const savedRoomCode = useRoomStore((s) => s.savedRoomCode);
   const roomStatus = useRoomStore((s) => s.status);
   const roomRole = useRoomStore((s) => s.role);
   const hasRoomDoc = useRoomStore((s) => Boolean(s.roomDoc));
@@ -361,7 +390,41 @@ function AppShell() {
   const [inviteConflictCode, setInviteConflictCode] = useState<string | null>(
     null,
   );
+  const [pendingConflictPromotion, setPendingConflictPromotion] = useState<{
+    code: string;
+  } | null>(null);
+  const lastPromotedConflictRef = useRef<{ code: string } | null>(null);
   const completingRequestIdRef = useRef<string | null>(null);
+
+  const inviteConflictTransition = resolveInviteConflictTransition(
+    inviteConflictCode,
+    roomCode,
+    savedRoomCode,
+  );
+  if (inviteConflictTransition.action === 'clear') {
+    setInviteConflictCode(null);
+  } else if (inviteConflictTransition.action === 'promote') {
+    setInviteConflictCode(null);
+    setPendingConflictPromotion({
+      code: inviteConflictTransition.inviteCode,
+    });
+  }
+
+  useEffect(() => {
+    if (
+      !pendingConflictPromotion ||
+      lastPromotedConflictRef.current === pendingConflictPromotion
+    ) {
+      return;
+    }
+    lastPromotedConflictRef.current = pendingConflictPromotion;
+    const gameState = useGameStore.getState();
+    gameState.setPendingInviteRoomCode(pendingConflictPromotion.code);
+    if (gameState.uiRole !== null) {
+      gameState.setRoomDialogIntent('join');
+      gameState.setRoomDialogOpen(true);
+    }
+  }, [pendingConflictPromotion]);
 
   const isEffectivePending =
     isRequestPending &&
@@ -660,7 +723,7 @@ function AppShell() {
         </header>
       )}
 
-      {inviteConflictCode && (
+      {inviteConflictTransition.action === 'show' && (
         <output
           aria-live="polite"
           className="block border-b px-3 py-2 text-xs text-[var(--pr-text)]"
@@ -679,8 +742,8 @@ function AppShell() {
               />
               <span className="font-medium">
                 {lang === 'en'
-                  ? `You are already in room ${roomCode ?? ''}. Leave it first to join ${inviteConflictCode}.`
-                  : `Sei già nella stanza ${roomCode ?? ''}. Esci prima dalla stanza attiva per unirti a ${inviteConflictCode}.`}
+                  ? `You are already in room ${inviteConflictTransition.activeRoomCode}. Leave it first to join ${inviteConflictTransition.inviteCode}.`
+                  : `Sei già nella stanza ${inviteConflictTransition.activeRoomCode}. Esci prima dalla stanza attiva per unirti a ${inviteConflictTransition.inviteCode}.`}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
