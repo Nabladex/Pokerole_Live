@@ -14,6 +14,7 @@ import {
   type EvaluateWildEscapeResult,
 } from '../../engine';
 import type { resolveBattleSides } from '../../engine/multiBattle';
+import { getLocalizedItemName, useI18n } from '../../i18n';
 import {
   isPokemonOwnedByPlayerInRoomDoc,
   type AttemptWildCaptureInput,
@@ -217,6 +218,7 @@ export function executeLocalCaptureClaim(
 export function useArenaCaptureAndEscape(
   params: UseArenaCaptureAndEscapeParams,
 ) {
+  const { t, lang } = useI18n();
   const {
     isLive,
     uiRole,
@@ -469,7 +471,31 @@ export function useArenaCaptureAndEscape(
   const handleRollCombatDisobedience = () => {
     if (!attacker || !attackerOwnerTrainer) return;
     const res = rollCombatDisobedienceCheck(attacker, attackerOwnerTrainer);
-    logCombatEvent('status', res.summaryIt);
+    if (lang === 'it') {
+      logCombatEvent('status', res.summaryIt);
+      return;
+    }
+    let text: string;
+    if (!res.requiresCheck) {
+      text = t('arena.capture.disobedienceNormal', { name: attacker.nickname });
+    } else if (!res.roll) {
+      text = t('arena.capture.disobedienceHigh', { name: attacker.nickname });
+    } else if (res.obeys) {
+      text = t('arena.capture.disobedienceObeys', {
+        name: attacker.nickname,
+        pool: res.dicePool,
+        successes: res.roll.successes,
+        difficulty: res.difficulty,
+      });
+    } else {
+      text = t('arena.capture.disobedienceFails', {
+        name: attacker.nickname,
+        pool: res.dicePool,
+        successes: res.roll.successes,
+        difficulty: res.difficulty,
+      });
+    }
+    logCombatEvent('status', text);
   };
 
   const handleRollTrainerThrow = () => {
@@ -487,9 +513,7 @@ export function useArenaCaptureAndEscape(
     if (!targetPokemon || !targetSpecies) return;
     if (!targetPokemon.isWild || activeNpcTrainer) {
       setAddedCaughtDestination(null);
-      setAddedCaughtMsg(
-        'Puoi lanciare Poké Ball solo contro Pokémon selvatici!',
-      );
+      setAddedCaughtMsg(t('arena.capture.wildOnly'));
       return;
     }
     if (
@@ -498,9 +522,7 @@ export function useArenaCaptureAndEscape(
         effectiveCaptureResult.outcome === 'caught')
     ) {
       setAddedCaughtDestination(null);
-      setAddedCaughtMsg(
-        "C'è già un Pokémon selvatico catturato in attesa di essere riscattato.",
-      );
+      setAddedCaughtMsg(t('arena.capture.alreadyPendingClaim'));
       return;
     }
     if (
@@ -541,9 +563,7 @@ export function useArenaCaptureAndEscape(
       );
       if (!targetTurnRef || (!isOwnPokemonTurn && !isOwnTrainerTurn)) {
         setAddedCaughtDestination(null);
-        setAddedCaughtMsg(
-          'Puoi lanciare una Poké Ball solo durante il tuo turno!',
-        );
+        setAddedCaughtMsg(t('arena.capture.ownTurnOnly'));
         return;
       }
     }
@@ -554,10 +574,15 @@ export function useArenaCaptureAndEscape(
       !isFreeBalls && (uiRole === 'player' || consumeBallFromBag);
 
     if (shouldConsumeBall && owned <= 0) {
-      setAddedCaughtDestination(null);
-      setAddedCaughtMsg(
-        `Nessuna ${POKEBALL_CONFIGS[effectiveBallId]?.nameIt ?? effectiveBallId} disponibile nello Zaino! Acquista dal Pokémarket oppure chiedi al Master di attivare "Poké Ball illimitate".`,
+      const ballLabel = getLocalizedItemName(
+        {
+          id: effectiveBallId,
+          nameIt: POKEBALL_CONFIGS[effectiveBallId]?.nameIt ?? effectiveBallId,
+        },
+        lang,
       );
+      setAddedCaughtDestination(null);
+      setAddedCaughtMsg(t('arena.capture.noBallsInBag', { ball: ballLabel }));
       return;
     }
 
@@ -581,9 +606,7 @@ export function useArenaCaptureAndEscape(
         });
         if (!res.ok) {
           setAddedCaughtDestination(null);
-          setAddedCaughtMsg(
-            res.reason ?? 'Impossibile completare il tentativo di cattura.',
-          );
+          setAddedCaughtMsg(res.reason ?? t('arena.capture.attemptFailed'));
           return;
         }
         setAddedCaughtDestination(null);
@@ -763,9 +786,7 @@ export function useArenaCaptureAndEscape(
         const res = await claimAction(claimOptions);
         if (!res.ok) {
           setAddedCaughtDestination(null);
-          setAddedCaughtMsg(
-            res.reason ?? 'Impossibile salvare il Pokémon catturato.',
-          );
+          setAddedCaughtMsg(res.reason ?? t('arena.capture.saveFailed'));
           return;
         }
         destination = res.destination ?? 'added_to_team';
@@ -791,8 +812,8 @@ export function useArenaCaptureAndEscape(
 
       const msg =
         destination === 'sent_to_pc'
-          ? `Squadra piena (6/6): ${claimedNickname} è stato inviato al Box PC!`
-          : `${claimedNickname} aggiunto alla tua squadra!`;
+          ? t('arena.capture.sentToPc', { name: claimedNickname })
+          : t('arena.capture.addedToTeam', { name: claimedNickname });
       setAddedCaughtDestination(destination);
       setAddedCaughtMsg(msg);
       logCombatEvent('capture', msg);

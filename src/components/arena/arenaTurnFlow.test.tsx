@@ -9,6 +9,18 @@ import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GameData } from '../../hooks/useGameData';
+import {
+  resetEnDataOverlayForTests,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnDataOverlayForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
+import { resolveBattleSides } from '../../engine/multiBattle';
+import { useArenaCaptureAndEscape } from './useArenaCaptureAndEscape';
+import { useArenaTurnTracker } from './useArenaTurnTracker';
 import type {
   ArenaState,
   BattlefieldState,
@@ -1515,6 +1527,324 @@ describe('Inline attack feedback and auto-open fight panel', () => {
       } finally {
         mounted.unmount();
       }
+    });
+
+    describe('bilingual IT and EN localization for useArenaTurnTracker and useArenaCaptureAndEscape', () => {
+      afterEach(() => {
+        resetLanguageStoreForTests();
+        resetEnMessagesForTests();
+        resetEnDataOverlayForTests();
+      });
+
+      it('localizes trainer fallback, add/remove combatant logs, and Trick Room logs in useArenaTurnTracker', () => {
+        for (const lang of ['it', 'en'] as const) {
+          setLanguage(lang);
+          setEnMessagesForTests(enMessages);
+
+          const logCombatEvent = vi.fn();
+          const appendCombatLog = vi.fn();
+          const patchBattlefield = vi.fn();
+          const pikachu = makePokemon('pk-1', 'pikachu', 'Pikachu');
+        const activeTracker: TurnTrackerState = {
+          active: true,
+          freeplayPaused: false,
+          round: 1,
+          activeTurnRefId: 'pk-1',
+          entries: [
+            {
+              refId: 'pk-1',
+              displayName: 'Pikachu',
+              side: 'players',
+              baseInitiative: 4,
+              initiativeDie: 3,
+              initiativeTotal: 7,
+              actionsUsed: 0,
+              turnCompleted: false,
+            },
+          ],
+        };
+
+        let api!: ReturnType<typeof useArenaTurnTracker>;
+        function Harness({ tracker }: { tracker: TurnTrackerState }) {
+          api = useArenaTurnTracker({
+            data: mockData,
+            isLive: false,
+            roomPlayerId: null,
+            roomCombatants: [],
+            groupedRoomCombatants: [],
+            allLocalCombatants: [pikachu],
+            team: [pikachu],
+            wildRoster: [],
+            trainer: {
+              name: '   ',
+              rank: 'starter',
+              dexterity: 2,
+              skills: { athletic: 1, alert: 1 },
+            } as unknown as Parameters<typeof useArenaTurnTracker>[0]['trainer'],
+            activeNpcRoster: [],
+            activeNpcTrainer: null,
+            activeArena: makeBaseArena(tracker),
+            activeWeather: 'none',
+            activeBattlefield: makeBaseBattlefield(),
+            activeDefenseMode: 'videogame',
+            activeTurnTracker: tracker,
+            activeTurnEntry: tracker.entries[0] ?? null,
+            isTrackerAutoCounting: true,
+            attackerRefId: 'pk-1',
+            defenderRefId: null,
+            attackerCombatant: null,
+            defenderCombatant: null,
+            localAttacker: pikachu,
+            localDefender: null,
+            combatantsById: { 'pk-1': pikachu },
+            battleSides: resolveBattleSides({
+              attackerId: 'pk-1',
+              defenderId: null,
+              battlefield: makeBaseBattlefield(),
+            }),
+            trickRoomActive: false,
+            patchBattlefield,
+            resolveCombatantByRef: (id) => (id === 'pk-1' ? pikachu : null),
+            patchLiveBattle: vi.fn(),
+            logCombatEvent,
+            onResetForNewBattle: vi.fn(),
+            onResetForTurnJump: vi.fn(),
+            setRoomTurnTracker: vi.fn(),
+            applyTurnSelectionToArena: vi.fn(),
+            appendCombatLog,
+            adjustRoomCombatantActions: vi.fn(),
+            setArenaTurnTracker: vi.fn(),
+            setArenaActionNumber: vi.fn(),
+            toggleArenaFreeplayPause: vi.fn(),
+            enqueueRoomEntryAbilityPrompts: vi.fn(),
+            enqueueEntryAbilityPrompts: vi.fn(),
+          });
+          return null;
+        }
+
+        const container = document.createElement('div');
+        const root = createRoot(container);
+        try {
+          act(() => {
+            root.render(createElement(Harness, { tracker: activeTracker }));
+          });
+
+          act(() => {
+            api.handleAddCombatantToTracker('trainer:local');
+          });
+          expect(appendCombatLog).toHaveBeenLastCalledWith(
+            'info',
+            expect.stringContaining(
+              lang === 'en'
+                ? 'Trainer joins the turn order (Init.'
+                : "Allenatore entra nell'ordine turni (Iniz.",
+            ),
+          );
+
+          act(() => {
+            api.handleRemoveCombatantFromTracker('pk-1');
+          });
+          expect(appendCombatLog).toHaveBeenLastCalledWith(
+            'info',
+            lang === 'en'
+              ? '✖️ Pikachu removed from the turn bar.'
+              : '✖️ Pikachu rimosso dalla barra turni.',
+          );
+
+          act(() => {
+            api.handleToggleTrickRoom();
+          });
+          expect(appendCombatLog).toHaveBeenLastCalledWith(
+            'info',
+            lang === 'en'
+              ? '🌀 Trick Room active: turn order reversed (slowest first)!'
+              : '🌀 Distortozona attiva: ordine turni invertito (lenti prima)!',
+          );
+
+          act(() => {
+            root.render(
+              createElement(Harness, {
+                tracker: { ...activeTracker, active: false, entries: [] },
+              }),
+            );
+          });
+          act(() => {
+            api.handleToggleTrickRoom();
+          });
+          expect(logCombatEvent).toHaveBeenLastCalledWith(
+            'info',
+            lang === 'en'
+              ? '🌀 Trick Room activated (initiative order reversed).'
+              : '🌀 Distortozona attivata (ordine iniziativa invertito).',
+          );
+        } finally {
+          act(() => {
+            root.unmount();
+          });
+        }
+      }
+    });
+
+    it('localizes empty-bag Poké Ball warning, PC Box transfer, and disobedience logs in useArenaCaptureAndEscape', async () => {
+      setEnDataOverlayForTests({
+        species: {},
+        moves: {},
+        abilities: {},
+        items: { 'great-ball': { name: 'Great Ball' } },
+      });
+
+      for (const lang of ['it', 'en'] as const) {
+        setLanguage(lang);
+        setEnMessagesForTests(enMessages);
+
+        const logCombatEvent = vi.fn();
+        const attacker = makePokemon('pk-1', 'pikachu', 'Pikachu', {
+          loyalty: 2,
+          rank: 'starter',
+        });
+        const wildFoe = makePokemon('wild-1', 'charmander', 'WildCharmander', {
+          isWild: true,
+        });
+        const caughtMon = makePokemon('caught-1', 'charmander', 'Charmander');
+        const bf = makeBaseBattlefield();
+
+        let api!: ReturnType<typeof useArenaCaptureAndEscape>;
+        function Harness({
+          captureResult,
+        }: {
+          captureResult: Parameters<
+            typeof useArenaCaptureAndEscape
+          >[0]['effectiveCaptureResult'];
+        }) {
+          api = useArenaCaptureAndEscape({
+            isLive: false,
+            uiRole: 'player',
+            trainer: {
+              name: 'Ash',
+              rank: 'starter',
+              inventory: [],
+              pcBox: [],
+            } as unknown as Parameters<
+              typeof useArenaCaptureAndEscape
+            >[0]['trainer'],
+            team: [attacker],
+            activeSceneClock: {
+              timeOfDay: 'day',
+              environment: 'open',
+            } as unknown as Parameters<
+              typeof useArenaCaptureAndEscape
+            >[0]['activeSceneClock'],
+            activeArena: makeBaseArena(),
+            activeBattlefield: bf,
+            activeDefenseMode: 'videogame',
+            activeTurnTracker: {
+              active: false,
+              freeplayPaused: false,
+              round: 1,
+              activeTurnRefId: null,
+              entries: [],
+            },
+            isTrackerAutoCounting: false,
+            activeNpcTrainer: null,
+            masterBattleOptions: { freePokeballs: false },
+            attacker,
+            defender: wildFoe,
+            attackerRefId: 'pk-1',
+            defenderRefId: 'wild-1',
+            defenderSpecies: charmanderSpecies,
+            speciesMap: mockData.speciesMap,
+            attackerOwnerTrainer: {
+              rank: 'starter',
+              insight: 2,
+              socialAttributes: {
+                tough: 1,
+                cool: 1,
+                beauty: 1,
+                cute: 1,
+                clever: 1,
+              },
+            },
+            combatantsById: { 'pk-1': attacker, 'wild-1': wildFoe },
+            battleSides: resolveBattleSides({
+              attackerId: 'pk-1',
+              defenderId: 'wild-1',
+              battlefield: bf,
+            }),
+            effectiveBallId: 'great-ball',
+            effectiveCaptureResult: captureResult,
+            setLastCapturedWildInfo: vi.fn(),
+            updateTrainer: vi.fn(),
+            incrementCombatantActions: vi.fn(),
+            recordRoomBallFetch: vi.fn(),
+            recordLocalBallFetch: vi.fn(),
+            addRoomCaughtPokemon: vi.fn(async () => ({ ok: true })),
+            removeRoomWild: vi.fn(),
+            addCaughtOrObtainedPokemon: () => ({ destination: 'sent_to_pc' }),
+            removeWildPokemon: vi.fn(),
+            updateRoomBattlefield: vi.fn(),
+            updateArenaBattlefield: vi.fn(),
+            syncTurnTrackerUpdate: vi.fn(),
+            patchLiveBattle: vi.fn(),
+            logCombatEvent,
+          });
+          return null;
+        }
+
+        const container = document.createElement('div');
+        const root = createRoot(container);
+        try {
+          act(() => {
+            root.render(createElement(Harness, { captureResult: null }));
+          });
+
+          await act(async () => {
+            await api.handleAttemptCapture();
+          });
+          expect(api.addedCaughtMsg).toContain(
+            lang === 'en'
+              ? 'No Great Ball left in your Bag!'
+              : 'Nessuna Mega Ball disponibile nello Zaino!',
+          );
+
+          act(() => {
+            api.handleRollCombatDisobedience();
+          });
+          expect(logCombatEvent).toHaveBeenLastCalledWith(
+            'status',
+            lang === 'en'
+              ? 'Pikachu obeys normally (no check required).'
+              : 'Pikachu obbedisce normalmente (nessun tiro richiesto).',
+          );
+
+          act(() => {
+            root.render(
+              createElement(Harness, {
+                captureResult: {
+                  outcome: 'caught',
+                  caughtPokemon: caughtMon,
+                  capturedWildInstanceId: 'wild-1',
+                  capturedWildRefId: 'wild-1',
+                } as unknown as Parameters<
+                  typeof useArenaCaptureAndEscape
+                >[0]['effectiveCaptureResult'],
+              }),
+            );
+          });
+          await act(async () => {
+            await api.handleAddCaughtToTeam();
+          });
+          expect(api.addedCaughtMsg).toBe(
+            lang === 'en'
+              ? 'Team full (6/6): Charmander was sent to the PC Box!'
+              : 'Squadra piena (6/6): Charmander è stato inviato al Box PC!',
+          );
+        } finally {
+          act(() => {
+            root.unmount();
+          });
+        }
+      }
+    });
     });
   });
 });

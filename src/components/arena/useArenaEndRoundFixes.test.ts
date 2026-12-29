@@ -1,4 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import {
   createDefaultTurnTracker,
   resolveBattleSides,
@@ -408,5 +415,51 @@ describe('executeArenaEndRound fixes', () => {
       (koRes.battlefieldPatch as ExtremeWeatherBattlefieldState | undefined)
         ?.extremeWeatherOwnerId,
     ).toBeNull();
+  });
+
+  describe('bilingual IT and EN extreme weather and environmental hazard logs', () => {
+    afterEach(() => {
+      resetLanguageStoreForTests();
+      resetEnMessagesForTests();
+    });
+
+    it('localizes Water Absorb heavy-rain healing, effective damage suffix, and Elevated Platforms damage in IT and EN', async () => {
+      const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+      try {
+        for (const lang of ['it', 'en'] as const) {
+          setLanguage(lang);
+          setEnMessagesForTests(enMessages);
+
+          const cacturne = makeMon('cacturne', 'cacturne', {
+            abilityId: 'assorbacqua',
+            currentHp: 6,
+          });
+          const geodude = makeMon('geodude', 'geodude', { currentHp: 10 });
+          const heavyRainRes = await runEndRound({
+            attacker: cacturne,
+            defender: geodude,
+            attackerSpecies: makeSpecies('cacturne', ['Grass', 'Dark']),
+            defenderSpecies: makeSpecies('geodude', ['Rock', 'Ground']),
+            weather: 'heavy-rain',
+            battlefield: {
+              extremeWeatherOwnerId: 'cacturne',
+              envChallenge: 'elevated-platforms',
+            },
+          });
+          const logText = heavyRainRes.logEntry?.text ?? '';
+          if (lang === 'en') {
+            expect(logText).toContain('absorbs the Water damage from Heavy Rain with Water Absorb and recovers 1 HP!');
+            expect(logText).toContain('effective damage (Super Effective (+2))');
+            expect(logText).toContain('Elevated Platforms: cacturne takes 2 neutral damage!');
+          } else {
+            expect(logText).toContain('assorbe il danno Acqua di Temporale grazie a Assorbacqua e recupera 1 PS!');
+            expect(logText).toContain('danni effettivi');
+            expect(logText).toContain('Piattaforme Elevate');
+          }
+        }
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
   });
 });

@@ -47,6 +47,12 @@ import {
   syncBattlefieldSides,
 } from '../../engine/multiBattle';
 import {
+  formatLocalizedTime,
+  getLocalizedAbilityName,
+  getLocalizedMoveName,
+  useI18n,
+} from '../../i18n';
+import {
   makeCombatantRef,
   resolveRoomCombatant,
   type DeployNpcReplacementPayload,
@@ -98,6 +104,7 @@ export function useArenaReactionsAndSwitch({
   effectiveMultiKoSelections = {},
   enableMasterPreviews = true,
 }: UseArenaReactionsAndSwitchParams) {
+  const { t, lang } = useI18n();
   const {
     data,
     team,
@@ -186,6 +193,81 @@ export function useArenaReactionsAndSwitch({
 
   const multiKoInFlightRef = useRef(false);
   const [multiKoBusy, setMultiKoBusy] = useState(false);
+
+  const localizeAbility = (
+    abilityId: string,
+    fallbackEn: string,
+    fallbackIt: string,
+  ): string =>
+    getLocalizedAbilityName(
+      data.abilitiesMap?.[abilityId] ?? {
+        id: abilityId,
+        name: fallbackEn,
+        nameIt: fallbackIt,
+      },
+      lang,
+    );
+
+  const formatShieldBlockedWarning = (
+    mon: PokemonInstance,
+    move: MoveData,
+    shieldRes: { softWarningIt?: string; summaryText: string },
+  ): string => {
+    if (lang === 'it') {
+      return shieldRes.softWarningIt ?? shieldRes.summaryText;
+    }
+    if (mon.flinched) {
+      return t('arena.reactions.flinchBlockedMove', {
+        name: mon.nickname,
+        move: getLocalizedMoveName(move, lang),
+      });
+    }
+    if (mon.shieldUsedThisRound) {
+      return t('arena.reactions.shieldAlreadyUsed', {
+        name: mon.nickname,
+      });
+    }
+    return shieldRes.summaryText;
+  };
+
+  const formatWillPointNote = (
+    mon: PokemonInstance,
+    move: MoveData,
+    willRes: {
+      noteIt?: string;
+      spent: boolean;
+      updatedPokemon: PokemonInstance;
+    },
+    accuracySucceeded: boolean,
+    masterOverride?: boolean,
+  ): string | null => {
+    if (!willRes.noteIt) return null;
+    if (lang === 'it') return willRes.noteIt;
+    const moveName = getLocalizedMoveName(move, lang);
+    if (!accuracySucceeded) {
+      return t('arena.reactions.willNotSpentMiss', {
+        name: mon.nickname,
+        move: moveName,
+      });
+    }
+    if (willRes.spent) {
+      return t('arena.reactions.willSpent', {
+        name: mon.nickname,
+        move: moveName,
+        remaining: willRes.updatedPokemon.currentWill,
+      });
+    }
+    if (masterOverride) {
+      return t('arena.reactions.willOverrideZero', {
+        name: mon.nickname,
+        move: moveName,
+      });
+    }
+    return t('arena.reactions.willInsufficient', {
+      name: mon.nickname,
+      move: moveName,
+    });
+  };
 
   const handleDeployNpcReplacement = async (
     npcTrainer: NpcTrainer,
@@ -301,20 +383,31 @@ export function useArenaReactionsAndSwitch({
     });
 
     const now = Date.now();
-    const tsStr = new Date(now).toLocaleTimeString('it-IT', {
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const tsStr = formatLocalizedTime(
+      now,
+      {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      },
+      lang,
+    );
     const logEntries: CombatLogEntry[] = [
       {
         id: `npc-sub-${now}-${Math.random().toString(36).slice(2, 6)}`,
         timestamp: tsStr,
         round: activeArena.round,
         kind: 'info',
-        text: `🔴 ${npcTrainer.name} manda in campo ${preparedPokemon.nickname}${
-          newTurnEntry ? ` (Iniz. ${newTurnEntry.initiativeTotal})` : ''
-        }!`,
+        text: newTurnEntry
+          ? t('arena.switch.npcSendOutInit', {
+              trainer: npcTrainer.name,
+              pokemon: preparedPokemon.nickname,
+              init: newTurnEntry.initiativeTotal,
+            })
+          : t('arena.switch.npcSendOut', {
+              trainer: npcTrainer.name,
+              pokemon: preparedPokemon.nickname,
+            }),
       },
       ...eventTexts.map((txt, idx) => ({
         id: `npc-haz-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
@@ -425,7 +518,11 @@ export function useArenaReactionsAndSwitch({
       if (!res.allowed) {
         logCombatEvent(
           'reaction',
-          `${targetMon.nickname} non può usare Schivata: ${res.blockedReason ?? res.summaryText}`,
+          t('arena.reactions.cannotUse', {
+            name: targetMon.nickname,
+            action: t('arena.reactions.evasionLabel'),
+            reason: res.blockedReason ?? res.summaryText,
+          }),
         );
         return;
       }
@@ -442,12 +539,20 @@ export function useArenaReactionsAndSwitch({
         reactionNegatedHit: res.succeeded,
         reactionDamageReduction: 0,
         summary: res.succeeded
-          ? `Schivato (${res.netSuccesses} succ., 0 danni)`
-          : `Schivata fallita (${res.netSuccesses} succ.)`,
+          ? t('arena.reactions.dodgedSummary', {
+              successes: res.netSuccesses,
+            })
+          : t('arena.reactions.evasionFailedSummary', {
+              successes: res.netSuccesses,
+            }),
         incrementActionOnReaction: true,
         logEntry: {
           kind: 'reaction',
-          text: `${targetMon.nickname} tenta Schivata: ${res.summaryText}`,
+          text: t('arena.reactions.attemptsActionLog', {
+            name: targetMon.nickname,
+            action: t('arena.reactions.evasionLabel'),
+            summary: res.summaryText,
+          }),
         },
       };
     } else if (action === 'shield') {
@@ -516,7 +621,7 @@ export function useArenaReactionsAndSwitch({
         if (!shieldRes.allowed) {
           logCombatEvent(
             'reaction',
-            shieldRes.softWarningIt ?? shieldRes.summaryText,
+            formatShieldBlockedWarning(targetMon, shieldMove, shieldRes),
           );
           return;
         }
@@ -528,8 +633,9 @@ export function useArenaReactionsAndSwitch({
           ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
           : '';
         const negatesLogSuffix = shieldRes.negatesAdditionalEffects
-          ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+          ? t('arena.reactions.negatesEffectsLogNote')
           : '';
+        const shieldMoveLabel = getLocalizedMoveName(shieldMove, lang);
         payload = {
           promptId: prompt.id,
           batchId: prompt.batchId,
@@ -541,9 +647,12 @@ export function useArenaReactionsAndSwitch({
           reactionDamageReduction: shieldRes.damageReduction,
           summary: shieldRes.succeeded
             ? shieldRes.damageReduction > 0
-              ? `Scudo (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
-              : `${shieldMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
-            : 'Scudo fallito (0 danni rid.)',
+              ? `${t('arena.reactions.shieldReducedSummary', {
+                  move: t('arena.reactions.shieldLabel'),
+                  reduction: shieldRes.damageReduction,
+                })}${negatesSummarySuffix}`
+              : `${shieldMoveLabel} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
+            : t('arena.reactions.shieldFailedSummary'),
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
@@ -562,11 +671,17 @@ export function useArenaReactionsAndSwitch({
           choice: 'shield',
           reactionNegatedHit: false,
           reactionDamageReduction: fallbackReduction,
-          summary: `Scudo (−${fallbackReduction} danni)`,
+          summary: t('arena.reactions.shieldReducedSummary', {
+            move: t('arena.reactions.shieldLabel'),
+            reduction: fallbackReduction,
+          }),
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
-            text: `${prompt.defenderName} alza lo Scudo (−${fallbackReduction} danni).`,
+            text: t('arena.reactions.raisesShieldLog', {
+              name: prompt.defenderName,
+              reduction: fallbackReduction,
+            }),
           },
         };
       }
@@ -579,10 +694,10 @@ export function useArenaReactionsAndSwitch({
         choice: 'take_hit',
         reactionNegatedHit: false,
         reactionDamageReduction: 0,
-        summary: 'Incassa il colpo',
+        summary: t('arena.reactions.takeHitSummary'),
         logEntry: {
           kind: 'reaction',
-          text: `${prompt.defenderName} incassa il colpo.`,
+          text: t('arena.reactions.takeHitLog', { name: prompt.defenderName }),
         },
       };
     }
@@ -599,15 +714,16 @@ export function useArenaReactionsAndSwitch({
 
   const handleClearParallelReactions = () => {
     const batchId = activePendingReactions[0]?.batchId;
+    const clearText = t('arena.reactions.parallelQueueCleared');
     if (isLive) {
       void clearRoomPendingReactions(batchId, {
         kind: 'reaction',
-        text: 'Coda reazioni parallele ripulita dal Master.',
+        text: clearText,
       });
     } else {
       clearArenaPendingReactions(batchId, {
         kind: 'reaction',
-        text: 'Coda reazioni parallele ripulita dal Master.',
+        text: clearText,
       });
     }
   };
@@ -688,10 +804,18 @@ export function useArenaReactionsAndSwitch({
           activePokemon: activeBattlefieldPokemon,
         },
       );
+      const actionLabel =
+        choice === 'dodge'
+          ? t('arena.reactions.evasionLabel')
+          : t('arena.reactions.clashLabel');
       if (!res.allowed) {
         logCombatEvent(
           'reaction',
-          `${targetMon.nickname} non può usare ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.blockedReason ?? res.summaryText}`,
+          t('arena.reactions.cannotUse', {
+            name: targetMon.nickname,
+            action: actionLabel,
+            reason: res.blockedReason ?? res.summaryText,
+          }),
         );
         return;
       }
@@ -719,7 +843,12 @@ export function useArenaReactionsAndSwitch({
           );
           const dBerry = applyHeldBerryCheck(dDmg.updatedPokemon, targetSp);
           replaceCombatantPokemon(prompt.defenderRefId, dBerry.pokemon);
-          clashNotes.push(`${targetMon.nickname} −${dDmg.actualDamage} PS`);
+          clashNotes.push(
+            t('arena.reactions.hpDamageNote', {
+              name: targetMon.nickname,
+              damage: dDmg.actualDamage,
+            }),
+          );
           if (dBerry.logText) clashNotes.push(dBerry.logText);
         }
         if (
@@ -748,11 +877,19 @@ export function useArenaReactionsAndSwitch({
             );
             const aBerry = applyHeldBerryCheck(aDmg.updatedPokemon, atkSp);
             replaceCombatantPokemon(prompt.attackerRefId, aBerry.pokemon);
-            clashNotes.push(`${atkMon.nickname} −${aDmg.actualDamage} PS`);
+            clashNotes.push(
+              t('arena.reactions.hpDamageNote', {
+                name: atkMon.nickname,
+                damage: aDmg.actualDamage,
+              }),
+            );
             if (aBerry.logText) clashNotes.push(aBerry.logText);
           } else {
             clashNotes.push(
-              `${atkMon.nickname} 0 PS aggiuntivi (cap Contrasto ${clashDelta.effectiveMaxClashDamage} PS)`,
+              t('arena.reactions.clashCapNote', {
+                name: atkMon.nickname,
+                cap: clashDelta.effectiveMaxClashDamage,
+              }),
             );
           }
         }
@@ -774,22 +911,48 @@ export function useArenaReactionsAndSwitch({
           : {}),
         summary: res.succeeded
           ? choice === 'dodge'
-            ? `Schivato (${res.netSuccesses} succ., 0 danni)`
-            : `Contrastato (${res.netSuccesses} succ.${clashNotes.length > 0 ? ` • ${clashNotes.join(', ')}` : ', 0 danni'})`
-          : `${choice === 'dodge' ? 'Schivata' : 'Contrasto'} fallito (${res.netSuccesses} succ.)`,
+            ? t('arena.reactions.dodgedSummary', {
+                successes: res.netSuccesses,
+              })
+            : clashNotes.length > 0
+              ? t('arena.reactions.clashedNotesSummary', {
+                  successes: res.netSuccesses,
+                  notes: clashNotes.join(', '),
+                })
+              : t('arena.reactions.clashedSummary', {
+                  successes: res.netSuccesses,
+                })
+          : choice === 'dodge'
+            ? t('arena.reactions.evasionFailedSummary', {
+                successes: res.netSuccesses,
+              })
+            : t('arena.reactions.clashFailedSummary', {
+                successes: res.netSuccesses,
+              }),
         incrementActionOnReaction: true,
         logEntry: {
           kind: 'reaction',
-          text: `${targetMon.nickname} tenta ${choice === 'dodge' ? 'Schivata' : 'Contrasto'}: ${res.summaryText}${clashNotes.length > 0 ? ` • Contrasto applicato: ${clashNotes.join(' • ')}` : ''}`,
+          text: `${t('arena.reactions.attemptsActionLog', {
+            name: targetMon.nickname,
+            action: actionLabel,
+            summary: res.summaryText,
+          })}${
+            clashNotes.length > 0
+              ? t('arena.reactions.clashAppliedSuffix', {
+                  notes: clashNotes.join(' • '),
+                })
+              : ''
+          }`,
         },
       };
     } else if (choice === 'reaction_move' && reactionMove) {
+      const reactionMoveName = getLocalizedMoveName(reactionMove, lang);
       const negatesAdditionalEffects = doesShieldMoveNegateAdditionalEffects(
         reactionMove,
         moveObj,
       );
       const additionalEffectsNote = negatesAdditionalEffects
-        ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+        ? t('arena.reactions.negatesEffectsLogNote')
         : '';
       const targetMods =
         activeArena.modifiersByRefId?.[prompt.defenderRefId] ??
@@ -839,7 +1002,7 @@ export function useArenaReactionsAndSwitch({
           )
         : { canReact: false };
       const immuneNote = priorityCheck.targetImmune
-        ? ' — ⚠️ Bersaglio Buio immune'
+        ? t('arena.reactions.darkTargetImmuneNote')
         : '';
 
       if (reactionMove.isShield && targetMon && targetSp) {
@@ -863,7 +1026,7 @@ export function useArenaReactionsAndSwitch({
         if (!shieldRes.allowed) {
           logCombatEvent(
             'reaction',
-            shieldRes.softWarningIt ?? shieldRes.summaryText,
+            formatShieldBlockedWarning(targetMon, reactionMove, shieldRes),
           );
           return;
         }
@@ -889,9 +1052,14 @@ export function useArenaReactionsAndSwitch({
           reactionDamageReduction: shieldRes.damageReduction,
           summary: shieldRes.succeeded
             ? shieldRes.damageReduction > 0
-              ? `${reactionMove.nameIt} (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
-              : `${reactionMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
-            : `${reactionMove.nameIt} fallito (0 rid.)`,
+              ? `${t('arena.reactions.shieldReducedSummary', {
+                  move: reactionMoveName,
+                  reduction: shieldRes.damageReduction,
+                })}${negatesSummarySuffix}`
+              : `${reactionMoveName} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
+            : t('arena.reactions.moveShieldFailedSummary', {
+                move: reactionMoveName,
+              }),
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
@@ -906,12 +1074,14 @@ export function useArenaReactionsAndSwitch({
           if (!options?.masterOverride) {
             logCombatEvent(
               'reaction',
-              `⚠️ ${targetMon.nickname} sta tentennando e non può usare ${reactionMove.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`,
+              t('arena.reactions.flinchBlockedMove', {
+                name: targetMon.nickname,
+                move: reactionMoveName,
+              }),
             );
             return;
           }
-          flinchOverrideNote =
-            ' • ⚠️ Tentennamento ignorato (Override Master [p. 89, p. 91])';
+          flinchOverrideNote = t('arena.reactions.flinchOverrideNote');
         }
         const willNotes: string[] = [];
         let accSummary = '';
@@ -942,7 +1112,14 @@ export function useArenaReactionsAndSwitch({
           if (willRes.spent) {
             replaceCombatantPokemon(prompt.defenderRefId, willRes.updatedPokemon);
           }
-          if (willRes.noteIt) willNotes.push(willRes.noteIt);
+          const formattedWillNote = formatWillPointNote(
+            targetMon,
+            reactionMove,
+            willRes,
+            acc.hit,
+            options?.masterOverride,
+          );
+          if (formattedWillNote) willNotes.push(formattedWillNote);
         }
         const isEffectOnlyShield =
           reactionMove.id.trim().toLowerCase() === 'truccodifesa' ||
@@ -958,6 +1135,13 @@ export function useArenaReactionsAndSwitch({
         const negatesSummarySuffix = negatesAdditionalEffects
           ? ` • ${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER}`
           : '';
+        const moveDetails = `${accSummary}${
+          reduction > 0
+            ? t('arena.reactions.damageReductionParen', { reduction })
+            : ''
+        }${immuneNote}${flinchOverrideNote}${
+          willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''
+        }`;
         payload = {
           promptId: prompt.id,
           batchId: prompt.batchId,
@@ -968,21 +1152,29 @@ export function useArenaReactionsAndSwitch({
           reactionDamageReduction: reduction,
           summary:
             reduction > 0
-              ? `${reactionMove.nameIt} (−${reduction} danni)${negatesSummarySuffix}`
+              ? `${t('arena.reactions.shieldReducedSummary', {
+                  move: reactionMoveName,
+                  reduction,
+                })}${negatesSummarySuffix}`
               : negatesAdditionalEffects
-                ? `${reactionMove.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
-                : `Reazione: ${reactionMove.nameIt}`,
+                ? `${reactionMoveName} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
+                : t('arena.reactions.reactionMoveSummary', {
+                    move: reactionMoveName,
+                  }),
           incrementActionOnReaction: true,
           logEntry: {
             kind: 'reaction',
-            text: `${prompt.defenderName} usa mossa di reazione ${reactionMove.nameIt}${accSummary}${
-              reduction > 0 ? ` (−${reduction} danni)` : ''
-            }${immuneNote}${flinchOverrideNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`,
+            text: `${t('arena.reactions.usesReactionMoveLog', {
+              name: prompt.defenderName,
+              move: reactionMoveName,
+              details: moveDetails,
+            })}${additionalEffectsNote}`,
           },
         };
       }
     } else {
-      const resolvedTakeHitSummary = options?.summary ?? 'Incassa il colpo';
+      const resolvedTakeHitSummary =
+        options?.summary ?? t('arena.reactions.takeHitSummary');
       payload = {
         promptId: prompt.id,
         batchId: prompt.batchId,
@@ -996,7 +1188,7 @@ export function useArenaReactionsAndSwitch({
           kind: 'reaction',
           text: options?.summary
             ? `${prompt.defenderName}: ${options.summary}.`
-            : `${prompt.defenderName} incassa il colpo.`,
+            : t('arena.reactions.takeHitLog', { name: prompt.defenderName }),
         },
       };
     }
@@ -1142,11 +1334,15 @@ export function useArenaReactionsAndSwitch({
       logEntries.push(
         buildCombatLogEntry(
           'info',
-          `🔄 Subentro Multi-KO (${
-            item.side === 'ally' ? 'Alleati' : 'Avversari'
-          }): ${prepared.nickname} sostituisce ${item.koName}${
-            notes.length > 0 ? ` • ${notes.join(' • ')}` : ''
-          }.`,
+          t('arena.switch.multiKoLog', {
+            side:
+              item.side === 'ally'
+                ? t('arena.field.sideAllies')
+                : t('arena.field.sideFoes'),
+            incoming: prepared.nickname,
+            outgoing: item.koName,
+            notes: notes.length > 0 ? ` • ${notes.join(' • ')}` : '',
+          }),
           `-mko-${item.replacementRefId}`,
         ),
       );
@@ -1283,8 +1479,11 @@ export function useArenaReactionsAndSwitch({
         logCombatEvent(
           'status',
           `⚠️ ${
-            mudBlock.blockedReason ??
-            `Fango: ${outgoing.nickname} è bloccato sul posto e non può essere sostituito normalmente (usa Override Master per aggirare).`
+            lang === 'it' && mudBlock.blockedReason
+              ? mudBlock.blockedReason
+              : t('arena.switch.mudBlockedFallback', {
+                  name: outgoing.nickname,
+                })
           }`,
         );
         return;
@@ -1479,7 +1678,11 @@ export function useArenaReactionsAndSwitch({
           (switchRes.overSwitchLimit ||
             (updatedEntry && isOverRoundSwitchLimit(updatedEntry)))
         ) {
-          const warnText = `⚠️ Cambio #${switchRes.switchesUsedThisRound} nel Round per ${incomingCandidate.nickname} (oltre i ${FREE_SWITCHES_PER_ROUND} cambi gratuiti per Round — nota non bloccante).`;
+          const warnText = t('arena.switch.overLimitWarning', {
+            count: switchRes.switchesUsedThisRound,
+            name: incomingCandidate.nickname,
+            limit: FREE_SWITCHES_PER_ROUND,
+          });
           pendingSwitchLimitWarning = warnText;
           switchLogEntries.push(buildCombatLogEntry('info', warnText, '-swwarn'));
         } else {
@@ -1491,11 +1694,16 @@ export function useArenaReactionsAndSwitch({
         switchLogEntries.push(
           buildCombatLogEntry(
             'info',
-            `🔄 Cambio Pivot (${options.pivotMoveNameIt ?? 'Pivot'}): entra ${
-              incomingCandidate?.nickname ?? 'nuovo Pokémon'
-            } mantenendo Iniziativa e Azioni${
-              options.passesStatBoosts ? ' (Modificatori trasferiti!)' : ''
-            }.`,
+            t('arena.switch.pivotLog', {
+              move:
+                options.pivotMoveNameIt ?? t('arena.switch.pivotDefaultMove'),
+              pokemon:
+                incomingCandidate?.nickname ??
+                t('arena.switch.pivotDefaultPokemon'),
+              boosts: options.passesStatBoosts
+                ? t('arena.switch.pivotTransfersBoosts')
+                : '',
+            }),
             '-pivot',
           ),
         );
@@ -1836,7 +2044,11 @@ export function useArenaReactionsAndSwitch({
           : {}),
       });
       if (!options?.isPivot && (switchRes.overSwitchLimit || (updatedEntry && isOverRoundSwitchLimit(updatedEntry)))) {
-        const warnText = `⚠️ Cambio #${switchRes.switchesUsedThisRound} nel Round per ${incoming.nickname} (oltre i ${FREE_SWITCHES_PER_ROUND} cambi gratuiti per Round — nota non bloccante).`;
+        const warnText = t('arena.switch.overLimitWarning', {
+          count: switchRes.switchesUsedThisRound,
+          name: incoming.nickname,
+          limit: FREE_SWITCHES_PER_ROUND,
+        });
         setSwitchLimitWarning(warnText);
         logCombatEvent('info', warnText);
       } else {
@@ -1874,11 +2086,14 @@ export function useArenaReactionsAndSwitch({
       if (!isBatonPassSwitch) {
         logCombatEvent(
           'info',
-          `🔄 Cambio Pivot (${options.pivotMoveNameIt ?? 'Pivot'}): entra ${
-            incoming?.nickname ?? 'nuovo Pokémon'
-          } mantenendo Iniziativa e Azioni${
-            options.passesStatBoosts ? ' (Modificatori trasferiti!)' : ''
-          }.`,
+          t('arena.switch.pivotLog', {
+            move: options.pivotMoveNameIt ?? t('arena.switch.pivotDefaultMove'),
+            pokemon:
+              incoming?.nickname ?? t('arena.switch.pivotDefaultPokemon'),
+            boosts: options.passesStatBoosts
+              ? t('arena.switch.pivotTransfersBoosts')
+              : '',
+          }),
         );
       }
     }
@@ -2022,7 +2237,11 @@ export function useArenaReactionsAndSwitch({
         passesStatBoosts: false,
         savedActionNumber: pivotInfo.savedActionNumber,
         savedInit: pivotInfo.savedInit,
-        pivotMoveNameIt: "Uscita d'Emergenza",
+        pivotMoveNameIt: localizeAbility(
+          'emergency-exit',
+          'Emergency Exit',
+          "Uscita d'Emergenza",
+        ),
       });
       return;
     }
@@ -2100,7 +2319,9 @@ export function useArenaReactionsAndSwitch({
     patchLiveBattle({ reactionResult: reaction });
     const actionLabel =
       effectiveDefenderActionNumber > 1
-        ? ` [Azione ${effectiveDefenderActionNumber}]`
+        ? t('arena.reactions.actionBracket', {
+            num: effectiveDefenderActionNumber,
+          })
         : '';
     logCombatEvent(
       'reaction',
@@ -2134,6 +2355,7 @@ export function useArenaReactionsAndSwitch({
       rm,
       attackerEffectiveTypes,
     );
+    const rmLocalizedName = getLocalizedMoveName(rm, lang);
     if (defenderSpecies) {
       const psychicBlock = checkPsychicTerrainMoveBlock(
         activeBattlefield.terrain,
@@ -2154,24 +2376,36 @@ export function useArenaReactionsAndSwitch({
       );
       if (psychicBlock.blocked) {
         const warnText = `⚠️ ${
-          psychicBlock.blockedReason ??
-          `Campo Psichico: ${defender.nickname} non può usare ${rm.nameIt} (usa Override Master per aggirare).`
+          lang === 'it' && psychicBlock.blockedReason
+            ? psychicBlock.blockedReason
+            : t('arena.reactions.psychicTerrainBlocked', {
+                name: defender.nickname,
+                move: rmLocalizedName,
+              })
         }`;
         logCombatEvent('reaction', warnText);
         return warnText;
       }
     }
     const reactionLabel = rm.reaction
-      ? `Reazione ${rm.reaction}`
+      ? t('arena.reactions.reactionLevel', { level: rm.reaction })
       : rm.lateReaction
-        ? `Reazione Tardiva ${rm.lateReaction}`
+        ? t('arena.reactions.lateReactionLevel', { level: rm.lateReaction })
         : priorityCheck.abilityId === 'burla'
-          ? 'Reazione 1 [Burla]'
+          ? t('arena.reactions.reactionAbility', {
+              ability: localizeAbility('prankster', 'Prankster', 'Burla'),
+            })
           : priorityCheck.abilityId === 'aliraffica'
-            ? 'Reazione 1 [Aliraffica]'
-            : 'Reazione';
+            ? t('arena.reactions.reactionAbility', {
+                ability: localizeAbility(
+                  'gale-wings',
+                  'Gale Wings',
+                  'Aliraffica',
+                ),
+              })
+            : t('arena.reactions.reactionGeneric');
     const immuneNote = priorityCheck.targetImmune
-      ? ' — ⚠️ Bersaglio Buio immune'
+      ? t('arena.reactions.darkTargetImmuneNote')
       : '';
     const requiredSuccesses = Math.min(
       SOFT_MAX_ACTIONS_PER_ROUND,
@@ -2179,14 +2413,17 @@ export function useArenaReactionsAndSwitch({
     );
     const actionNote =
       requiredSuccesses > 1
-        ? ` [Azione ${effectiveDefenderActionNumber}, diff. ${requiredSuccesses} successi]`
+        ? t('arena.reactions.actionDiffBracket', {
+            action: effectiveDefenderActionNumber,
+            required: requiredSuccesses,
+          })
         : '';
     const negatesAdditionalEffects = doesShieldMoveNegateAdditionalEffects(
       rm,
       selectedMove,
     );
     const additionalEffectsNote = negatesAdditionalEffects
-      ? ' • Nota: nega gli effetti aggiuntivi della mossa (Corebook v3.0).'
+      ? t('arena.reactions.negatesEffectsLogNote')
       : '';
 
     if (rm.isShield && defenderSpecies) {
@@ -2208,7 +2445,7 @@ export function useArenaReactionsAndSwitch({
         masterOverride: options?.masterOverride,
       });
       if (!shieldRes.allowed) {
-        const warnText = shieldRes.softWarningIt ?? shieldRes.summaryText;
+        const warnText = formatShieldBlockedWarning(defender, rm, shieldRes);
         logCombatEvent('reaction', warnText);
         return warnText;
       }
@@ -2229,15 +2466,23 @@ export function useArenaReactionsAndSwitch({
         choice: 'shield',
         summary: shieldRes.succeeded
           ? shieldRes.damageReduction > 0
-            ? `${rm.nameIt} (−${shieldRes.damageReduction} danni)${negatesSummarySuffix}`
-            : `${rm.nameIt} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
-          : `${rm.nameIt} fallito`,
+            ? `${t('arena.reactions.shieldReducedSummary', {
+                move: rmLocalizedName,
+                reduction: shieldRes.damageReduction,
+              })}${negatesSummarySuffix}`
+            : `${rmLocalizedName} (${SHIELD_NEGATES_EFFECTS_SUMMARY_MARKER})`
+          : t('arena.reactions.moveShieldFailedShort', {
+              move: rmLocalizedName,
+            }),
       });
       return text;
     }
 
     if (defender.flinched && !options?.masterOverride) {
-      const warnText = `⚠️ ${defender.nickname} sta tentennando e non può usare ${rm.nameIt} (Mossa di Reazione bloccata da Tentennamento [p. 89, p. 91]; Override Master disponibile).`;
+      const warnText = t('arena.reactions.flinchBlockedMove', {
+        name: defender.nickname,
+        move: rmLocalizedName,
+      });
       logCombatEvent('reaction', warnText);
       return warnText;
     }
@@ -2271,7 +2516,14 @@ export function useArenaReactionsAndSwitch({
       if (willRes.spent) {
         replaceCombatantPokemon(defenderRefId, willRes.updatedPokemon);
       }
-      if (willRes.noteIt) willNotes.push(willRes.noteIt);
+      const formattedWillNote = formatWillPointNote(
+        defender,
+        rm,
+        willRes,
+        acc.hit,
+        options?.masterOverride,
+      );
+      if (formattedWillNote) willNotes.push(formattedWillNote);
     } else if (rm.costsWillPoint) {
       const willRes = resolveWillPointOnAccuracy({
         pokemon: defender,
@@ -2282,20 +2534,37 @@ export function useArenaReactionsAndSwitch({
       if (willRes.spent) {
         replaceCombatantPokemon(defenderRefId, willRes.updatedPokemon);
       }
-      if (willRes.noteIt) willNotes.push(willRes.noteIt);
+      const formattedWillNote = formatWillPointNote(
+        defender,
+        rm,
+        willRes,
+        true,
+        options?.masterOverride,
+      );
+      if (formattedWillNote) willNotes.push(formattedWillNote);
     }
     if (rm.isShield) {
       patchLiveBattle({ shieldActive: true });
     }
-    const text = `${defender.nickname} usa Reazione ${rm.nameIt} (${reactionLabel})${actionNote}${accNote}${
-      rm.isShield ? ` — Scudo −${rm.shieldReduction ?? 3} danni attivo!` : ''
-    }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}.${additionalEffectsNote}`;
+    const reactionDetails = `${actionNote}${accNote}${
+      rm.isShield
+        ? t('arena.reactions.shieldActiveDash', {
+            reduction: rm.shieldReduction ?? 3,
+          })
+        : ''
+    }${immuneNote}${willNotes.length > 0 ? ` • ${willNotes.join(' • ')}` : ''}`;
+    const text = `${t('arena.reactions.defenderUsesReactionLog', {
+      name: defender.nickname,
+      move: rmLocalizedName,
+      label: reactionLabel,
+      details: reactionDetails,
+    })}${additionalEffectsNote}`;
     logCombatEvent('reaction', text);
     incrementCombatantActions(defenderRefId, 'defender', 1);
     resolveActivePendingReaction({
       status: 'resolved',
       choice: 'reaction_move',
-      summary: rm.nameIt,
+      summary: rmLocalizedName,
     });
     return text;
   };
@@ -2400,9 +2669,12 @@ export function useArenaReactionsAndSwitch({
     ].filter(Boolean);
     logCombatEvent(
       'damage',
-      `Contrasto applicato: ${defender.nickname} −${dRes.actualDamage} PS, ${attacker.nickname} −${aRes.actualDamage} PS.${
-        clashNotes.length > 0 ? ` • ${clashNotes.join(' • ')}` : ''
-      }`,
+      `${t('arena.reactions.clashAppliedLog', {
+        defender: defender.nickname,
+        defDamage: dRes.actualDamage,
+        attacker: attacker.nickname,
+        atkDamage: aRes.actualDamage,
+      })}${clashNotes.length > 0 ? ` • ${clashNotes.join(' • ')}` : ''}`,
     );
   };
 

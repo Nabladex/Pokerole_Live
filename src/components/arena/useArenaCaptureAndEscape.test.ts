@@ -61,6 +61,10 @@ vi.mock('react', () => ({
   useState: hookState.useState,
   useRef: hookState.useRef,
   useMemo: hookState.useMemo,
+  useCallback: <T>(fn: T) => fn,
+  useEffect: () => undefined,
+  useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) =>
+    getSnapshot(),
 }));
 
 import {

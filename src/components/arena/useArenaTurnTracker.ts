@@ -20,6 +20,7 @@ import {
   syncBattlefieldSides,
 } from '../../engine/multiBattle';
 import type { GameData } from '../../hooks/useGameData';
+import { useI18n } from '../../i18n';
 import {
   formatTurnTrackerLog,
   type RoomCombatant,
@@ -118,6 +119,7 @@ export interface UseArenaTurnTrackerParams {
 }
 
 export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
+  const { t } = useI18n();
   const {
     data,
     isLive,
@@ -505,7 +507,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
           refId: 'trainer:local',
           trainerId: 'local',
           side: 'players',
-          displayName: normT.name.trim() || 'Allenatore',
+          displayName: normT.name.trim() || t('arena.helpers.trainerFallback'),
         });
       } else if (refId.startsWith('trainer:player:')) {
         const pid = refId.slice('trainer:player:'.length);
@@ -541,7 +543,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
               refId,
               trainerId: npc.id,
               side: 'foes',
-              displayName: `${npc.name} (PNG)`,
+              displayName: `${npc.name} (${t('arena.idle.npc')})`,
             },
           );
         }
@@ -567,7 +569,10 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
         tracker: nextTracker,
         logEntry: {
           kind: 'info',
-          text: `🧑 ${trainerEntry.displayName} entra nell'ordine turni (Iniz. ${trainerEntry.initiativeTotal}).`,
+          text: t('arena.turnTracker.trainerEnteredLog', {
+            name: trainerEntry.displayName,
+            init: trainerEntry.initiativeTotal,
+          }),
         },
       });
       return;
@@ -587,7 +592,10 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       tracker: nextTracker,
       logEntry: {
         kind: 'info',
-        text: `➕ ${input.displayName} entra nell'ordine turni (Iniz. ${addedEntry?.initiativeTotal ?? input.baseInitiative}).`,
+        text: t('arena.turnTracker.combatantEnteredLog', {
+          name: input.displayName,
+          init: addedEntry?.initiativeTotal ?? input.baseInitiative,
+        }),
       },
     });
   };
@@ -616,7 +624,9 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       logEntry: removed
         ? {
             kind: 'info',
-            text: `✖️ ${removed.displayName} rimosso dalla barra turni.`,
+            text: t('arena.turnTracker.removedLog', {
+              name: removed.displayName,
+            }),
           }
         : undefined,
     });
@@ -736,16 +746,16 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
         logEntry: {
           kind: 'info',
           text: nextTrickRoom
-            ? '🌀 Distortozona attiva: ordine turni invertito (lenti prima)!'
-            : '🌀 Distortozona terminata: ordine turni ripristinato.',
+            ? t('arena.turnTracker.trickRoomActiveReordered')
+            : t('arena.turnTracker.trickRoomEndedReordered'),
         },
       });
     } else {
       logCombatEvent(
         'info',
         nextTrickRoom
-          ? '🌀 Distortozona attivata (ordine iniziativa invertito).'
-          : '🌀 Distortozona disattivata.',
+          ? t('arena.turnTracker.trickRoomActivated')
+          : t('arena.turnTracker.trickRoomDeactivated'),
       );
     }
   };

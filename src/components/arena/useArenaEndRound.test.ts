@@ -1,4 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import { commitLocalEndRound } from '../../store/actions/arenaActions';
 
 const firestoreMocks = vi.hoisted(() => ({
@@ -782,5 +789,98 @@ describe('useArenaEndRound atomic round transition regression tests', () => {
     expect(st.arena.battlefield?.terrain).toBe('misty');
     expect(st.arena.battlefield?.attackerScreens).toEqual(['reflect']);
     expect(st.arena.battlefield?.defenderScreens).toEqual(['light-screen']);
+  });
+
+  describe('bilingual IT and EN round-end logs', () => {
+    afterEach(() => {
+      resetLanguageStoreForTests();
+      resetEnMessagesForTests();
+    });
+
+    it('emits localized Tailwind, weather, terrain, screen expiry, and round transition logs in IT and EN', async () => {
+      for (const lang of ['it', 'en'] as const) {
+        setLanguage(lang);
+        setEnMessagesForTests(enMessages);
+
+        const atk = makeMon('bi-atk', 'Pikachu', { currentHp: 6 });
+        const def = makeMon('bi-def', 'Rattata', { currentHp: 6 });
+        const bf: BattlefieldState = {
+          ...createClearedBattlefield(),
+          terrain: 'electric',
+          weatherRoundsLeft: 1,
+          terrainRoundsLeft: 1,
+          attackerTailwindRounds: 1,
+          attackerScreens: ['reflect'],
+          screenRoundsLeft: {
+            attacker: { reflect: 1 },
+            defender: {},
+          },
+        };
+        let committedText = '';
+        await executeArenaEndRound({
+          data: TEST_GAME_DATA,
+          activeArena: {
+            ...createEmptyArenaState(),
+            round: 1,
+            attackerId: 'bi-atk',
+            defenderId: 'bi-def',
+            battlefield: bf,
+          },
+          activeWeather: 'rain',
+          activeBattlefield: bf,
+          activeDefenseMode: 'videogame',
+          activeTurnTracker: createDefaultTurnTracker(1),
+          activeTurnEntry: null,
+          canAdvanceCurrentTurn: true,
+          trickRoomActive: false,
+          attacker: atk,
+          defender: def,
+          attackerRefId: 'bi-atk',
+          defenderRefId: 'bi-def',
+          attackerSpecies: TEST_SPECIES,
+          defenderSpecies: TEST_SPECIES,
+          attackerMaxHp: 6,
+          defenderMaxHp: 6,
+          combatantsById: { 'bi-atk': atk, 'bi-def': def },
+          battleSides: resolveBattleSides({
+            battlefield: bf,
+            attackerId: 'bi-atk',
+            defenderId: 'bi-def',
+          }),
+          applyHeldBerryCheck: (pokemon) => ({ pokemon, logText: null }),
+          commitEndRoundUnified: async (payload) => {
+            committedText = payload.logEntry?.text ?? '';
+            return { ok: true };
+          },
+          mutateCombatantPokemon: vi.fn(),
+          patchBattlefield: vi.fn(),
+          patchLiveBattle: vi.fn(),
+          buildHpByRefId: () => ({ 'bi-atk': 6, 'bi-def': 6 }),
+          syncTurnTrackerUpdate: vi.fn(),
+          resolveCombatantByRef: () => null,
+          logCombatEvent: vi.fn(),
+          onResetForNewRound: vi.fn(),
+          onResetForTurnAdvance: vi.fn(),
+        });
+
+        if (lang === 'en') {
+          expect(committedText).toContain('End of Round 1 → Round 2 begins.');
+          expect(committedText).toContain('Tailwind (Attacker) fades away.');
+          expect(committedText).toContain('The weather returns to normal.');
+          expect(committedText).toContain('The terrain fades away.');
+          expect(committedText).toContain(
+            'Reflect (−1 Phys.) (Attacker) fades away.',
+          );
+        } else {
+          expect(committedText).toContain('Fine Round 1 → Inizia Round 2.');
+          expect(committedText).toContain('Ventoincoda (Attaccante) svanisce.');
+          expect(committedText).toContain('Il Meteo torna normale.');
+          expect(committedText).toContain('Il Campo svanisce.');
+          expect(committedText).toContain(
+            'Riflesso (−1 Fis.) (Attaccante) svanisce.',
+          );
+        }
+      }
+    });
   });
 });
