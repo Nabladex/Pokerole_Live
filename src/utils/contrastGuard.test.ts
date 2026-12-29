@@ -266,6 +266,10 @@ const PR_ATTR_BAR_CLASS_RE =
   /(?:^|[\s'"`])pr-attr-bar(?=$|[\s'"`},)])/;
 const HOVER_BRIGHTNESS_110_RE =
   /(?:^|[\s'"`])hover:brightness-110(?=$|[\s'"`},)])/;
+const SOLID_LIGHT_ACCENT_HOVER_BG_RE =
+  /(?:^|[\s'"`])hover:bg-\[var\(--pr-accent-(?:teal|gold|emerald|sky|violet)\)\](?!\/)(?=$|[\s'"`},)])/;
+const HOVER_TEXT_WHITE_RE =
+  /(?:^|[\s'"`])hover:text-white(?:\/\d{1,3})?(?=$|[\s'"`},)])/;
 
 function findNonTextTintedChipViolations(source: string): string[] {
   const violations: string[] = [];
@@ -1245,6 +1249,20 @@ function findAttrBarBrightnessHoverViolations(source: string): string[] {
   return violations;
 }
 
+function findLightAccentHoverWhiteTextViolations(source: string): string[] {
+  const violations: string[] = [];
+  const lines = source.split('\n');
+  lines.forEach((lineText, idx) => {
+    if (
+      SOLID_LIGHT_ACCENT_HOVER_BG_RE.test(lineText) &&
+      HOVER_TEXT_WHITE_RE.test(lineText)
+    ) {
+      violations.push(`L${idx + 1}: ${lineText.trim()}`);
+    }
+  });
+  return violations;
+}
+
 const LEGACY_ALIASES = [
   '--bg-canvas',
   '--bg-surface',
@@ -1960,6 +1978,44 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(indexCss).toContain('@media (forced-colors: active)');
   });
 
+  it('blocks solid dark-mode light-accent hover backgrounds paired with hover:text-white and verifies migrated battle-bag gold pills', () => {
+    const hoverWhiteViolations: string[] = [];
+
+    for (const [filePath, source] of Object.entries(COMPONENT_SOURCES)) {
+      for (const hit of findLightAccentHoverWhiteTextViolations(source)) {
+        hoverWhiteViolations.push(`${filePath} ${hit}`);
+      }
+    }
+
+    expect(
+      hoverWhiteViolations,
+      `Found solid dark-mode light-accent hover background paired with hover:text-white (use paired --pr-on-* hover text instead):\n${hoverWhiteViolations.join('\n')}`,
+    ).toEqual([]);
+
+    const trainerDialogSource = COMPONENT_SOURCES['../components/TrainerDialog.tsx'];
+    expect(trainerDialogSource).toContain(
+      'hover:bg-[var(--pr-accent-teal)] hover:text-[var(--pr-on-teal)]',
+    );
+    expect(trainerDialogSource).not.toContain(
+      'hover:bg-[var(--pr-accent-teal)] hover:text-white',
+    );
+
+    const masterActionsSource =
+      COMPONENT_SOURCES['../components/arena/MasterActionsTab.tsx'];
+    expect(masterActionsSource).toContain(
+      "border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]",
+    );
+
+    const bagCaptureSource =
+      COMPONENT_SOURCES['../components/playerArena/BagCaptureTeamPanels.tsx'];
+    expect(bagCaptureSource).toContain(
+      "border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]",
+    );
+    expect(bagCaptureSource).not.toContain(
+      "border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)]/16",
+    );
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(
@@ -2295,6 +2351,48 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     expect(
       findAttrBarBrightnessHoverViolations(
         `<button className="pr-attr-bar">Forza</button>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-teal)] hover:text-white">Roll</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-gold)] hover:text-white">Gold</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-emerald)] hover:text-white">Emerald</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-sky)] hover:text-white">Sky</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-violet)] hover:text-white">Violet</button>`,
+      ),
+    ).toHaveLength(1);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-teal)] hover:text-[var(--pr-on-teal)]">Good Roll</button>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findLightAccentHoverWhiteTextViolations(
+        `<button className="hover:bg-[var(--pr-accent-crimson)] hover:text-white">Crimson</button>`,
+      ),
+    ).toHaveLength(0);
+    expect(
+      findNestedMutedTextInTintedContainerViolations(
+        `<button className="border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-text)]">
+          <span className="text-[var(--pr-accent-gold-text)]">(12 PS)</span>
+        </button>`,
       ),
     ).toHaveLength(0);
   });

@@ -179,7 +179,7 @@ function CorebookStatRow({
             onClick={onRoll}
             aria-label={`Tira prova ${label}`}
             title={`Tira prova: ${label}`}
-            className="pr-btn-compact ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface-alt)] text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)] hover:text-white"
+            className="pr-btn-compact ml-1 inline-flex h-6 w-6 items-center justify-center rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface-alt)] text-[var(--pr-accent-teal)] transition-colors hover:bg-[var(--pr-accent-teal)] hover:text-[var(--pr-on-teal)]"
           >
             <Dices className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
