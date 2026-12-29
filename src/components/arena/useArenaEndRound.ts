@@ -28,7 +28,20 @@ import {
 } from '../../engine/arenaActionRules';
 import type { resolveBattleSides } from '../../engine/multiBattle';
 import type { GameData } from '../../hooks/useGameData';
-import { getLocalizedScreenLabel } from '../../i18n';
+import {
+  getLanguage,
+  getLocalizedAbilityName,
+  getLocalizedAttributeLabel,
+  getLocalizedEnvChallengeLabel,
+  getLocalizedScreenLabel,
+  getLocalizedStatusLabel,
+  getLocalizedTypeLabel,
+  getLocalizedWeatherLabel,
+  translate,
+  useI18n,
+  type TranslationKey,
+  type TranslationParams,
+} from '../../i18n';
 import {
   applyEndOfRoundTickInArena,
   formatTurnTrackerLog,
@@ -125,6 +138,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
     onResetForNewRound,
   } = params;
 
+  const lang = getLanguage();
+  const t = (key: TranslationKey, values?: TranslationParams) =>
+    translate(key, values, lang);
   const messages: string[] = [];
   const activeEnv = activeBattlefield.envChallenge ?? 'none';
   const postRoundHpOverrides: Record<string, number> = {};
@@ -243,6 +259,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
               underwaterRounds: envRes.nextUnderwaterRounds,
             };
           }
+          const envLabel = getLocalizedEnvChallengeLabel(activeEnv, lang);
           if (envRes.triggered) {
             if (envRes.statusToApply) {
               const st = applyStatusEffect(
@@ -259,7 +276,20 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
               );
               if (!st.blockedReason) {
                 updated = st.updatedPokemon;
-                if (envRes.summaryIt) messages.push(envRes.summaryIt);
+                if (envRes.summaryIt) {
+                  messages.push(
+                    lang === 'it'
+                      ? envRes.summaryIt
+                      : t('arena.endRound.envStatusApplied', {
+                          env: envLabel,
+                          name: updated.nickname,
+                          status: getLocalizedStatusLabel(
+                            envRes.statusToApply,
+                            lang,
+                          ),
+                        }),
+                  );
+                }
               } else {
                 messages.push(st.blockedReason);
               }
@@ -268,7 +298,16 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                 ...updated,
                 currentHp: 0,
               };
-              if (envRes.summaryIt) messages.push(envRes.summaryIt);
+              if (envRes.summaryIt) {
+                messages.push(
+                  lang === 'it'
+                    ? envRes.summaryIt
+                    : t('arena.endRound.envFainted', {
+                        env: envLabel,
+                        name: updated.nickname,
+                      }),
+                );
+              }
             } else if ((envRes.damageToApply ?? 0) > 0) {
               updated = {
                 ...updated,
@@ -277,10 +316,27 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                   updated.currentHp - (envRes.damageToApply ?? 0),
                 ),
               };
-              if (envRes.summaryIt) messages.push(envRes.summaryIt);
+              if (envRes.summaryIt) {
+                messages.push(
+                  lang === 'it'
+                    ? envRes.summaryIt
+                    : t('arena.endRound.envDamage', {
+                        env: envLabel,
+                        name: updated.nickname,
+                        damage: envRes.damageToApply ?? 0,
+                      }),
+                );
+              }
             }
           } else if (envRes.summaryIt) {
-            messages.push(envRes.summaryIt);
+            messages.push(
+              lang === 'it'
+                ? envRes.summaryIt
+                : t('arena.endRound.envResisted', {
+                    env: envLabel,
+                    name: updated.nickname,
+                  }),
+            );
           }
         }
         const volTick = tickVolatileBadgesEndOfRound(updated);
@@ -344,11 +400,23 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
       const nextDefTw = eor.nextArena.battlefield?.defenderTailwindRounds ?? 0;
       if (nextAtkTw !== prevAtkTw) {
         bfPatch.attackerTailwindRounds = nextAtkTw;
-        if (nextAtkTw === 0) messages.push('🍃 Ventoincoda (Attaccante) svanisce.');
+        if (nextAtkTw === 0) {
+          messages.push(
+            t('arena.endRound.tailwindFades', {
+              side: t('arena.endRound.sideAttacker'),
+            }),
+          );
+        }
       }
       if (nextDefTw !== prevDefTw) {
         bfPatch.defenderTailwindRounds = nextDefTw;
-        if (nextDefTw === 0) messages.push('🍃 Ventoincoda (Difensore) svanisce.');
+        if (nextDefTw === 0) {
+          messages.push(
+            t('arena.endRound.tailwindFades', {
+              side: t('arena.endRound.sideDefender'),
+            }),
+          );
+        }
       }
       const currentWeatherRounds = Math.max(
         0,
@@ -374,7 +442,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         if (nextW === 0 && activeWeather !== 'none') {
           weatherUpdate = 'none';
           weatherForNextRound = 'none';
-          messages.push('Il Meteo torna normale.');
+          messages.push(t('arena.endRound.weatherNormal'));
         }
       }
       if (currentTerrainRounds > 0) {
@@ -383,7 +451,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
         if (nextT === 0 && activeBattlefield.terrain !== 'none') {
           bfPatch.terrain = 'none';
           bfPatch.grassyTerrainOwnerSide = undefined;
-          messages.push('Il Campo svanisce.');
+          messages.push(t('arena.endRound.terrainFades'));
         }
       }
       const nextScreenTimers: Record<
@@ -423,8 +491,11 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           (sc) => !expiredAttackerScreens.includes(sc),
         );
         messages.push(
-          ...expiredAttackerScreens.map(
-            (sc) => `${getLocalizedScreenLabel(sc)} (Attaccante) svanisce.`,
+          ...expiredAttackerScreens.map((sc) =>
+            t('arena.endRound.screenFades', {
+              screen: getLocalizedScreenLabel(sc, lang),
+              side: t('arena.endRound.sideAttacker'),
+            }),
           ),
         );
       }
@@ -433,8 +504,11 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           (sc) => !expiredDefenderScreens.includes(sc),
         );
         messages.push(
-          ...expiredDefenderScreens.map(
-            (sc) => `${getLocalizedScreenLabel(sc)} (Difensore) svanisce.`,
+          ...expiredDefenderScreens.map((sc) =>
+            t('arena.endRound.screenFades', {
+              screen: getLocalizedScreenLabel(sc, lang),
+              side: t('arena.endRound.sideDefender'),
+            }),
           ),
         );
       }
@@ -633,9 +707,84 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             itemsMap: data.itemsMap,
           },
         );
+        const formatHazardSummary = (): string | null => {
+          if (!hazardRes.summaryIt) return null;
+          if (lang === 'it') return hazardRes.summaryIt;
+          const icon =
+            weatherForNextRound === 'harsh-sunlight'
+              ? '☀️'
+              : weatherForNextRound === 'heavy-rain'
+                ? '⛈️'
+                : '🌪️';
+          const weatherLabel = getLocalizedWeatherLabel(
+            weatherForNextRound,
+            lang,
+          );
+          const statLabel = getLocalizedAttributeLabel(
+            hazardRes.statChecked ?? 'vitality',
+            lang,
+          );
+          const pool = hazardRes.statValue ?? 0;
+          const successes = hazardRes.diceRoll?.successes ?? 0;
+          if (!hazardRes.triggered || hazardRes.damage <= 0) {
+            return t('arena.endRound.extremeWeatherResisted', {
+              icon,
+              weather: weatherLabel,
+              name: mon.nickname,
+              stat: statLabel,
+              pool,
+              successes,
+            });
+          }
+          const dmgTypeLabel =
+            hazardRes.damageType === 'Fire' || hazardRes.damageType === 'Water'
+              ? getLocalizedTypeLabel(hazardRes.damageType, lang)
+              : t('arena.endRound.neutralDamageType');
+          return t('arena.endRound.extremeWeatherHit', {
+            icon,
+            weather: weatherLabel,
+            name: mon.nickname,
+            stat: statLabel,
+            pool,
+            successes,
+            damage: hazardRes.damage,
+            type: dmgTypeLabel,
+          });
+        };
+        const localizeAbilityLabel = (
+          abilityId: string,
+          fallbackEn: string,
+          fallbackIt: string,
+        ): string =>
+          getLocalizedAbilityName(
+            data.abilitiesMap?.[abilityId] ?? {
+              id: abilityId,
+              name: fallbackEn,
+              nameIt: fallbackIt,
+            },
+            lang,
+          );
+        const localizeEffectivenessLabel = (eff: {
+          immune: boolean;
+          modifier: number;
+          labelIt: string;
+        }): string => {
+          if (lang === 'it') return eff.labelIt;
+          if (eff.immune) return t('arena.endRound.effImmune');
+          if (eff.modifier > 0) {
+            return t('arena.endRound.effSuperEffective', { mod: eff.modifier });
+          }
+          if (eff.modifier < 0) {
+            return t('arena.endRound.effNotVeryEffective', {
+              mod: eff.modifier,
+            });
+          }
+          return t('arena.endRound.effNeutral');
+        };
         if (hazardRes.damage <= 0) {
-          if (hazardRes.summaryIt) {
-            messages.push(hazardRes.summaryIt);
+          const summary = formatHazardSummary();
+          if (summary) {
+            messages.push(summary);
           }
           return mon;
         }
@@ -683,11 +832,25 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
               ).maxHp;
               const nextHp = Math.min(maxHp, mon.currentHp + 1);
               const abLabel =
-                monAb === 'water-absorb' ? 'Assorbacqua' : 'Pellearsa';
+                monAb === 'water-absorb'
+                  ? localizeAbilityLabel(
+                      'water-absorb',
+                      'Water Absorb',
+                      'Assorbacqua',
+                    )
+                  : localizeAbilityLabel('dry-skin', 'Dry Skin', 'Pellearsa');
               messages.push(
-                `💧 ${mon.nickname} assorbe il danno Acqua di Temporale grazie a ${abLabel}${
-                  nextHp > mon.currentHp ? ' e recupera 1 PS!' : '!'
-                }`,
+                t(
+                  nextHp > mon.currentHp
+                    ? 'arena.endRound.extremeWeatherAbsorbHeal'
+                    : 'arena.endRound.extremeWeatherAbsorb',
+                  {
+                    name: mon.nickname,
+                    type: getLocalizedTypeLabel('Water', lang),
+                    weather: getLocalizedWeatherLabel('heavy-rain', lang),
+                    ability: abLabel,
+                  },
+                ),
               );
               return nextHp !== mon.currentHp
                 ? { ...mon, currentHp: nextHp }
@@ -695,12 +858,20 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             }
             const abNote =
               monAb === 'flash-fire'
-                ? 'Fuocardore'
+                ? localizeAbilityLabel('flash-fire', 'Flash Fire', 'Fuocardore')
                 : monAb === 'storm-drain'
-                  ? 'Acquascolo'
-                  : eff.labelIt;
+                  ? localizeAbilityLabel(
+                      'storm-drain',
+                      'Storm Drain',
+                      'Acquascolo',
+                    )
+                  : localizeEffectivenessLabel(eff);
             messages.push(
-              `🛡️ ${mon.nickname} è immune al danno ${hazardRes.damageType === 'Fire' ? 'Fuoco' : 'Acqua'} del Meteo Estremo (${abNote})!`,
+              t('arena.endRound.extremeWeatherImmune', {
+                name: mon.nickname,
+                type: getLocalizedTypeLabel(hazardRes.damageType, lang),
+                note: abNote,
+              }),
             );
             return mon;
           }
@@ -710,14 +881,27 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             0,
             hazardRes.damage + eff.modifier + drySkinFireExtra,
           );
-          if (hazardRes.summaryIt) {
+          const hazardSummary = formatHazardSummary();
+          if (hazardSummary) {
+            const detail = `${localizeEffectivenessLabel(eff)}${
+              drySkinFireExtra > 0
+                ? t('arena.endRound.drySkinExtra', {
+                    ability: localizeAbilityLabel(
+                      'dry-skin',
+                      'Dry Skin',
+                      'Pellearsa',
+                    ),
+                  })
+                : ''
+            }`;
             const effSuffix =
               finalDmg !== hazardRes.damage
-                ? ` → ${finalDmg} danni effettivi (${eff.labelIt}${
-                    drySkinFireExtra > 0 ? ', +1 Pellearsa' : ''
-                  })`
+                ? t('arena.endRound.extremeWeatherEffectiveDamage', {
+                    damage: finalDmg,
+                    detail,
+                  })
                 : '';
-            messages.push(`${hazardRes.summaryIt}${effSuffix}`);
+            messages.push(`${hazardSummary}${effSuffix}`);
           }
           if (finalDmg > 0) {
             return {
@@ -728,8 +912,9 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           return mon;
         }
 
-        if (hazardRes.summaryIt) {
-          messages.push(hazardRes.summaryIt);
+        const fallbackSummary = formatHazardSummary();
+        if (fallbackSummary) {
+          messages.push(fallbackSummary);
         }
         return {
           ...mon,
@@ -1015,9 +1200,10 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           clearPendingReaction: true,
           logEntry: {
             kind: 'round',
-            text: `Fine Round ${activeArena.round} → Inizia Round ${nextRound}.${
-              messages.length > 0 ? ` ${messages.join(' ')}` : ''
-            }`,
+            text: `${t('arena.endRound.roundTransition', {
+              prev: activeArena.round,
+              next: nextRound,
+            })}${messages.length > 0 ? ` ${messages.join(' ')}` : ''}`,
           },
         };
       }
@@ -1029,6 +1215,7 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
 }
 
 export function useArenaEndRound(params: UseArenaEndRoundParams) {
+  const { t } = useI18n();
   const {
     activeBattlefield,
     activeTurnTracker,
@@ -1174,13 +1361,15 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         return nextP;
       });
       if (activePkmn?.flinched) {
-        consumedLabels.push('Tentennamento');
+        consumedLabels.push(t('arena.endRound.flinch'));
       }
       if (pendingRechargeCount > 0) {
         consumedLabels.push(
           remainingRechargeAfterConsume > 0
-            ? `Ricarica (restano ${remainingRechargeAfterConsume})`
-            : 'Ricarica',
+            ? t('arena.endRound.rechargeRemaining', {
+                count: remainingRechargeAfterConsume,
+              })
+            : t('arena.endRound.recharge'),
         );
       }
     }
@@ -1207,7 +1396,10 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
     if (consumedLabels.length > 0) {
       logCombatEvent(
         'status',
-        `⏭️ ${activeTurnEntry.displayName} consuma ${consumedLabels.join(' + ')} e passa il turno.`,
+        t('arena.endRound.consumeBlockingLog', {
+          name: activeTurnEntry.displayName,
+          labels: consumedLabels.join(' + '),
+        }),
       );
     }
     handleCompleteTurn();

@@ -1,5 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyBattlefield } from '../../engine';
+import {
+  formatLocalizedTime,
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 import type {
   ArenaState,
   PokemonInstance,
@@ -98,6 +106,10 @@ vi.mock('react', () => ({
   useState: hookState.useState,
   useRef: hookState.useRef,
   useMemo: hookState.useMemo,
+  useCallback: <T>(fn: T) => fn,
+  useEffect: () => undefined,
+  useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) =>
+    getSnapshot(),
 }));
 
 import { useRoomStore } from '../../store/useRoomStore';
@@ -849,5 +861,152 @@ describe('useArenaReactionsAndSwitch atomic live combatant switch', () => {
     } finally {
       randomSpy.mockRestore();
     }
+  });
+
+  describe('bilingual IT and EN localization', () => {
+    afterEach(() => {
+      resetLanguageStoreForTests();
+      resetEnMessagesForTests();
+    });
+
+    it('emits localized NPC send-out logs with formatLocalizedTime timestamps, reaction summaries, and parallel queue clears in IT and EN', async () => {
+      const fixedNow = Date.UTC(2026, 5, 15, 14, 5, 9);
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+      try {
+        for (const lang of ['it', 'en'] as const) {
+          setLanguage(lang);
+          setEnMessagesForTests(enMessages);
+          hookState.reset();
+
+          const outgoing = makeTestPokemon('starter-bulbasaur', 'Bulba', {
+            speciesId: 'bulbasaur',
+            currentHp: 6,
+          });
+          const incoming = makeTestPokemon('bench-charmander', 'Char', {
+            speciesId: 'charmander',
+            currentHp: 6,
+          });
+          const defender = makeTestPokemon('wild-rattata', 'Rattata', {
+            speciesId: 'rattata',
+            isWild: true,
+            currentHp: 6,
+            flinched: true,
+          });
+          const { derived } = buildSwitchFixture({
+            isLive: false,
+            outgoing,
+            incoming,
+            defender,
+          });
+          const deployNpcReplacement = vi.fn();
+          const resolveArenaPendingReactionById = vi.fn();
+          const clearArenaPendingReactions = vi.fn();
+          derived.deployNpcReplacement = deployNpcReplacement;
+          derived.resolveArenaPendingReactionById =
+            resolveArenaPendingReactionById;
+          derived.clearArenaPendingReactions = clearArenaPendingReactions;
+
+          hookState.beginRender();
+          const hook = invokeArenaReactionsAndSwitch({
+            derived,
+            setSwitchLimitWarning: vi.fn(),
+            buildTurnCombatantInput: () => null,
+            syncTurnTrackerUpdate: vi.fn(),
+            incrementCombatantActions: vi.fn(),
+            enqueueDetectedEntryAbilities: vi.fn(),
+          });
+
+          await hook.handleDeployNpcReplacement(
+            {
+              id: 'npc-1',
+              name: 'Brock',
+              title: 'Gym Leader',
+              rank: 'starter',
+              team: [incoming],
+            },
+            incoming,
+            'defender',
+          );
+          const npcPayload = deployNpcReplacement.mock.calls[0]?.[0] as {
+            logEntries: Array<{ timestamp: string; text: string }>;
+          };
+          const expectedTs = formatLocalizedTime(
+            fixedNow,
+            { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+            lang,
+          );
+          expect(npcPayload.logEntries[0]?.timestamp).toBe(expectedTs);
+          expect(npcPayload.logEntries[0]?.text).toContain(
+            lang === 'en'
+              ? 'Brock sends out Char'
+              : 'Brock manda in campo Char',
+          );
+
+          hook.handleQuickResolveParallelReaction(
+            {
+              id: 'p-1',
+              attackerRefId: derived.attackerRefId ?? 'atk',
+              attackerName: 'Bulba',
+              defenderRefId: derived.defenderRefId ?? 'def',
+              defenderName: 'Rattata',
+              moveId: 'tackle',
+              moveName: 'Tackle',
+              accuracySuccesses: 2,
+              status: 'pending',
+              createdAt: fixedNow,
+            },
+            'take_hit',
+          );
+          expect(resolveArenaPendingReactionById).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+              summary: lang === 'en' ? 'Take the hit' : 'Incassa il colpo',
+              logEntry: expect.objectContaining({
+                text:
+                  lang === 'en'
+                    ? 'Rattata takes the hit.'
+                    : 'Rattata incassa il colpo.',
+              }),
+            }),
+          );
+
+          hook.handleClearParallelReactions();
+          expect(clearArenaPendingReactions).toHaveBeenLastCalledWith(
+            undefined,
+            expect.objectContaining({
+              text:
+                lang === 'en'
+                  ? 'Parallel reaction queue cleared by Master.'
+                  : 'Coda reazioni parallele ripulita dal Master.',
+            }),
+          );
+
+          const protectMove = {
+            id: 'protect',
+            name: 'Protect',
+            nameIt: 'Protezione',
+            type: 'Normal' as const,
+            category: 'Support' as const,
+            power: 0,
+            accuracyAttributes: ['vitality'] as const,
+            accuracySkills: ['alert'] as const,
+            target: 'self' as const,
+            isShield: true,
+            shieldReduction: 3,
+            effectIt: '',
+            flavorIt: '',
+          } as unknown as Parameters<
+            typeof hook.handleUseDefenderReactionMove
+          >[0];
+          const blockedText = hook.handleUseDefenderReactionMove(protectMove);
+          expect(blockedText).toContain(
+            lang === 'en'
+              ? 'Rattata is flinching and cannot use Protect'
+              : 'Rattata sta tentennando e non può usare Protezione',
+          );
+        }
+      } finally {
+        nowSpy.mockRestore();
+      }
+    });
   });
 });
