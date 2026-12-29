@@ -298,15 +298,27 @@ const CLEAR_ALL_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
   'scacciabruma',
   'defog',
 ]);
-const CLEAR_ALL_SCREENS_MOVE_IDS: ReadonlySet<string> = new Set([
+export const CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS: ReadonlySet<string> = new Set([
   'scacciabruma',
-  'defog',
   'breccia',
-  'brick-break',
   'psicozanna',
+  'scatenatoro',
+]);
+/**
+ * Legacy and English aliases for screen-clearing moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS`.
+ */
+export const CLEAR_ALL_SCREENS_LEGACY_ALIASES: ReadonlySet<string> = new Set([
+  'defog',
+  'brick-break',
   'psychic-fangs',
   'ira-funesta',
   'raging-bull',
+]);
+export const CLEAR_ALL_SCREENS_MOVE_IDS: ReadonlySet<string> = new Set([
+  ...CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
+  ...CLEAR_ALL_SCREENS_LEGACY_ALIASES,
 ]);
 const CLEAR_ATTACKER_HAZARDS_MOVE_IDS: ReadonlySet<string> = new Set([
   'rapigiro',

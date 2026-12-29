@@ -14,6 +14,7 @@ import {
   isAllowedPlayerSideSwitchIds as policyIsAllowedSideSwitchIds,
 } from './arenaIntentPolicy';
 import {
+  CLEAR_ALL_SCREENS_MOVE_IDS,
   PLAYER_COMBAT_MASTER_ONLY_ERROR,
   PLAYER_COMBAT_OWNERSHIP_ONLY_ERROR,
   areEntryAbilityPromptsAllowedForPlayerInRoomDoc,
@@ -794,6 +795,36 @@ describe('combatValidation.ts direct unit tests', () => {
         },
       });
       expect(withNullFallbackWeather.ok).toBe(true);
+    });
+
+    it('accepts clearAllScreens for canonical scatenatoro and legacy aliases while rejecting non-screen-clearing moves', () => {
+      for (const moveId of ['scatenatoro', 'ira-funesta', 'raging-bull']) {
+        expect(CLEAR_ALL_SCREENS_MOVE_IDS.has(moveId)).toBe(true);
+        const room = makeActiveRoom();
+        room.liveBattle.selectedMoveId = moveId;
+        const res = sanitizePlayerCombatHitPayload(makeCtx(room, 'player-1'), {
+          postMoveEffects: { clearAllScreens: true },
+        });
+        expect(res.ok, `expected clearAllScreens to be accepted for ${moveId}`).toBe(
+          true,
+        );
+        if (res.ok) {
+          expect(res.payload.postMoveEffects?.clearAllScreens).toBe(true);
+        }
+      }
+
+      const rejectedRoom = makeActiveRoom();
+      rejectedRoom.liveBattle.selectedMoveId = 'tuonoshock';
+      const rejected = sanitizePlayerCombatHitPayload(
+        makeCtx(rejectedRoom, 'player-1'),
+        {
+          postMoveEffects: { clearAllScreens: true },
+        },
+      );
+      expect(rejected).toEqual({
+        ok: false,
+        errorMessage: PLAYER_COMBAT_MASTER_ONLY_ERROR,
+      });
     });
 
     it('rejects invalid or disallowed postMoveEffects.nextWeather even when payload.weather is omitted', () => {

@@ -25,6 +25,7 @@ import {
   normalizeRoomManualNewDayReport,
   normalizeStringIdArray,
   normalizeTurnEntry,
+  resolvePokemonMaxWillBound,
   sanitizeStatuses,
 } from './normalize';
 import { normalizeRoomDocument as normalizeRoomDocumentDirect } from './normalizeRoomDocument';
@@ -1644,6 +1645,37 @@ describe('roomHelpers state normalizers', () => {
       expect(withBlankIds.captureResult?.caughtPokemon).toBeNull();
       expect('capturedWildInstanceId' in (withBlankIds.captureResult ?? {})).toBe(false);
       expect('capturedWildRefId' in (withBlankIds.captureResult ?? {})).toBe(false);
+    });
+
+    it('resolvePokemonMaxWillBound grants the +1 Inner Focus bonus for forzainteriore and legacy aliases via normalizeAbilityId', () => {
+      const baseMon = makeTestPokemon('p1', 'Lucario');
+      const baseline = resolvePokemonMaxWillBound(baseMon, {
+        ...baseMon,
+        abilityId: 'statico',
+      });
+
+      for (const abilityId of [
+        'forzainteriore',
+        'forza-interiore',
+        'inner-focus',
+        'fuocodentro',
+      ]) {
+        expect(
+          resolvePokemonMaxWillBound(baseMon, {
+            ...baseMon,
+            abilityId,
+          }),
+          `abilityId=${abilityId}`,
+        ).toBe(baseline + 1);
+      }
+
+      expect(
+        resolvePokemonMaxWillBound(baseMon, {
+          ...baseMon,
+          abilityId: 'statico',
+          volatileAbilityId: 'forzainteriore',
+        }),
+      ).toBe(baseline + 1);
     });
   });
 });

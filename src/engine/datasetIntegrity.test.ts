@@ -10,12 +10,38 @@ import {
   isImmuneToPowderMove,
   normalizeAbilityId,
 } from './abilities';
+import { ABILITY_ID_ALIASES } from './abilityWeatherCore';
 import {
+  INNER_FOCUS_ABILITY_IDS,
+  INNER_FOCUS_CANONICAL_ABILITY_IDS,
+  INNER_FOCUS_LEGACY_ALIASES,
+} from '../services/roomHelpers/normalize';
+import {
+  ALLY_SHIELD_CANONICAL_MOVE_IDS,
+  ALLY_SHIELD_LEGACY_ALIASES,
+  ALLY_SHIELD_MOVE_IDS,
+  ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS,
+  ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES,
+  ENEMY_HIDDEN_DYNAMIC_MOVE_IDS,
+  getMoveMultiTargetBadge,
+} from '../components/playerArena/helpers';
+import {
+  CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS,
+  CLEAR_ALL_SCREENS_LEGACY_ALIASES,
+  CLEAR_ALL_SCREENS_MOVE_IDS,
+} from '../services/roomHelpers/combatValidation';
+import {
+  CHARGE_CANONICAL_MOVE_IDS,
+  CHARGE_LEGACY_ALIASES,
+  SOLAR_CANONICAL_MOVE_IDS,
+  SOLAR_LEGACY_ALIASES,
   TRAPPING_4_ROUND_CANONICAL_MOVE_IDS,
   TRAPPING_4_ROUND_LEGACY_ALIASES,
   TRAPPING_SCENE_CANONICAL_MOVE_IDS,
   TRAPPING_SCENE_LEGACY_ALIASES,
   detectTrappedRoundsFromMove,
+  detectTwoTurnMove,
+  evaluateTwoTurnMoveStart,
 } from './combat';
 import {
   CHOICE_ITEM_IDS,
@@ -132,12 +158,42 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
     expect(findMissingIds(TRAPPING_SCENE_CANONICAL_MOVE_IDS, moveIdSet)).toEqual(
       [],
     );
+    expect(findMissingIds(CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS, moveIdSet)).toEqual(
+      [],
+    );
+    expect(findMissingIds(ALLY_SHIELD_CANONICAL_MOVE_IDS, moveIdSet)).toEqual(
+      [],
+    );
+    expect(
+      findMissingIds(ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS, moveIdSet),
+    ).toEqual([]);
+    expect(findMissingIds(CHARGE_CANONICAL_MOVE_IDS, moveIdSet)).toEqual([]);
+    expect(findMissingIds(SOLAR_CANONICAL_MOVE_IDS, moveIdSet)).toEqual([]);
   });
 
-  it('resolves every entry in UNIGNORABLE_BY_MOLD_BREAKER against public/data/abilities.json (via normalizeAbilityId)', () => {
+  it('resolves every entry in UNIGNORABLE_BY_MOLD_BREAKER and INNER_FOCUS_CANONICAL_ABILITY_IDS against public/data/abilities.json (via normalizeAbilityId)', () => {
     expect(
       findMissingIds(UNIGNORABLE_BY_MOLD_BREAKER, normalizedAbilityIdSet),
     ).toEqual([]);
+    const rawAbilityIdSet = new Set(canonicalAbilities.map((a) => a.id));
+    expect(
+      findMissingIds(INNER_FOCUS_CANONICAL_ABILITY_IDS, rawAbilityIdSet),
+    ).toEqual([]);
+    expect(
+      [...INNER_FOCUS_LEGACY_ALIASES].filter((id) => rawAbilityIdSet.has(id)),
+    ).toEqual([]);
+    for (const id of INNER_FOCUS_ABILITY_IDS) {
+      expect(normalizeAbilityId(id), `normalizeAbilityId(${id})`).toBe(
+        'forza-interiore',
+      );
+    }
+    const engineInnerFocusAliases = Object.entries(ABILITY_ID_ALIASES)
+      .filter(([, target]) => target === 'forza-interiore')
+      .map(([alias]) => alias)
+      .sort();
+    expect([...INNER_FOCUS_LEGACY_ALIASES].sort()).toEqual(
+      engineInnerFocusAliases,
+    );
   });
 
   it('covers all 6 weather moves from public/data/moves.json in WEATHER_CANONICAL_MOVE_MAP', () => {
@@ -243,6 +299,29 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
         `heldEffect mismatch for ${id}`,
       ).toEqual(HELD_ITEM_EFFECTS[id]);
     }
+
+    // Bi-directional parity: every item with heldEffect in public/data/items.json
+    // must be present in HELD_ITEM_EFFECTS with an identical effect object and
+    // resolve via getHeldItemEffect(id) without itemsMap.
+    const datasetHeldEffectItems = canonicalItems.filter(
+      (item) => item.heldEffect !== undefined,
+    );
+    const datasetHeldEffectIds = datasetHeldEffectItems
+      .map((item) => item.id)
+      .sort();
+    expect(datasetHeldEffectIds.length).toBe(111);
+    expect([...canonicalHeldItemIds].sort()).toEqual(datasetHeldEffectIds);
+    for (const item of datasetHeldEffectItems) {
+      expect(
+        HELD_ITEM_EFFECTS[item.id],
+        `HELD_ITEM_EFFECTS missing or mismatched for ${item.id}`,
+      ).toEqual(item.heldEffect);
+      expect(
+        getHeldItemEffect(item.id),
+        `getHeldItemEffect(${item.id}) without itemsMap`,
+      ).toEqual(item.heldEffect);
+    }
+    expect(getHeldItemEffect('teracristallo')).toEqual({ isTeraCrystal: true });
   });
 
   it('keeps legacy and English alias sets isolated from canonical sets while preserving backward compatibility', () => {
@@ -299,6 +378,47 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
       [...TRAPPING_SCENE_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
     ).toEqual([]);
 
+    expect(
+      [...CLEAR_ALL_SCREENS_LEGACY_ALIASES].filter((id) =>
+        CLEAR_ALL_SCREENS_CANONICAL_MOVE_IDS.has(id),
+      ),
+    ).toEqual([]);
+    expect(
+      [...CLEAR_ALL_SCREENS_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
+    expect(
+      [...ALLY_SHIELD_LEGACY_ALIASES].filter((id) =>
+        ALLY_SHIELD_CANONICAL_MOVE_IDS.has(id),
+      ),
+    ).toEqual([]);
+    expect(
+      [...ALLY_SHIELD_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
+    expect(
+      [...ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES].filter((id) =>
+        ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS.has(id),
+      ),
+    ).toEqual([]);
+    expect(
+      [...ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
+    expect(
+      [...CHARGE_LEGACY_ALIASES].filter((id) => CHARGE_CANONICAL_MOVE_IDS.has(id)),
+    ).toEqual([]);
+    expect(
+      [...CHARGE_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
+    expect(
+      [...SOLAR_LEGACY_ALIASES].filter((id) => SOLAR_CANONICAL_MOVE_IDS.has(id)),
+    ).toEqual([]);
+    expect(
+      [...SOLAR_LEGACY_ALIASES].filter((id) => moveIdSet.has(id)),
+    ).toEqual([]);
+
     // Backward-compatible runtime matching
     for (const [alias, expectedWeather] of Object.entries(
       WEATHER_MOVE_LEGACY_ALIASES,
@@ -322,6 +442,46 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
       expect(
         detectTrappedRoundsFromMove({ id: alias, effectIt: '' } as MoveData),
       ).toBe(99);
+    }
+    for (const alias of CLEAR_ALL_SCREENS_LEGACY_ALIASES) {
+      expect(
+        CLEAR_ALL_SCREENS_MOVE_IDS.has(alias),
+        `CLEAR_ALL_SCREENS_MOVE_IDS.has(${alias})`,
+      ).toBe(true);
+    }
+    for (const alias of ALLY_SHIELD_LEGACY_ALIASES) {
+      expect(
+        ALLY_SHIELD_MOVE_IDS.has(alias),
+        `ALLY_SHIELD_MOVE_IDS.has(${alias})`,
+      ).toBe(true);
+      expect(
+        getMoveMultiTargetBadge(
+          { id: alias, target: 'self' } as MoveData,
+          'it',
+        )?.label,
+        `getMoveMultiTargetBadge(${alias})`,
+      ).toContain('Scudo Alleato');
+    }
+    for (const alias of ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES) {
+      expect(
+        ENEMY_HIDDEN_DYNAMIC_MOVE_IDS.has(alias),
+        `ENEMY_HIDDEN_DYNAMIC_MOVE_IDS.has(${alias})`,
+      ).toBe(true);
+    }
+    for (const alias of CHARGE_LEGACY_ALIASES) {
+      expect(
+        detectTwoTurnMove({ id: alias, nameIt: '', effectIt: '' }),
+        `detectTwoTurnMove(${alias})`,
+      ).toEqual({ kind: 'charge' });
+    }
+    for (const alias of SOLAR_LEGACY_ALIASES) {
+      expect(
+        evaluateTwoTurnMoveStart({
+          move: { id: alias, nameIt: '', effectIt: '' },
+          weather: 'sunny',
+        }).skipCharge,
+        `evaluateTwoTurnMoveStart(${alias}, sunny)`,
+      ).toBe(true);
     }
     for (const alias of HELD_ITEM_LEGACY_ALIASES) {
       expect(HELD_ITEM_EFFECTS[alias], `missing legacy alias ${alias}`).toBeDefined();

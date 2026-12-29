@@ -64,12 +64,25 @@ export const CATEGORY_LABEL: Record<string, string> = {
   Support: 'Supporto',
 };
 
-export const ENEMY_HIDDEN_DYNAMIC_MOVE_IDS = new Set([
+export const ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS = new Set([
   'vortexpalla',
   'energisfera',
-  'elettrobolla',
   'punizione',
   'privazione',
+]);
+
+/**
+ * Legacy aliases for enemy hidden dynamic-power moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS`.
+ */
+export const ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES = new Set([
+  'elettrobolla',
+]);
+
+export const ENEMY_HIDDEN_DYNAMIC_MOVE_IDS = new Set([
+  ...ENEMY_HIDDEN_DYNAMIC_CANONICAL_MOVE_IDS,
+  ...ENEMY_HIDDEN_DYNAMIC_LEGACY_ALIASES,
 ]);
 
 export function resolveEffectivePokemonTypes(
@@ -330,11 +343,25 @@ const FOLLOW_ME_MOVE_IDS = new Set([
   'polverabbia',
 ]);
 
-const ALLY_SHIELD_MOVE_IDS = new Set([
+export const ALLY_SHIELD_CANONICAL_MOVE_IDS = new Set([
   'bodyguard',
+  'anticipo',
+]);
+
+/**
+ * Legacy and English aliases for ally-shield moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `ALLY_SHIELD_CANONICAL_MOVE_IDS`.
+ */
+export const ALLY_SHIELD_LEGACY_ALIASES = new Set([
   'fai-da-scudo',
   'wide-guard',
   'quick-guard',
+]);
+
+export const ALLY_SHIELD_MOVE_IDS = new Set([
+  ...ALLY_SHIELD_CANONICAL_MOVE_IDS,
+  ...ALLY_SHIELD_LEGACY_ALIASES,
 ]);
 
 /**

@@ -6427,43 +6427,69 @@ const OUT_OF_RANGE_BY_ID: Record<string, OutOfRangeZone> = {
   'shadow-force': 'shadow',
 };
 
-const CHARGE_MOVE_IDS = new Set<string>([
+export const CHARGE_CANONICAL_MOVE_IDS = new Set<string>([
   'solarraggio',
+  'lama-solare',
+  'raggiometeora',
+  'aeroattacco',
+  'capocciata',
+  'geocontrollo',
+  'elettroraggio',
+  'elettrogelo',
+  'vampagelida',
+  'ventagliente',
+  'cannonbecco',
+  'centripugno',
+]);
+
+/**
+ * Legacy and English aliases for 2-turn charge moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `CHARGE_CANONICAL_MOVE_IDS`.
+ */
+export const CHARGE_LEGACY_ALIASES = new Set<string>([
   'solar-beam',
   'solarbeam',
-  'lama-solare',
   'solarlama',
   'solar-blade',
-  'raggiometeora',
   'meteor-beam',
-  'aeroattacco',
   'sky-attack',
-  'capocciata',
   'skull-bash',
   'geomanzia',
   'geomancy',
-  'geocontrollo',
-  'elettroraggio',
   'electro-shot',
-  'elettrogelo',
   'freeze-shock',
-  'vampagelida',
   'ice-burn',
-  'ventagliente',
   'razor-wind',
-  'cannonbecco',
   'beak-blast',
-  'centripugno',
   'focus-punch',
 ]);
 
-const SOLAR_MOVE_IDS = new Set<string>([
+const CHARGE_MOVE_IDS = new Set<string>([
+  ...CHARGE_CANONICAL_MOVE_IDS,
+  ...CHARGE_LEGACY_ALIASES,
+]);
+
+export const SOLAR_CANONICAL_MOVE_IDS = new Set<string>([
   'solarraggio',
+  'lama-solare',
+]);
+
+/**
+ * Legacy and English aliases for solar charge moves preserved for backward
+ * compatibility with older saved rooms and unit tests. Canonical dataset IDs
+ * live in `SOLAR_CANONICAL_MOVE_IDS`.
+ */
+export const SOLAR_LEGACY_ALIASES = new Set<string>([
   'solar-beam',
   'solarbeam',
-  'lama-solare',
   'solarlama',
   'solar-blade',
+]);
+
+const SOLAR_MOVE_IDS = new Set<string>([
+  ...SOLAR_CANONICAL_MOVE_IDS,
+  ...SOLAR_LEGACY_ALIASES,
 ]);
 
 function normalizeMoveKey(move: Pick<MoveData, 'id' | 'nameIt'>): string {

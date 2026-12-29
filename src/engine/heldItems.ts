@@ -172,6 +172,7 @@ export const HELD_ITEM_EFFECTS: Record<string, HeldItemEffect> = {
 
   // Trasformazioni
   megapietra: { isMegaStone: true },
+  teracristallo: { isTeraCrystal: true },
   'normium-z': { zCrystalType: 'Normal' },
   'pirium-z': { zCrystalType: 'Fire' },
   'idrium-z': { zCrystalType: 'Water' },
