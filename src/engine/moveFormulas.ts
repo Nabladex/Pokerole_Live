@@ -18,8 +18,8 @@ import type {
 } from '../types';
 import {
   getEffectiveAbilityId,
-  hasAbility,
   isFullEffectBypassAbility,
+  type AbilityFieldContext,
 } from './abilities';
 import { rollDicePool } from './dice';
 import { getHeldItemEffect, isHeldItemActive } from './heldItems';
@@ -1991,12 +1991,14 @@ export function isTransformMove(move: Pick<MoveData, 'id'>): boolean {
 
 /**
  * Checks whether a move bypasses an active Substitute doll.
- * Sound moves, Infiltrator (Intrapasso), and self/battlefield moves bypass Substitute.
+ * Sound moves, Infiltrator (Intrapasso, honoring Gas Reagente via `fieldContext`),
+ * and self/battlefield moves bypass Substitute.
  */
 export function doesMoveBypassSubstitute(
   move: Pick<MoveData, 'id' | 'target' | 'isSound' | 'isPunch' | 'isBullet' | 'isWind'>,
   attacker?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>,
   attackerAbilityId?: string,
+  fieldContext?: AbilityFieldContext,
 ): boolean {
   if (move.target === 'self' || move.target === 'battlefield') {
     return true;
@@ -2007,12 +2009,13 @@ export function doesMoveBypassSubstitute(
   if (getEffectiveMoveFlags(move).isSound) {
     return true;
   }
-  if (attacker && hasAbility(attacker, 'infiltrator', 'intrapasso')) {
+  if (attacker && getEffectiveAbilityId(attacker, fieldContext) === 'infiltrator') {
     return true;
   }
   if (
     attackerAbilityId &&
-    hasAbility({ abilityId: attackerAbilityId }, 'infiltrator', 'intrapasso')
+    getEffectiveAbilityId({ abilityId: attackerAbilityId }, fieldContext) ===
+      'infiltrator'
   ) {
     return true;
   }
@@ -2365,6 +2368,8 @@ export function applyPerishSongToCombatant(
   pokemon: PokemonInstance,
   actor?: Pick<PokemonInstance, 'abilityId' | 'volatileAbilityId'>,
   actorAbilityId?: string,
+  fieldContext?: AbilityFieldContext,
+  actorFieldContext?: AbilityFieldContext,
 ): ApplyPerishSongResult {
   if (pokemon.currentHp <= 0) {
     return {
@@ -2375,10 +2380,15 @@ export function applyPerishSongToCombatant(
   }
 
   const actorIgnoresAbility =
-    (actor ? isFullEffectBypassAbility(actor) : false) ||
-    (actorAbilityId ? isFullEffectBypassAbility({ abilityId: actorAbilityId }) : false);
+    (actor ? isFullEffectBypassAbility(actor, actorFieldContext) : false) ||
+    (actorAbilityId
+      ? isFullEffectBypassAbility({ abilityId: actorAbilityId }, actorFieldContext)
+      : false);
 
-  if (!actorIgnoresAbility && hasAbility(pokemon, 'soundproof', 'antisuono')) {
+  if (
+    !actorIgnoresAbility &&
+    getEffectiveAbilityId(pokemon, fieldContext) === 'soundproof'
+  ) {
     return {
       applied: false,
       immuneReasonIt: 'Antisuono',

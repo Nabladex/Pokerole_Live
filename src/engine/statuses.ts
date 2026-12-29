@@ -1,12 +1,14 @@
 import {
   advanceIceFaceEndOfRound,
   checkStatusImmunityByAbility,
+  createBattleResolutionContext,
   getEffectiveAbilityId,
   hasAbility,
   isComatoseAbilityActive,
   isFullEffectBypassAbility,
   isImmuneToIndirectDamage,
   type AbilityFieldContext,
+  type BattleResolutionContext,
 } from './abilities';
 import { rollChanceDice, rollDicePool, type DiceRollResult } from './dice';
 import {
@@ -33,7 +35,6 @@ import {
   isRainWeather,
   isSnowOrHailWeather,
   isSunnyWeather,
-  resolvePokemonFieldContext,
   type WeatherContextPokemon,
   type WeatherFieldContext,
 } from './weather';
@@ -175,6 +176,7 @@ export interface InflictStatusOptions {
   isSelfInflicted?: boolean;
   fieldContext?: AbilityFieldContext;
   activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  battleContext?: BattleResolutionContext;
 }
 
 export interface InflictStatusResult {
@@ -194,9 +196,27 @@ export function inflictStatus(
   statusId: StatusAilmentId,
   options?: InflictStatusOptions,
 ): InflictStatusResult {
+  const battleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: options?.activePokemon,
+      fieldContext: options?.fieldContext,
+      itemsMap: options?.itemsMap,
+      weather: options?.weather,
+      terrain: options?.terrain,
+      activeTransform: options?.activeTransform,
+      masterOverride: options?.masterOverride,
+    });
+  const effectiveMasterOverride =
+    options?.masterOverride ?? battleCtx.masterOverride;
+  const effectiveItemsMap = options?.itemsMap ?? battleCtx.itemsMap;
+  const effectiveTerrain = options?.terrain ?? battleCtx.terrain;
+  const effectiveActiveTransform =
+    options?.activeTransform ?? battleCtx.activeTransform ?? undefined;
+
   let masterOverrideWarningIt: string | undefined;
   if (pokemon.currentHp <= 0) {
-    if (!options?.masterOverride) {
+    if (!effectiveMasterOverride) {
       return {
         applied: false,
         updatedPokemon: pokemon,
@@ -207,12 +227,18 @@ export function inflictStatus(
     }
     masterOverrideWarningIt = `Override Master: ${STATUS_LABELS_IT[statusId]} applicato nonostante K.O.`;
   }
+  const attackerFieldCtx =
+    options?.attackerAbility && typeof options.attackerAbility === 'object'
+      ? battleCtx.forSubject(options.attackerAbility)
+      : battleCtx.activePokemon.length > 0
+        ? { opponents: battleCtx.activePokemon }
+        : options?.fieldContext;
   const bypassTypeStatusImmunity =
-    Boolean(options?.masterOverride) ||
-    isFullEffectBypassAbility(options?.attackerAbility);
+    Boolean(effectiveMasterOverride) ||
+    isFullEffectBypassAbility(options?.attackerAbility, attackerFieldCtx);
   if (
     !bypassTypeStatusImmunity &&
-    isImmuneToStatus(species, statusId, options?.activeTransform)
+    isImmuneToStatus(species, statusId, effectiveActiveTransform)
   ) {
     return {
       applied: false,
@@ -223,40 +249,26 @@ export function inflictStatus(
     };
   }
   if (
-    options?.masterOverride &&
-    isImmuneToStatus(species, statusId, options?.activeTransform)
+    effectiveMasterOverride &&
+    isImmuneToStatus(species, statusId, effectiveActiveTransform)
   ) {
     masterOverrideWarningIt = `Override Master: immunità di Tipo a ${STATUS_LABELS_IT[statusId]} ignorata.`;
   }
-  const activePokemonList =
-    options?.activePokemon ??
-    (options?.fieldContext
-      ? [
-          ...(options.fieldContext.allies ?? []),
-          ...(options.fieldContext.opponents ?? []),
-        ].filter(
-          (entry): entry is PokemonInstance =>
-            typeof entry === 'object' && entry !== null,
-        )
-      : undefined);
-  const weatherCtx = {
-    subject: pokemon,
-    activePokemon: activePokemonList,
-    itemsMap: options?.itemsMap,
-    masterOverride: options?.masterOverride,
-  };
-  const effectiveWeather = getEffectiveWeatherForPokemon(
-    options?.weather ?? options?.fieldContext?.weather,
-    weatherCtx,
+  const resolvedSubject = battleCtx.resolveSubject(
+    pokemon,
+    options?.fieldContext ?? battleCtx.baseFieldContext,
   );
+  const resolvedFieldCtx = resolvedSubject.fieldContext;
+  const effectiveWeather = resolvedSubject.effectiveWeather;
+  const weatherCtx = resolvedSubject.weatherContext;
   const abImmunity = checkStatusImmunityByAbility(pokemon, statusId, {
     attackerAbility: options?.attackerAbility,
     weather: effectiveWeather,
     isSelfInflicted: options?.isSelfInflicted,
-    fieldContext: options?.fieldContext,
+    fieldContext: resolvedFieldCtx,
   });
   if (abImmunity.immune) {
-    if (!options?.masterOverride) {
+    if (!effectiveMasterOverride) {
       return {
         applied: false,
         updatedPokemon: pokemon,
@@ -271,13 +283,15 @@ export function inflictStatus(
   }
 
   const terrainImm = checkTerrainStatusImmunity(
-    options?.terrain,
+    effectiveTerrain,
     pokemon,
     species,
     statusId,
     {
-      activeTransform: options?.activeTransform,
-      masterOverride: options?.masterOverride,
+      activeTransform: effectiveActiveTransform,
+      itemsMap: effectiveItemsMap,
+      fieldContext: resolvedFieldCtx,
+      masterOverride: effectiveMasterOverride,
     },
   );
   if (terrainImm.blocked) {
@@ -445,8 +459,8 @@ export function inflictStatus(
     }
   }
 
-  const effectiveAb = getEffectiveAbilityId(pokemon, options?.fieldContext);
-  const magicGuard = isImmuneToIndirectDamage(pokemon, options?.fieldContext);
+  const effectiveAb = getEffectiveAbilityId(pokemon, resolvedFieldCtx);
+  const magicGuard = isImmuneToIndirectDamage(pokemon, resolvedFieldCtx);
   const poisonHealImmune =
     effectiveAb === 'velencura' &&
     (targetId === 'poison' || targetId === 'badlyPoisoned');
@@ -1287,6 +1301,7 @@ export interface ResolveContactStatusAbilitiesInput {
   activePokemon?: readonly (WeatherContextPokemon | null | undefined)[];
   weather?: WeatherId;
   masterOverride?: boolean;
+  battleContext?: BattleResolutionContext;
 }
 
 export interface ResolveContactStatusAbilitiesResult {
@@ -1328,23 +1343,26 @@ export function resolveContactStatusAbilities(
   }
 
   const rng = input.rng ?? Math.random;
-  const allActive = input.activePokemon ?? [input.attacker, input.defender];
-  const attackerFieldCtx = resolvePokemonFieldContext({
-    subject: input.attacker,
-    activePokemon: allActive,
-    weather: input.weather,
-    itemsMap: input.itemsMap,
-    masterOverride: input.masterOverride,
-    fieldContext: input.fieldContext,
-  }).fieldContext;
-  const defenderFieldCtx = resolvePokemonFieldContext({
-    subject: input.defender,
-    activePokemon: allActive,
-    weather: input.weather,
-    itemsMap: input.itemsMap,
-    masterOverride: input.masterOverride,
-    fieldContext: input.fieldContext,
-  }).fieldContext;
+  const battleCtx =
+    input.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: input.activePokemon,
+      fallbackActivePokemon: [input.attacker, input.defender],
+      fieldContext: input.fieldContext,
+      itemsMap: input.itemsMap,
+      weather: input.weather,
+      masterOverride: input.masterOverride,
+    });
+  const effectiveItemsMap = input.itemsMap ?? battleCtx.itemsMap;
+  const baseContactFieldCtx = input.fieldContext ?? battleCtx.baseFieldContext;
+  const attackerFieldCtx = battleCtx.forSubject(
+    input.attacker,
+    baseContactFieldCtx,
+  );
+  const defenderFieldCtx = battleCtx.forSubject(
+    input.defender,
+    baseContactFieldCtx,
+  );
   const attackerAb = getEffectiveAbilityId(input.attacker, attackerFieldCtx);
   const defenderAb = getEffectiveAbilityId(input.defender, defenderFieldCtx);
   const logs: string[] = [];
@@ -1363,14 +1381,14 @@ export function resolveContactStatusAbilities(
     isHeldItemActive(input.attacker) &&
     !input.attacker.itemConsumedInBattle &&
     Boolean(
-      getHeldItemEffect(input.attacker.heldItem, input.itemsMap)?.protectivePads,
+      getHeldItemEffect(input.attacker.heldItem, effectiveItemsMap)?.protectivePads,
     );
 
   const defenderHasStickyBarb =
     isHeldItemActive(input.defender) &&
     !input.defender.itemConsumedInBattle &&
     Boolean(
-      getHeldItemEffect(input.defender.heldItem, input.itemsMap)?.stickyBarb,
+      getHeldItemEffect(input.defender.heldItem, effectiveItemsMap)?.stickyBarb,
     );
 
   if (attackerHasProtectivePads) {
@@ -1490,7 +1508,7 @@ export function resolveContactStatusAbilities(
           const dkRes = checkDestinyKnotReflection(
             input.attacker,
             input.defender,
-            input.itemsMap,
+            effectiveItemsMap,
           );
           if (dkRes.reflected) {
             const defImm = checkStatusImmunityByAbility(

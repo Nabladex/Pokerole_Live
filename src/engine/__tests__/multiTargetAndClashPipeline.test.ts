@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { buildDamageApplicationOptions } from '../../components/arena/helpers';
 import type {
   ArenaState,
+  ItemData,
   MoveData,
   PokemonInstance,
   PokemonSpecies,
+  TypeChart,
 } from '../../types';
 import { applyDamageToPokemon } from '../combat';
+import { rollProgressiveMultiTargetDamage } from '../multiBattle';
 import { doesMoveBypassSubstitute } from '../moveFormulas';
 import {
   applyStatChangeToChannels,
@@ -614,6 +617,271 @@ describe('Unified combatEffects pipeline (multi-target, single-target, Clash)', 
       });
       expect(blocked.updatedAttacker.statuses).toEqual([]);
       expect(blocked.logs).toEqual([]);
+    });
+
+    it('resolves Tera types [p. 624], Smorzaurti [p. 133], Destincomune [p. 132], Vischiopunta transfer [p. 133], and Gas Reagente [p. 566] in resolveClashContactEffects', () => {
+      const itemsMap: Record<string, ItemData> = {
+        smorzaurti: {
+          id: 'smorzaurti',
+          nameIt: 'Smorzaurti',
+          category: 'held',
+          effectIt: 'Protegge dagli effetti da contatto.',
+        } as ItemData,
+        destincomune: {
+          id: 'destincomune',
+          nameIt: 'Destincomune',
+          category: 'held',
+          effectIt: 'Se chi lo tiene subisce Infatuazione, anche l avversario si infatua.',
+        } as ItemData,
+        vischiopunta: {
+          id: 'vischiopunta',
+          nameIt: 'Vischiopunta',
+          category: 'held',
+          effectIt: 'Si trasferisce a chi colpisce con una mossa da mischia se non tiene strumenti.',
+        } as ItemData,
+      };
+      const contactMove = makeMove({
+        id: 'tackle',
+        nameIt: 'Azione',
+        category: 'Physical',
+      });
+
+      // 1. Active Tera Fire on Grass/Poison attacker: immune to Corpodifuoco burn
+      const grassPoisonSp = makeSpecies({
+        id: 'bulbasaur',
+        name: 'Bulbasaur',
+        types: ['Grass', 'Poison'],
+      });
+      const flameBodyDefender = makePokemon({
+        instanceId: 'def-flame',
+        nickname: 'Magmar',
+        abilityId: 'corpodifuoco',
+      });
+      const fireSp = makeSpecies({ id: 'magmar', name: 'Magmar', types: ['Fire'] });
+      const teraFireAttacker = makePokemon({
+        instanceId: 'atk-tera-fire',
+        nickname: 'Venusaur',
+        abilityId: 'erbaiuto',
+      });
+      const teraFireRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: teraFireAttacker,
+        attackerSpecies: grassPoisonSp,
+        defender: flameBodyDefender,
+        defenderSpecies: fireSp,
+        actualDamage: 2,
+        attackerTransform: { kind: 'terastallize', teraType: 'Fire' },
+        rng: () => 0.99,
+      });
+      expect(teraFireRes.updatedAttacker.statuses).toEqual([]);
+
+      // 2. Active Tera Poison on Normal defender: immune to Velentocco (Poison Touch)
+      const poisonTouchAttacker = makePokemon({
+        instanceId: 'atk-pt',
+        nickname: 'Muk',
+        abilityId: 'velentocco',
+      });
+      const normalSp = makeSpecies({ id: 'snorlax', name: 'Snorlax', types: ['Normal'] });
+      const teraPoisonDefender = makePokemon({
+        instanceId: 'def-tera-poison',
+        nickname: 'Snorlax',
+        abilityId: 'nessuna',
+      });
+      const teraPoisonRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: poisonTouchAttacker,
+        attackerSpecies: grassPoisonSp,
+        defender: teraPoisonDefender,
+        defenderSpecies: normalSp,
+        actualDamage: 2,
+        defenderTransform: { kind: 'terastallize', teraType: 'Poison' },
+        rng: () => 0.99,
+      });
+      expect(teraPoisonRes.updatedDefender.statuses).toEqual([]);
+
+      // 3. Smorzaurti suppresses defender contact triggers & Vischiopunta transfer
+      const padsAttacker = makePokemon({
+        instanceId: 'atk-pads',
+        nickname: 'Hitmonchan',
+        abilityId: 'nessuna',
+        heldItem: 'smorzaurti',
+      });
+      const barbFlameDefender = makePokemon({
+        instanceId: 'def-barb-flame',
+        nickname: 'Slugma',
+        abilityId: 'corpodifuoco',
+        heldItem: 'vischiopunta',
+      });
+      const padsRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: padsAttacker,
+        attackerSpecies: normalSp,
+        defender: barbFlameDefender,
+        defenderSpecies: fireSp,
+        actualDamage: 2,
+        itemsMap,
+        rng: () => 0.99,
+      });
+      expect(padsRes.updatedAttacker.statuses).toEqual([]);
+      expect(padsRes.updatedAttacker.heldItem).toBe('smorzaurti');
+      expect(padsRes.updatedDefender.heldItem).toBe('vischiopunta');
+
+      // 4. Vischiopunta transfers to empty-handed melee attacker AND is preserved when Corpodifuoco also applies burn2
+      const emptyHandedAttacker = makePokemon({
+        instanceId: 'atk-empty',
+        nickname: 'Machop',
+        abilityId: 'nessuna',
+      });
+      const barbRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: emptyHandedAttacker,
+        attackerSpecies: normalSp,
+        defender: barbFlameDefender,
+        defenderSpecies: fireSp,
+        actualDamage: 2,
+        itemsMap,
+        rng: () => 0.99,
+      });
+      expect(barbRes.updatedAttacker.heldItem).toBe('vischiopunta');
+      expect(barbRes.updatedDefender.heldItem).toBeUndefined();
+      expect(
+        barbRes.updatedAttacker.statuses.some((s) => s.id === 'burn2'),
+      ).toBe(true);
+
+      // 5. Destincomune reflects Incantevole (Cute Charm) infatuation back to defender
+      const knotAttacker = makePokemon({
+        instanceId: 'atk-knot',
+        nickname: 'Eevee',
+        abilityId: 'nessuna',
+        heldItem: 'destincomune',
+      });
+      const cuteCharmDefender = makePokemon({
+        instanceId: 'def-cute',
+        nickname: 'Clefairy',
+        abilityId: 'incantevole',
+      });
+      const knotRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: knotAttacker,
+        attackerSpecies: normalSp,
+        defender: cuteCharmDefender,
+        defenderSpecies: normalSp,
+        actualDamage: 2,
+        itemsMap,
+        rng: () => 0.99,
+      });
+      expect(
+        knotRes.updatedAttacker.statuses.some((s) => s.id === 'infatuation'),
+      ).toBe(true);
+      expect(
+        knotRes.updatedDefender.statuses.some((s) => s.id === 'infatuation'),
+      ).toBe(true);
+
+      // 6. Gas Reagente suppresses contact ability during Clash while still transferring Vischiopunta
+      const weezing = makePokemon({
+        instanceId: 'weezing-clash',
+        nickname: 'Weezing',
+        abilityId: 'gas-reagente',
+      });
+      const gasClashRes = resolveClashContactEffects({
+        move: contactMove,
+        attacker: emptyHandedAttacker,
+        attackerSpecies: normalSp,
+        defender: barbFlameDefender,
+        defenderSpecies: fireSp,
+        actualDamage: 2,
+        itemsMap,
+        activePokemon: [emptyHandedAttacker, barbFlameDefender, weezing],
+        rng: () => 0.99,
+      });
+      expect(gasClashRes.updatedAttacker.statuses).toEqual([]);
+      expect(gasClashRes.updatedAttacker.heldItem).toBe('vischiopunta');
+      expect(gasClashRes.updatedDefender.heldItem).toBeUndefined();
+    });
+
+    it('propagates activePokemon Gas Reagente through rollProgressiveMultiTargetDamage in 2v2 / horde spreads', () => {
+      const typeChart: TypeChart = {
+        Normal: {
+          weaknesses: ['Fight'],
+          resistances: [],
+          immunities: ['Ghost'],
+        },
+        Ground: {
+          weaknesses: ['Water', 'Grass', 'Ice'],
+          resistances: ['Poison', 'Rock'],
+          immunities: ['Electric'],
+        },
+      } as unknown as TypeChart;
+      const earthquake = makeMove({
+        id: 'terremoto',
+        name: 'Earthquake',
+        nameIt: 'Terremoto',
+        type: 'Ground',
+        category: 'Physical',
+        power: 3,
+        target: 'allFoes',
+      });
+      const attacker = makePokemon({
+        instanceId: 'atk-eq',
+        nickname: 'Garchomp',
+        abilityId: 'nessuna',
+        attributes: { strength: 4, dexterity: 3, vitality: 3, special: 2, insight: 2 },
+      });
+      const levitateFoe = makePokemon({
+        instanceId: 'foe-lev',
+        nickname: 'Bronzong',
+        abilityId: 'levitate',
+      });
+      const weezingAlly = makePokemon({
+        instanceId: 'ally-gas',
+        nickname: 'Weezing',
+        abilityId: 'gas-reagente',
+      });
+      const groundSp = makeSpecies({ id: 'garchomp', name: 'Garchomp', types: ['Ground'] });
+      const normalSp = makeSpecies({ id: 'bronzong', name: 'Bronzong', types: ['Normal'] });
+
+      // Without Gas Reagente in activePokemon -> Levitate grants Ground immunity
+      const withoutGas = rollProgressiveMultiTargetDamage({
+        targets: [
+          {
+            targetRefId: 'foe-lev',
+            damageInput: {
+              attacker,
+              attackerSpecies: groundSp,
+              defender: levitateFoe,
+              defenderSpecies: normalSp,
+              move: earthquake,
+              defenseMode: 'videogame',
+              activePokemon: [attacker, levitateFoe],
+            },
+          },
+        ],
+        typeChart,
+        rng: () => 0.99,
+      });
+      expect(withoutGas.resultsByTargetRefId['foe-lev'].breakdown.immune).toBe(true);
+
+      // With 3rd-party Weezing (Gas Reagente) in activePokemon -> Levitate suppressed, Ground hits
+      const withGas = rollProgressiveMultiTargetDamage({
+        targets: [
+          {
+            targetRefId: 'foe-lev',
+            damageInput: {
+              attacker,
+              attackerSpecies: groundSp,
+              defender: levitateFoe,
+              defenderSpecies: normalSp,
+              move: earthquake,
+              defenseMode: 'videogame',
+              activePokemon: [attacker, levitateFoe, weezingAlly],
+            },
+          },
+        ],
+        typeChart,
+        rng: () => 0.99,
+      });
+      expect(withGas.resultsByTargetRefId['foe-lev'].breakdown.immune).toBe(false);
+      expect(withGas.resultsByTargetRefId['foe-lev'].finalDamage).toBeGreaterThan(0);
     });
   });
 });

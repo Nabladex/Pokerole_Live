@@ -2,6 +2,7 @@ import { getOwnRecordValue } from '../utils/recordGuards';
 import {
   checkEmergencyExitTrigger,
   checkStatusImmunityByAbility,
+  createBattleResolutionContext,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
   getPowerAbilityStrengthBonus,
@@ -14,6 +15,8 @@ import {
   resolvePostRollAbilityDamageModifiers,
   resolveStatChangeWithAbilities,
   type AbilityFieldContext,
+  type BattleResolutionContext,
+  type BattleResolutionContextInput,
 } from './abilities';
 import {
   rollChanceDice,
@@ -198,6 +201,12 @@ export {
   type EnvChallengeConfig,
   type EnvChallengeEndOfRoundResult,
 } from './environment';
+
+export {
+  createBattleResolutionContext,
+  type BattleResolutionContext,
+  type BattleResolutionContextInput,
+};
 
 export {
   STATUS_LABELS_IT,
@@ -1069,6 +1078,8 @@ export function resolveReaction(
     clashUsesZMove?: boolean;
     masterOverride?: boolean;
     activePokemon?: readonly (PokemonInstance | null | undefined)[];
+    fieldContext?: AbilityFieldContext;
+    battleContext?: BattleResolutionContext;
   },
   rng: () => number = Math.random,
 ): ReactionResult {
@@ -1190,18 +1201,48 @@ export function resolveReaction(
     }
   }
 
+  const reactionBattleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: options?.activePokemon,
+      fallbackActivePokemon: [
+        defender,
+        ...(options?.attacker ? [options.attacker] : []),
+      ],
+      fieldContext: options?.fieldContext,
+      itemsMap: options?.itemsMap,
+      weather: options?.weather,
+      terrain: options?.terrain,
+      envChallenge: options?.envChallenge,
+      attackerTransform: options?.attackerTransform,
+      defenderTransform: options?.defenderTransform,
+      masterOverride: options?.masterOverride,
+    });
+  const defenderReactionResolved = reactionBattleCtx.resolveSubject(
+    defender,
+    options?.fieldContext ?? reactionBattleCtx.baseFieldContext,
+  );
+  const attackerReactionResolved = options?.attacker
+    ? reactionBattleCtx.resolveSubject(options.attacker)
+    : undefined;
+
   // Corebook v3.0 ITA [p. 523]: Campo Psichico impedisce ai Pokémon a terra di usare Mosse di Reazione / Reazione Ritardata
   const psychicBlock = checkPsychicTerrainReactionBlock(
-    options?.terrain,
+    options?.terrain ?? reactionBattleCtx.terrain,
     defender,
     defenderSpecies,
     incomingMove,
     {
       clashMove: reactionType === 'clash' ? options?.clashMove : undefined,
-      defenderTransform: options?.defenderTransform,
+      defenderTransform:
+        options?.defenderTransform ??
+        reactionBattleCtx.defenderTransform ??
+        undefined,
+      itemsMap: reactionBattleCtx.itemsMap,
+      fieldContext: defenderReactionResolved.fieldContext,
       isReactionMove: options?.isReactionMove,
       isDelayedReactionMove: options?.isDelayedReactionMove,
-      masterOverride: options?.masterOverride,
+      masterOverride: reactionBattleCtx.masterOverride,
     },
   );
   if (psychicBlock.blocked) {
@@ -1290,36 +1331,20 @@ export function resolveReaction(
     }
   }
 
-  const reactionActivePokemon =
-    options?.activePokemon ??
-    [defender, ...(options?.attacker ? [options.attacker] : [])];
-  const defenderReactionResolved = resolvePokemonFieldContext({
-    subject: defender,
-    activePokemon: reactionActivePokemon,
-    weather: options?.weather,
-    itemsMap: options?.itemsMap,
-    masterOverride: options?.masterOverride,
-  });
-  const attackerReactionResolved = options?.attacker
-    ? resolvePokemonFieldContext({
-        subject: options.attacker,
-        activePokemon: reactionActivePokemon,
-        weather: options?.weather,
-        itemsMap: options?.itemsMap,
-        masterOverride: options?.masterOverride,
-      })
-    : undefined;
   const effectiveReactionWeather = defenderReactionResolved.effectiveWeather;
   const statContext = {
     weather: effectiveReactionWeather,
-    terrain: options?.terrain,
+    terrain: options?.terrain ?? reactionBattleCtx.terrain,
     tailwindActive: options?.defenderTailwindActive ?? options?.tailwindActive,
-    activeTransform: options?.defenderTransform,
+    activeTransform:
+      options?.defenderTransform ??
+      reactionBattleCtx.defenderTransform ??
+      undefined,
     speciesId: defenderSpecies.id,
     fieldContext: defenderReactionResolved.fieldContext,
-    activePokemon: reactionActivePokemon,
-    itemsMap: options?.itemsMap,
-    masterOverride: options?.masterOverride,
+    activePokemon: reactionBattleCtx.activePokemon,
+    itemsMap: reactionBattleCtx.itemsMap,
+    masterOverride: reactionBattleCtx.masterOverride,
   };
   const derived = calculateDerivedStats(
     defender,
@@ -1447,7 +1472,10 @@ export function resolveReaction(
       effectiveDefenderAbility || undefined,
       defenderHeldItem,
       effectiveReactionWeather,
-      isDamageImmunityBypassAbility(options?.attacker),
+      isDamageImmunityBypassAbility(
+        options?.attacker,
+        attackerReactionResolved?.fieldContext,
+      ),
       defenderReactionResolved.weatherContext,
     );
     clashDamageToDefender = incomingEff.immune
@@ -1467,6 +1495,7 @@ export function resolveReaction(
             options.attacker,
             'damage-immunity',
             attackerReactionResolved?.fieldContext,
+            defenderReactionResolved.fieldContext,
           )
         : '';
       const attackerHeldItem =
@@ -1480,7 +1509,10 @@ export function resolveReaction(
         effectiveAttackerAbility || undefined,
         attackerHeldItem,
         incomingEffectiveWeather,
-        isDamageImmunityBypassAbility(defender),
+        isDamageImmunityBypassAbility(
+          defender,
+          defenderReactionResolved.fieldContext,
+        ),
         attackerReactionResolved?.weatherContext ??
           defenderReactionResolved.weatherContext,
       );
@@ -1724,22 +1756,24 @@ export function calculateDamagePool(
     envChallenge = 'none',
   } = input;
 
-  const allActive = input.activePokemon ?? [attacker, defender];
-  const attackerResolved = resolvePokemonFieldContext({
-    subject: attacker,
-    activePokemon: allActive,
-    weather,
-    itemsMap: input.itemsMap,
-    masterOverride: input.masterOverride,
+  const battleCtx = createBattleResolutionContext({
+    activePokemon: input.activePokemon,
+    fallbackActivePokemon: [attacker, defender],
     fieldContext: input.fieldContext,
-  });
-  const defenderResolved = resolvePokemonFieldContext({
-    subject: defender,
-    activePokemon: allActive,
-    weather,
     itemsMap: input.itemsMap,
+    weather,
+    terrain: input.terrain,
+    envChallenge,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
     masterOverride: input.masterOverride,
   });
+  const allActive = battleCtx.activePokemon;
+  const attackerResolved = battleCtx.resolveSubject(
+    attacker,
+    input.fieldContext,
+  );
+  const defenderResolved = battleCtx.resolveSubject(defender);
   const attackerFieldCtx = attackerResolved.fieldContext;
   const defenderFieldCtx = defenderResolved.fieldContext;
   const weatherCtxAttacker: WeatherFieldContext =
@@ -1755,12 +1789,14 @@ export function calculateDamagePool(
     defender,
     'damage-immunity',
     defenderFieldCtx,
+    attackerFieldCtx,
   );
   const fullEffectDefenderAbility = getDefenderEffectiveAbilityForAttack(
     attacker,
     defender,
     'full-effect',
     defenderFieldCtx,
+    attackerFieldCtx,
   );
   const isInfiltrator = attackerAb === 'infiltrator';
   const isAttackerUnaware = attackerAb === 'unaware';
@@ -1846,7 +1882,7 @@ export function calculateDamagePool(
         damageImmunityDefenderAbility,
         isHeldItemActive(defender) ? defender.heldItem : undefined,
         effectiveWeatherDefender,
-        isDamageImmunityBypassAbility(attacker),
+        isDamageImmunityBypassAbility(attacker, attackerFieldCtx),
         weatherCtxDefender,
       );
 
@@ -1859,7 +1895,7 @@ export function calculateDamagePool(
       damageImmunityDefenderAbility,
       isHeldItemActive(defender) ? defender.heldItem : undefined,
       effectiveWeatherDefender,
-      isDamageImmunityBypassAbility(attacker),
+      isDamageImmunityBypassAbility(attacker, attackerFieldCtx),
       weatherCtxDefender,
     );
     if (primaryTypeEffectiveness.immune || secondaryEff.immune) {
@@ -2060,7 +2096,10 @@ export function calculateDamagePool(
     {
       weather: effectiveWeatherDefender,
       terrain: input.terrain,
-      ignoreDefenderAbility: isFullEffectBypassAbility(attacker),
+      ignoreDefenderAbility: isFullEffectBypassAbility(
+        attacker,
+        attackerFieldCtx,
+      ),
       activeTransform: input.defenderTransform,
       fieldContext: defenderFieldCtx,
       activePokemon: allActive,
@@ -2504,7 +2543,8 @@ export function calculateDamagePool(
   ).penalty;
 
   const damagePainIgnored =
-    ignorePainWithWill || isTypeImmuneToPainByAbility(attacker, effectiveMoveType);
+    ignorePainWithWill ||
+    isTypeImmuneToPainByAbility(attacker, effectiveMoveType, attackerFieldCtx);
 
   const damagePainPenalty = damagePainIgnored
     ? 0
@@ -2644,22 +2684,24 @@ export function resolveDamageRollWithDice(
     Boolean(input.forfeitAddedEffects) || infatuatedHoldBackActive;
   const damageConfusionPenalty = breakdown.damageConfusionPenalty ?? 0;
   const damageCursedPenalty = breakdown.damageCursedPenalty ?? 0;
-  const rollAllActive = input.activePokemon ?? [input.attacker, input.defender];
-  const rollAttackerResolved = resolvePokemonFieldContext({
-    subject: input.attacker,
-    activePokemon: rollAllActive,
-    weather: input.weather,
-    itemsMap: input.itemsMap,
-    masterOverride: input.masterOverride,
+  const rollBattleCtx = createBattleResolutionContext({
+    activePokemon: input.activePokemon,
+    fallbackActivePokemon: [input.attacker, input.defender],
     fieldContext: input.fieldContext,
-  });
-  const rollDefenderResolved = resolvePokemonFieldContext({
-    subject: input.defender,
-    activePokemon: rollAllActive,
-    weather: input.weather,
     itemsMap: input.itemsMap,
+    weather: input.weather,
+    terrain: input.terrain,
+    envChallenge: input.envChallenge,
+    attackerTransform: input.attackerTransform,
+    defenderTransform: input.defenderTransform,
     masterOverride: input.masterOverride,
   });
+  const rollAllActive = rollBattleCtx.activePokemon;
+  const rollAttackerResolved = rollBattleCtx.resolveSubject(
+    input.attacker,
+    input.fieldContext,
+  );
+  const rollDefenderResolved = rollBattleCtx.resolveSubject(input.defender);
   const rollWeatherCtx: WeatherFieldContext =
     rollAttackerResolved.weatherContext;
   const effectiveWeatherForRoll = rollAttackerResolved.effectiveWeather;
@@ -2676,6 +2718,7 @@ export function resolveDamageRollWithDice(
     input.defender,
     'full-effect',
     rollDefenderResolved.fieldContext,
+    rollAttackerResolved.fieldContext,
   );
   const pureTypeModifier = breakdown.typeEffectiveness.modifier;
   const defenderMaxHp = calculateDerivedStats(
@@ -2956,7 +2999,12 @@ export function resolveDamageRollWithDice(
 
   const defenderHasActiveSubstitute =
     (input.defender.substituteHp ?? 0) > 0 &&
-    !doesMoveBypassSubstitute(input.move, input.attacker);
+    !doesMoveBypassSubstitute(
+      input.move,
+      input.attacker,
+      undefined,
+      rollAttackerResolved.fieldContext,
+    );
 
   const isContact = input.move.category === 'Physical' && !input.move.isRanged;
   const contactNotes: string[] = [];
@@ -3041,6 +3089,7 @@ export function resolveDamageRollWithDice(
         dmg,
         input.move.category,
         input.attacker,
+        rollDefenderResolved.fieldContext,
       );
       if (iceFaceRes.triggered) {
         dmg = iceFaceRes.overflowDamage;
@@ -3075,18 +3124,13 @@ export function resolveDamageRollWithDice(
   // B.2 & B.4: Threshold abilities & reactive held items evaluated AFTER survival and skipped on Substitute
   const survivalPreview =
     !defenderHasActiveSubstitute && dmg > 0
-      ? resolveOneHpSurvival(
-          input.defender,
-          input.defenderSpecies,
-          dmg,
-          input.defenseMode,
-          {
-            attacker: input.attacker,
-            itemsMap: input.itemsMap,
-            rng,
-            isOhko: breakdown.isOhko,
-          },
-        )
+      ? resolveOneHpSurvivalWithContext(input.defender, dmg, rollBattleCtx, {
+          attacker: input.attacker,
+          rng,
+          isOhko: breakdown.isOhko,
+          defenderFieldContext: rollDefenderResolved.fieldContext,
+          attackerFieldContext: rollAttackerResolved.fieldContext,
+        })
       : null;
   const hpAfter = defenderHasActiveSubstitute
     ? input.defender.currentHp
@@ -3358,26 +3402,16 @@ export interface OneHpSurvivalResult {
   logNoteIt?: string;
 }
 
-/**
- * Corebook 3.0 ITA (pp. 131, Abilità Vigore):
- * - Vigore (Sturdy): once per Scene (`!sturdyUsedThisScene`), if lethal damage
- *   (or OHKO) would reduce a Pokémon with currentHp >= 1 to 0 HP, it survives
- *   with 1 HP (ignored by Mold Breaker / Teravolt / Turboblaze).
- * - Focalnastro (Focus Sash): single-use from any currentHp >= 1; survives lethal
- *   damage (or OHKO) with 1 HP and is consumed.
- * - Bandana (Focus Band): from any currentHp >= 1, roll 1 d6 on lethal damage;
- *   on success (4-6) the Pokémon survives with 1 HP (not consumed).
- */
-export function resolveOneHpSurvival(
+function resolveOneHpSurvivalWithContext(
   defender: PokemonInstance,
-  _defenderSpecies: PokemonSpecies,
   incomingDamage: number,
-  _defenseMode: DefenseRuleMode,
+  battleCtx: BattleResolutionContext,
   options?: {
     attacker?: PokemonInstance | string;
-    itemsMap?: Record<string, ItemData>;
     rng?: () => number;
     isOhko?: boolean;
+    defenderFieldContext?: AbilityFieldContext;
+    attackerFieldContext?: AbilityFieldContext;
   },
 ): OneHpSurvivalResult {
   const safeDamage = Number.isFinite(incomingDamage)
@@ -3389,13 +3423,26 @@ export function resolveOneHpSurvival(
   const activeHeldItem = isHeldItemActive(defender)
     ? defender.heldItem
     : undefined;
-  const heldMeta = getHeldItemBattleMetadata(activeHeldItem, options?.itemsMap);
+  const heldMeta = getHeldItemBattleMetadata(
+    activeHeldItem,
+    battleCtx.itemsMap,
+  );
 
   if (isLethalHit) {
+    const defenderFieldCtx =
+      options?.defenderFieldContext ??
+      battleCtx.forSubject(defender, battleCtx.baseFieldContext);
+    const attackerFieldCtx =
+      options?.attackerFieldContext ??
+      (options?.attacker && typeof options.attacker === 'object'
+        ? battleCtx.forSubject(options.attacker)
+        : undefined);
     const effectiveDefenderAb = getDefenderEffectiveAbilityForAttack(
       options?.attacker,
       defender,
       'damage-immunity',
+      defenderFieldCtx,
+      attackerFieldCtx,
     );
     if (effectiveDefenderAb === 'sturdy' && !defender.sturdyUsedThisScene) {
       return {
@@ -3447,6 +3494,54 @@ export function resolveOneHpSurvival(
   };
 }
 
+/**
+ * Corebook 3.0 ITA (pp. 131, Abilità Vigore):
+ * - Vigore (Sturdy): once per Scene (`!sturdyUsedThisScene`), if lethal damage
+ *   (or OHKO) would reduce a Pokémon with currentHp >= 1 to 0 HP, it survives
+ *   with 1 HP (ignored by Mold Breaker / Teravolt / Turboblaze and Gas Reagente [p. 566]).
+ * - Focalnastro (Focus Sash): single-use from any currentHp >= 1; survives lethal
+ *   damage (or OHKO) with 1 HP and is consumed.
+ * - Bandana (Focus Band): from any currentHp >= 1, roll 1 d6 on lethal damage;
+ *   on success (4-6) the Pokémon survives with 1 HP (not consumed).
+ */
+export function resolveOneHpSurvival(
+  defender: PokemonInstance,
+  _defenderSpecies: PokemonSpecies,
+  incomingDamage: number,
+  _defenseMode: DefenseRuleMode,
+  options?: {
+    attacker?: PokemonInstance | string;
+    itemsMap?: Record<string, ItemData>;
+    rng?: () => number;
+    isOhko?: boolean;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
+    battleContext?: BattleResolutionContext;
+  },
+): OneHpSurvivalResult {
+  const battleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: options?.activePokemon,
+      fallbackActivePokemon: [
+        defender,
+        ...(options?.attacker && typeof options.attacker === 'object'
+          ? [options.attacker]
+          : []),
+      ],
+      fieldContext: options?.fieldContext,
+      itemsMap: options?.itemsMap,
+    });
+  return resolveOneHpSurvivalWithContext(defender, incomingDamage, battleCtx, {
+    attacker: options?.attacker,
+    rng: options?.rng,
+    isOhko: options?.isOhko,
+    defenderFieldContext: options?.fieldContext
+      ? battleCtx.forSubject(defender, options.fieldContext)
+      : undefined,
+  });
+}
+
 export function applyDamageToPokemon(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
@@ -3459,6 +3554,9 @@ export function applyDamageToPokemon(
     itemsMap?: Record<string, ItemData>;
     rng?: () => number;
     bypassSubstitute?: boolean;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
+    battleContext?: BattleResolutionContext;
   },
 ): {
   updatedPokemon: PokemonInstance;
@@ -3539,16 +3637,31 @@ export function applyDamageToPokemon(
     }
   }
 
-  const survival = resolveOneHpSurvival(
+  const applyBattleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: options?.activePokemon,
+      fallbackActivePokemon: [
+        workingPokemon,
+        ...(options?.attacker && typeof options.attacker === 'object'
+          ? [options.attacker]
+          : []),
+      ],
+      fieldContext: options?.fieldContext,
+      itemsMap: options?.itemsMap,
+    });
+
+  const survival = resolveOneHpSurvivalWithContext(
     workingPokemon,
-    species,
     remainingDamage,
-    defenseMode,
+    applyBattleCtx,
     {
       attacker: options?.attacker,
-      itemsMap: options?.itemsMap,
       rng: options?.rng,
       isOhko: options?.isOhko,
+      defenderFieldContext: options?.fieldContext
+        ? applyBattleCtx.forSubject(workingPokemon, options.fieldContext)
+        : undefined,
     },
   );
   const nextHp = survival.resultingHp;
@@ -3674,6 +3787,9 @@ export interface MoveRecoilInput {
   damageResult: Pick<DamageRollResult, 'rolledSuccesses' | 'breakdown'>;
   attacker: PokemonInstance;
   rng?: () => number;
+  fieldContext?: AbilityFieldContext;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  battleContext?: BattleResolutionContext;
 }
 
 export interface MoveRecoilResult {
@@ -3723,7 +3839,17 @@ export function resolveMoveRecoilDamage(
     };
   }
 
-  if (isImmuneToIndirectDamage(attacker)) {
+  const recoilBattleCtx =
+    input.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: input.activePokemon,
+      fieldContext: input.fieldContext,
+    });
+  const attackerFieldCtx = recoilBattleCtx.forSubject(
+    attacker,
+    input.fieldContext ?? recoilBattleCtx.baseFieldContext,
+  );
+  if (isImmuneToIndirectDamage(attacker, attackerFieldCtx)) {
     return {
       triggered: true,
       blockedByMagicGuard: true,
@@ -3796,9 +3922,27 @@ export function resolveMultiHitAttack(
   const accumulatedDefenderStatBoosts: Partial<StatModifiers> = {};
   const accumulatedDefenderBoostChannels: DetailedStatModifiers = {};
   let anyDefenderStatBoostStacking = false;
+  const multiHitBattleCtx = createBattleResolutionContext({
+    activePokemon: baseDmgInput.activePokemon,
+    fallbackActivePokemon: [baseDmgInput.attacker, baseDmgInput.defender],
+    fieldContext: baseDmgInput.fieldContext,
+    itemsMap: baseDmgInput.itemsMap,
+    weather: baseDmgInput.weather,
+    terrain: baseDmgInput.terrain,
+    envChallenge: baseDmgInput.envChallenge,
+    attackerTransform: baseDmgInput.attackerTransform,
+    defenderTransform: baseDmgInput.defenderTransform,
+    masterOverride: baseDmgInput.masterOverride,
+  });
+  const multiHitAttackerFieldCtx = multiHitBattleCtx.forSubject(
+    baseDmgInput.attacker,
+    baseDmgInput.fieldContext,
+  );
   const bypassSubstitute = doesMoveBypassSubstitute(
     baseDmgInput.move,
     baseDmgInput.attacker,
+    undefined,
+    multiHitAttackerFieldCtx,
   );
 
   for (let i = 0; i < maxHits; i++) {
@@ -3920,6 +4064,7 @@ export function resolveMultiHitAttack(
             ? false
             : baseDmgInput.move.isLethal || Boolean(dmg.applyLethalDamage),
         isOhko: dmg.breakdown.isOhko,
+        battleContext: multiHitBattleCtx,
       },
     );
     currentDefender = applied.updatedPokemon;
@@ -3993,6 +4138,11 @@ export function resolveMultiHitAttack(
       damageResult: dmg,
       attacker: currentAttacker,
       rng,
+      battleContext: multiHitBattleCtx,
+      fieldContext: multiHitBattleCtx.forSubject(
+        currentAttacker,
+        baseDmgInput.fieldContext,
+      ),
     });
     if (moveRecoil.recoilDamage > 0) {
       currentAttacker = {
@@ -4046,7 +4196,20 @@ export function resolveMultiHitAttack(
           currentAttacker,
           baseDmgInput.attackerSpecies,
           contactStatusRes.attackerStatus,
-          { sourcePokemon: currentDefender, itemsMap: baseDmgInput.itemsMap },
+          {
+            sourcePokemon: currentDefender,
+            attackerAbility: currentDefender,
+            itemsMap: baseDmgInput.itemsMap,
+            terrain: baseDmgInput.terrain,
+            weather: baseDmgInput.weather,
+            activeTransform: baseDmgInput.attackerTransform,
+            masterOverride: baseDmgInput.masterOverride,
+            fieldContext: multiHitBattleCtx.forSubject(
+              currentAttacker,
+              baseDmgInput.fieldContext,
+            ),
+            battleContext: multiHitBattleCtx,
+          },
         );
         if (!stRes.blockedReason) {
           currentAttacker = stRes.updatedPokemon;
@@ -4057,7 +4220,17 @@ export function resolveMultiHitAttack(
           currentDefender,
           baseDmgInput.defenderSpecies,
           contactStatusRes.defenderStatus,
-          { sourcePokemon: currentAttacker, itemsMap: baseDmgInput.itemsMap },
+          {
+            sourcePokemon: currentAttacker,
+            attackerAbility: currentAttacker,
+            itemsMap: baseDmgInput.itemsMap,
+            terrain: baseDmgInput.terrain,
+            weather: baseDmgInput.weather,
+            activeTransform: baseDmgInput.defenderTransform,
+            masterOverride: baseDmgInput.masterOverride,
+            fieldContext: multiHitBattleCtx.forSubject(currentDefender),
+            battleContext: multiHitBattleCtx,
+          },
         );
         if (!stRes.blockedReason) {
           currentDefender = stRes.updatedPokemon;
@@ -4141,25 +4314,16 @@ export interface EntryHazardSwitchResult {
   events: string[];
 }
 
-/** Resolves Entry Hazards on switch-in (Corebook 3.0), respecting Heavy-Duty Boots & Levitate/Flying. */
-export function resolveEntryHazardsOnSwitch(
+function resolveEntryHazardsWithContext(
   pokemon: PokemonInstance,
   species: PokemonSpecies,
   hazards: EntryHazardId[],
   typeChart: TypeChart,
-  _defenseMode: DefenseRuleMode = 'videogame',
-  options?: {
-    rng?: () => number;
-    itemsMap?: Record<string, ItemData>;
-    activeTransform?: ActiveTransformation;
-    terrain?: TerrainId;
-    envChallenge?: EnvChallengeId;
-    fieldContext?: AbilityFieldContext;
-    masterOverride?: boolean;
-  },
+  battleCtx: BattleResolutionContext,
+  rng?: () => number,
 ): EntryHazardSwitchResult {
   if (
-    (hazards.length === 0 && options?.envChallenge !== 'minefield') ||
+    (hazards.length === 0 && battleCtx.envChallenge !== 'minefield') ||
     pokemon.currentHp <= 0
   ) {
     return {
@@ -4174,7 +4338,7 @@ export function resolveEntryHazardsOnSwitch(
   const itemActive = isHeldItemActive(pokemon) && !pokemon.itemConsumedInBattle;
   const activeHeldItem = itemActive ? pokemon.heldItem : undefined;
   const held = activeHeldItem
-    ? getHeldItemEffect(activeHeldItem, options?.itemsMap)
+    ? getHeldItemEffect(activeHeldItem, battleCtx.itemsMap)
     : undefined;
   if (held?.heavyDutyBoots) {
     return {
@@ -4188,23 +4352,29 @@ export function resolveEntryHazardsOnSwitch(
     };
   }
 
+  const activeTransform = battleCtx.activeTransform ?? undefined;
   const effectiveTypes: PokemonType[] =
-    options?.activeTransform?.kind === 'terastallize' &&
-    options.activeTransform.teraType
-      ? [options.activeTransform.teraType]
+    activeTransform?.kind === 'terastallize' && activeTransform.teraType
+      ? [activeTransform.teraType]
       : species.types;
   const effectiveSpecies: PokemonSpecies =
     effectiveTypes === species.types
       ? species
       : { ...species, types: effectiveTypes as PokemonSpecies['types'] };
 
+  const resolvedFieldCtx = battleCtx.forSubject(
+    pokemon,
+    battleCtx.baseFieldContext,
+  );
   const isAirborne = !isPokemonGrounded(pokemon, effectiveTypes, {
-    activeTransform: options?.activeTransform,
-    itemsMap: options?.itemsMap,
-    fieldContext: options?.fieldContext,
+    activeTransform,
+    itemsMap: battleCtx.itemsMap,
+    fieldContext: resolvedFieldCtx,
   });
-  const immuneToHazardDamage =
-    isImmuneToIndirectDamage(pokemon) || hasAbility(pokemon, 'magidifesa');
+  const isMagicGuard = isImmuneToIndirectDamage(pokemon, resolvedFieldCtx);
+  const isWonderGuard =
+    getEffectiveAbilityId(pokemon, resolvedFieldCtx) === 'magidifesa';
+  const immuneToHazardDamage = isMagicGuard || isWonderGuard;
 
   let current: PokemonInstance = { ...pokemon };
   let totalDamage = 0;
@@ -4219,7 +4389,7 @@ export function resolveEntryHazardsOnSwitch(
       if (immuneToHazardDamage) {
         events.push(
           `${pokemon.nickname} ignora il danno di Levitoroccia (${
-            isImmuneToIndirectDamage(pokemon) ? 'Magicscudo' : 'Magidifesa'
+            isMagicGuard ? 'Magicscudo' : 'Magidifesa'
           }).`,
         );
         continue;
@@ -4228,7 +4398,7 @@ export function resolveEntryHazardsOnSwitch(
         'Rock',
         effectiveTypes,
         typeChart,
-        getEffectiveAbilityId(current),
+        getEffectiveAbilityId(current, resolvedFieldCtx),
         activeHeldItem,
       );
       // Corebook 3.0 (P1-D09): Levitoroccia può essere ridotta a 0 danni in caso di resistenza alla Roccia
@@ -4253,7 +4423,7 @@ export function resolveEntryHazardsOnSwitch(
       if (immuneToHazardDamage) {
         events.push(
           `${pokemon.nickname} ignora il danno di Punte (${
-            isImmuneToIndirectDamage(pokemon) ? 'Magicscudo' : 'Magidifesa'
+            isMagicGuard ? 'Magicscudo' : 'Magidifesa'
           }).`,
         );
         continue;
@@ -4270,14 +4440,18 @@ export function resolveEntryHazardsOnSwitch(
       // Corebook 3.0 (P1-D09): nessuno strato cumulabile e nessuna rimozione da parte dei tipo Veleno.
       // Chi entra subisce Avvelenamento (poison) + 1 Dado Opportunità: se esce 6, subisce Intossicazione (badlyPoisoned).
       processedToxicSpikes = true;
-      const chance = rollChanceDice(1, options?.rng ?? Math.random);
+      const chance = rollChanceDice(1, rng ?? Math.random);
       const targetStatus: StatusAilmentId = chance.triggered
         ? 'badlyPoisoned'
         : 'poison';
       const st = inflictStatus(current, effectiveSpecies, targetStatus, {
-        activeTransform: options?.activeTransform,
-        terrain: options?.terrain,
-        masterOverride: options?.masterOverride,
+        activeTransform,
+        terrain: battleCtx.terrain,
+        weather: battleCtx.weather,
+        itemsMap: battleCtx.itemsMap,
+        fieldContext: resolvedFieldCtx,
+        masterOverride: battleCtx.masterOverride,
+        battleContext: battleCtx,
       });
       if (st.appliedId) {
         current = st.updatedPokemon;
@@ -4288,7 +4462,7 @@ export function resolveEntryHazardsOnSwitch(
             : `${pokemon.nickname} viene avvelenato da Fielepunte.`,
         );
         if (current.currentHp <= 0) break;
-      } else if (st.blockedReason && options?.terrain === 'misty') {
+      } else if (st.blockedReason && battleCtx.terrain === 'misty') {
         events.push(st.blockedReason);
       }
     } else if (hz === 'sticky-web' && !isAirborne) {
@@ -4297,6 +4471,7 @@ export function resolveEntryHazardsOnSwitch(
         stat: 'dexterity',
         delta: -1,
         isSelfInflicted: false,
+        fieldContext: resolvedFieldCtx,
       });
       if (webRes.blocked) {
         events.push(
@@ -4313,15 +4488,16 @@ export function resolveEntryHazardsOnSwitch(
     }
   }
 
-  if (options?.envChallenge === 'minefield' && current.currentHp > 0) {
+  if (battleCtx.envChallenge === 'minefield' && current.currentHp > 0) {
     const mineRes = getEnvChallengeEntryDamage(
-      options.envChallenge,
+      battleCtx.envChallenge,
       current,
       effectiveTypes,
       {
-        itemsMap: options.itemsMap,
-        fieldContext: options.fieldContext,
-        masterOverride: options.masterOverride,
+        itemsMap: battleCtx.itemsMap,
+        fieldContext: resolvedFieldCtx,
+        masterOverride: battleCtx.masterOverride,
+        battleContext: battleCtx,
       },
     );
     if (mineRes.damage > 0) {
@@ -4344,6 +4520,48 @@ export function resolveEntryHazardsOnSwitch(
     clearedToxicSpikes: false,
     events,
   };
+}
+
+/** Resolves Entry Hazards on switch-in (Corebook 3.0), respecting Heavy-Duty Boots & Levitate/Flying. */
+export function resolveEntryHazardsOnSwitch(
+  pokemon: PokemonInstance,
+  species: PokemonSpecies,
+  hazards: EntryHazardId[],
+  typeChart: TypeChart,
+  _defenseMode: DefenseRuleMode = 'videogame',
+  options?: {
+    rng?: () => number;
+    itemsMap?: Record<string, ItemData>;
+    activeTransform?: ActiveTransformation;
+    terrain?: TerrainId;
+    weather?: WeatherId;
+    envChallenge?: EnvChallengeId;
+    fieldContext?: AbilityFieldContext;
+    activePokemon?: readonly (PokemonInstance | null | undefined)[];
+    masterOverride?: boolean;
+    battleContext?: BattleResolutionContext;
+  },
+): EntryHazardSwitchResult {
+  const battleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      activePokemon: options?.activePokemon,
+      fieldContext: options?.fieldContext,
+      itemsMap: options?.itemsMap,
+      weather: options?.weather,
+      terrain: options?.terrain,
+      envChallenge: options?.envChallenge,
+      activeTransform: options?.activeTransform,
+      masterOverride: options?.masterOverride,
+    });
+  return resolveEntryHazardsWithContext(
+    pokemon,
+    species,
+    hazards,
+    typeChart,
+    battleCtx,
+    options?.rng,
+  );
 }
 
 /**
@@ -5509,7 +5727,19 @@ export function resolvePostMoveEffects(
     }
   }
 
-  const bypassesSub = doesMoveBypassSubstitute(move, attacker);
+  const postMoveAttackerFieldCtx = resolvePokemonFieldContext({
+    subject: attacker,
+    activePokemon: postMoveActivePokemon,
+    weather,
+    itemsMap,
+    masterOverride: input.masterOverride,
+  }).fieldContext;
+  const bypassesSub = doesMoveBypassSubstitute(
+    move,
+    attacker,
+    undefined,
+    postMoveAttackerFieldCtx,
+  );
   const defenderHasSub = Boolean(defender && (defender.substituteHp ?? 0) > 0);
   const targetsDefenderDirectly =
     applyFlinchToDefender ||

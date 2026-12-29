@@ -1,7 +1,9 @@
 import {
   checkStatusImmunityByAbility,
+  createBattleResolutionContext,
   isImmuneToIndirectDamage,
   type AbilityFieldContext,
+  type BattleResolutionContext,
 } from './abilities';
 import { rollChanceDice, rollDicePool } from './dice';
 import {
@@ -389,13 +391,28 @@ export function getEnvChallengeEntryDamage(
     itemsMap?: Record<string, ItemData>;
     fieldContext?: AbilityFieldContext;
     masterOverride?: boolean;
+    battleContext?: BattleResolutionContext;
   },
 ): { damage: number; eventIt?: string } {
+  const battleCtx =
+    options?.battleContext ??
+    createBattleResolutionContext({
+      envChallenge,
+      itemsMap: options?.itemsMap,
+      fieldContext: options?.fieldContext,
+      masterOverride: options?.masterOverride,
+    });
+  const resolvedFieldContext = battleCtx.forSubject(
+    pokemon,
+    options?.fieldContext ?? battleCtx.baseFieldContext,
+  );
+  const effectiveMasterOverride =
+    options?.masterOverride ?? battleCtx.masterOverride;
   if (
-    options?.masterOverride ||
+    effectiveMasterOverride ||
     envChallenge !== 'minefield' ||
     pokemon.currentHp <= 0 ||
-    isImmuneToIndirectDamage(pokemon)
+    isImmuneToIndirectDamage(pokemon, resolvedFieldContext)
   ) {
     return { damage: 0 };
   }
@@ -404,8 +421,8 @@ export function getEnvChallengeEntryDamage(
     isPokemonGroundedForEnv(
       effectiveTypes,
       pokemon,
-      options?.itemsMap,
-      options?.fieldContext,
+      options?.itemsMap ?? battleCtx.itemsMap,
+      resolvedFieldContext,
     );
   if (!grounded) {
     return { damage: 0 };

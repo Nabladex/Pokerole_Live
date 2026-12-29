@@ -11,9 +11,11 @@ import type {
   WeatherId,
 } from '../types';
 import {
+  createBattleResolutionContext,
   getEffectiveAbilityId,
   resolveStatChangeWithAbilities,
   type AbilityFieldContext,
+  type BattleResolutionContext,
 } from './abilities';
 import { resolveCrescitaStatDelta } from './arenaActionRules';
 import {
@@ -151,6 +153,7 @@ export interface TargetSubstituteProtectionParams {
   move?: MoveData | null;
   attacker?: PokemonInstance | null;
   bypassSubstitute?: boolean;
+  fieldContext?: AbilityFieldContext;
 }
 
 /**
@@ -161,7 +164,7 @@ export interface TargetSubstituteProtectionParams {
 export function isTargetProtectedBySubstitute(
   params: TargetSubstituteProtectionParams,
 ): boolean {
-  const { target, move, attacker, bypassSubstitute } = params;
+  const { target, move, attacker, bypassSubstitute, fieldContext } = params;
   if ((target.substituteHp ?? 0) <= 0) return false;
   const bypass =
     bypassSubstitute !== undefined
@@ -170,7 +173,8 @@ export function isTargetProtectedBySubstitute(
         ? doesMoveBypassSubstitute(
             move,
             attacker ?? undefined,
-            attacker ? getEffectiveAbilityId(attacker) : undefined,
+            attacker ? getEffectiveAbilityId(attacker, fieldContext) : undefined,
+            fieldContext,
           )
         : false;
   return !bypass;
@@ -277,6 +281,7 @@ export function resolveTargetSecondaryEffects(
     move,
     attacker: nextAttacker,
     bypassSubstitute,
+    fieldContext,
   });
 
   const blockedBySubstitute = {
@@ -742,6 +747,8 @@ export interface ResolveClashContactEffectsInput {
   masterOverride?: boolean;
   itemsMap?: Record<string, ItemData>;
   fieldContext?: AbilityFieldContext;
+  activePokemon?: readonly (PokemonInstance | null | undefined)[];
+  battleContext?: BattleResolutionContext;
 }
 
 export interface ResolveClashContactEffectsResult {
@@ -751,8 +758,10 @@ export interface ResolveClashContactEffectsResult {
 }
 
 /**
- * Resolves contact status abilities (e.g. Statico, Corpodifuoco, Velenopunto,
- * Velentocco) when a Clash damage hit connects (`actualDamage > 0`).
+ * Resolves contact status abilities and contact items (e.g. Statico, Corpodifuoco,
+ * Velenopunto, Velentocco, Smorzaurti, Destincomune, Vischiopunta) when a Clash
+ * damage hit connects (`actualDamage > 0`), honoring active Tera types [p. 624]
+ * and full battlefield context.
  */
 export function resolveClashContactEffects(
   input: ResolveClashContactEffectsInput,
@@ -770,6 +779,7 @@ export function resolveClashContactEffects(
     masterOverride,
     itemsMap,
     fieldContext,
+    activePokemon,
   } = input;
   let updatedAttacker = input.attacker;
   let updatedDefender = input.defender;
@@ -778,12 +788,48 @@ export function resolveClashContactEffects(
     return { updatedAttacker, updatedDefender, logs: [] };
   }
 
+  const battleCtx =
+    input.battleContext ??
+    createBattleResolutionContext({
+      activePokemon,
+      fallbackActivePokemon: [updatedAttacker, updatedDefender],
+      fieldContext,
+      itemsMap,
+      weather,
+      terrain,
+      attackerTransform,
+      defenderTransform,
+      masterOverride,
+    });
+
+  const effectiveAttackerTransform =
+    attackerTransform ?? battleCtx.attackerTransform ?? undefined;
+  const effectiveDefenderTransform =
+    defenderTransform ?? battleCtx.defenderTransform ?? undefined;
+  const effectiveAttackerTypes =
+    effectiveAttackerTransform?.kind === 'terastallize' &&
+    effectiveAttackerTransform.teraType
+      ? [effectiveAttackerTransform.teraType]
+      : attackerSpecies.types;
+  const effectiveDefenderTypes =
+    effectiveDefenderTransform?.kind === 'terastallize' &&
+    effectiveDefenderTransform.teraType
+      ? [effectiveDefenderTransform.teraType]
+      : defenderSpecies.types;
+
+  const baseFieldCtx = fieldContext ?? battleCtx.baseFieldContext;
   const contactRes = resolveContactStatusAbilities({
     move,
     attacker: updatedAttacker,
     defender: updatedDefender,
-    attackerTypes: attackerSpecies.types,
-    defenderTypes: defenderSpecies.types,
+    attackerTypes: effectiveAttackerTypes,
+    defenderTypes: effectiveDefenderTypes,
+    itemsMap: battleCtx.itemsMap,
+    fieldContext: baseFieldCtx,
+    activePokemon: battleCtx.activePokemon,
+    weather: battleCtx.weather,
+    masterOverride: battleCtx.masterOverride,
+    battleContext: battleCtx,
     ...(rng ? { rng } : {}),
   });
 
@@ -791,20 +837,38 @@ export function resolveClashContactEffects(
     return { updatedAttacker, updatedDefender, logs: [] };
   }
 
+  // Apply Vischiopunta (Sticky Barb) item transfers [p. 133] before status application
+  if (contactRes.updatedAttacker) {
+    updatedAttacker = contactRes.updatedAttacker;
+  }
+  if (contactRes.updatedDefender) {
+    updatedDefender = contactRes.updatedDefender;
+  }
+
+  const attackerInflictFieldCtx = battleCtx.forSubject(
+    updatedAttacker,
+    baseFieldCtx,
+  );
+  const defenderInflictFieldCtx = battleCtx.forSubject(
+    updatedDefender,
+    baseFieldCtx,
+  );
+
   if (contactRes.attackerStatus) {
     const stRes = inflictStatus(
       updatedAttacker,
       attackerSpecies,
       contactRes.attackerStatus,
       {
-        terrain,
-        weather: weather ?? fieldContext?.weather,
-        activeTransform: attackerTransform ?? undefined,
+        terrain: battleCtx.terrain,
+        weather: battleCtx.weather,
+        activeTransform: effectiveAttackerTransform,
         attackerAbility: updatedDefender,
         sourcePokemon: updatedDefender,
-        masterOverride,
-        itemsMap,
-        fieldContext,
+        masterOverride: battleCtx.masterOverride,
+        itemsMap: battleCtx.itemsMap,
+        fieldContext: attackerInflictFieldCtx,
+        battleContext: battleCtx,
       },
     );
     if (!stRes.blockedReason) {
@@ -817,14 +881,15 @@ export function resolveClashContactEffects(
       defenderSpecies,
       contactRes.defenderStatus,
       {
-        terrain,
-        weather: weather ?? fieldContext?.weather,
-        activeTransform: defenderTransform ?? undefined,
+        terrain: battleCtx.terrain,
+        weather: battleCtx.weather,
+        activeTransform: effectiveDefenderTransform,
         attackerAbility: updatedAttacker,
         sourcePokemon: updatedAttacker,
-        masterOverride,
-        itemsMap,
-        fieldContext,
+        masterOverride: battleCtx.masterOverride,
+        itemsMap: battleCtx.itemsMap,
+        fieldContext: defenderInflictFieldCtx,
+        battleContext: battleCtx,
       },
     );
     if (!stRes.blockedReason) {
