@@ -17,6 +17,7 @@ export const journalEnMessages: Record<JournalTranslationKey, string> = {
   "journal.objectivesCompletedMany": "{count} completed",
   "journal.entriesAriaLabel": "Journal entries",
   "journal.entriesTitle": "Journal Entries ({count})",
+  "journal.loadMore": "Show +{step} more ({remaining} remaining)",
   "journal.category.note": "Note",
   "journal.category.recap": "Recap",
   "journal.category.npc": "NPC",

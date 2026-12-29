@@ -527,6 +527,7 @@ export const masterItMessages = {
   "master.scene.journal.clearSearchAria": "Pulisci ricerca",
   "master.scene.journal.noMatches": "Nessuna voce corrisponde ai filtri attivi.",
   "master.scene.journal.showAllBtn": "Mostra tutte le voci",
+  "master.scene.journal.loadMore": "Mostra altri +{step} (rimanenti: {remaining})",
   "master.scene.journal.editTitlePlaceholder": "Titolo voce diario",
   "master.scene.journal.editTitleAria": "Modifica titolo voce diario",
   "master.scene.journal.editCategoryAria": "Modifica categoria voce diario",

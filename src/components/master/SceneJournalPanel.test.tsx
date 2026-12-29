@@ -657,6 +657,192 @@ describe('SceneJournalPanel inline editing and category filter bar', () => {
       formatLocalizedDate(SAMPLE_ENTRIES[0]!.updatedAt, undefined, 'it'),
     );
   });
+
+  it('paginates large journals, expands via Show more, resets pagination on filter/search changes, and localizes loadMore', () => {
+    const largeEntries: CampaignJournalEntry[] = Array.from(
+      { length: 45 },
+      (_, idx) => ({
+        id: `m-bulk-${idx + 1}`,
+        title: `Cronaca #${String(idx + 1).padStart(2, '0')}`,
+        body: `Appunto di sessione ${idx + 1}.`,
+        category: idx < 25 ? 'note' : 'quest',
+        updatedAt: 1700000000000 + idx * 1000,
+      }),
+    );
+
+    activeDom = createDomHarness();
+    activeDom.render(
+      <SceneJournalPanel
+        {...makeProps({ activeCampaignJournal: makeJournalState(largeEntries) })}
+      />,
+    );
+
+    const countEntryItems = () =>
+      findAllElements(activeDom!.container, (el) => el.tagName === 'LI').length;
+    const findLoadMoreBtn = () =>
+      findAllElements(
+        activeDom!.container,
+        (el) =>
+          el.tagName === 'BUTTON' &&
+          (el.textContent.includes('Mostra altri +') ||
+            el.textContent.includes('Show +')),
+      )[0];
+
+    expect(countEntryItems()).toBe(20);
+    expect(activeDom.container.textContent).toContain('Voci del Diario (45)');
+    expect(activeDom.container.textContent).toContain('Tutte (45)');
+    expect(activeDom.container.textContent).toContain('Nota (25)');
+    expect(activeDom.container.textContent).toContain('Quest (20)');
+    expect(activeDom.container.textContent).toContain('Cronaca #01');
+    expect(activeDom.container.textContent).not.toContain('Cronaca #21');
+
+    const loadMore1 = findLoadMoreBtn();
+    expect(loadMore1?.textContent.trim()).toBe(
+      'Mostra altri +20 (rimanenti: 25)',
+    );
+
+    clickElement(loadMore1!);
+    expect(countEntryItems()).toBe(40);
+    expect(activeDom.container.textContent).toContain('Cronaca #40');
+    expect(activeDom.container.textContent).not.toContain('Cronaca #41');
+
+    const loadMore2 = findLoadMoreBtn();
+    expect(loadMore2?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    clickElement(loadMore2!);
+    expect(countEntryItems()).toBe(45);
+    expect(findLoadMoreBtn()).toBeUndefined();
+
+    // Category filter resets visibleCount to 20 while filteredCount badge stays at 25 of 45
+    const notePill = findAllElements(
+      activeDom.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Nota (25)',
+    )[0];
+    expect(notePill).toBeDefined();
+    clickElement(notePill!);
+
+    expect(countEntryItems()).toBe(20);
+    expect(activeDom.container.textContent).toContain('25 di 45');
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    // Expand to 25 then type search query -> resets back to 20
+    clickElement(findLoadMoreBtn()!);
+    expect(countEntryItems()).toBe(25);
+
+    const searchInput = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'INPUT' &&
+        el.getAttribute('aria-label') === 'Cerca nelle voci del diario',
+    )[0];
+    expect(searchInput).toBeDefined();
+    changeInputValue(searchInput!, 'Cronaca');
+    expect(countEntryItems()).toBe(20);
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    // Verify English loadMore label
+    act(() => {
+      setEnMessagesForTests(enMessages);
+      setLanguage('en');
+    });
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Show +5 more (5 remaining)',
+    );
+  });
+
+  it('preserves inline editing on entries revealed after Show more expansion across unrelated prop updates', async () => {
+    const handleUpdateJournalEntry = vi.fn(async () => true);
+    const largeEntries: CampaignJournalEntry[] = Array.from(
+      { length: 25 },
+      (_, idx) => ({
+        id: `exp-${idx + 1}`,
+        title: `Voce Espansa #${idx + 1}`,
+        body: `Corpo voce ${idx + 1}`,
+        category: 'recap',
+        updatedAt: 1700000000000 + idx * 1000,
+      }),
+    );
+    const journalState = makeJournalState(largeEntries);
+
+    activeDom = createDomHarness();
+    activeDom.render(
+      <SceneJournalPanel
+        {...makeProps({
+          activeCampaignJournal: journalState,
+          handleUpdateJournalEntry,
+        })}
+      />,
+    );
+
+    // Entry #22 is initially hidden behind pagination
+    expect(activeDom.container.textContent).not.toContain('Voce Espansa #22');
+
+    const loadMoreBtn = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.includes('Mostra altri +'),
+    )[0];
+    expect(loadMoreBtn).toBeDefined();
+    clickElement(loadMoreBtn!);
+
+    // Open inline editor on revealed entry #22
+    const editBtn22 = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'BUTTON' &&
+        el.getAttribute('aria-label') === 'Modifica voce Voce Espansa #22',
+    )[0];
+    expect(editBtn22).toBeDefined();
+    clickElement(editBtn22!);
+
+    const editTitle = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'INPUT' &&
+        el.getAttribute('aria-label') === 'Modifica titolo voce diario',
+    )[0]!;
+    changeInputValue(editTitle, 'Voce Espansa #22 (Modificata)');
+
+    // Re-render with unrelated MasterTab form draft updates
+    activeDom.render(
+      <SceneJournalPanel
+        {...makeProps({
+          activeCampaignJournal: journalState,
+          handleUpdateJournalEntry,
+          newEntryTitle: 'Bozza non correlata',
+          pinnedDraft: 'Nuova bacheca bozza',
+        })}
+      />,
+    );
+
+    const stillOpenTitle = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'INPUT' &&
+        el.getAttribute('aria-label') === 'Modifica titolo voce diario',
+    )[0];
+    expect(stillOpenTitle?.value).toBe('Voce Espansa #22 (Modificata)');
+
+    const saveBtn = findAllElements(
+      activeDom.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Salva',
+    )[0];
+    expect(saveBtn).toBeDefined();
+    await clickElementAsync(saveBtn!);
+
+    expect(handleUpdateJournalEntry).toHaveBeenCalledTimes(1);
+    expect(handleUpdateJournalEntry).toHaveBeenCalledWith('exp-22', {
+      title: 'Voce Espansa #22 (Modificata)',
+      category: 'recap',
+      body: 'Corpo voce 22',
+    });
+  });
 });
 
 describe('useMasterTabController.handleUpdateJournalEntry', () => {

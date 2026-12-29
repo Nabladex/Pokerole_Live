@@ -15,6 +15,7 @@ export const journalItMessages = {
   "journal.objectivesCompletedMany": "{count} completati",
   "journal.entriesAriaLabel": "Voci del diario",
   "journal.entriesTitle": "Voci del Diario ({count})",
+  "journal.loadMore": "Mostra altri +{step} (rimanenti: {remaining})",
   "journal.category.note": "Nota",
   "journal.category.recap": "Recap",
   "journal.category.npc": "PNG",

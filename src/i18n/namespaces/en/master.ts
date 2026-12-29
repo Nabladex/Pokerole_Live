@@ -529,6 +529,7 @@ export const masterEnMessages: Record<MasterTranslationKey, string> = {
   "master.scene.journal.clearSearchAria": "Clear search",
   "master.scene.journal.noMatches": "No entries match the active filters.",
   "master.scene.journal.showAllBtn": "Show all entries",
+  "master.scene.journal.loadMore": "Show +{step} more ({remaining} remaining)",
   "master.scene.journal.editTitlePlaceholder": "Journal entry title",
   "master.scene.journal.editTitleAria": "Edit journal entry title",
   "master.scene.journal.editCategoryAria": "Edit journal entry category",
