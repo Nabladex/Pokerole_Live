@@ -12,6 +12,7 @@ import teamTabSource from './TeamTab.tsx?raw';
 import trainerDialogSource from './TrainerDialog.tsx?raw';
 import useArenaDerivedStateSource from './arena/useArenaDerivedState.ts?raw';
 import useMasterTabControllerSource from './master/useMasterTabController.ts?raw';
+import sceneJournalPanelSource from './master/SceneJournalPanel.tsx?raw';
 import wildSavedPanelSource from './master/WildSavedPanel.tsx?raw';
 import useTeamTabControllerSource from './team/useTeamTabController.ts?raw';
 import type { GameData } from '../hooks/useGameData';
@@ -257,6 +258,49 @@ describe('Narrow roomDoc subscriptions, lazy dialog mounting, and memoized norma
     );
     expect(useMasterTabControllerSource).toMatch(
       /const\s+effectiveTickTargetIds\s*=\s*useMemo\(/,
+    );
+  });
+
+  it('memoizes journal derivations and uses deferred search with paginated visibleEntries in CampaignJournalDialog and SceneJournalPanel', () => {
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+journal\s*=\s*useMemo\(/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+activeObjectives\s*=\s*useMemo\(/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+completedObjectives\s*=\s*useMemo\(/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+categoryCounts\s*=\s*useMemo\(/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+categoryLabels\s*=\s*useMemo/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+deferredSearchQuery\s*=\s*useDeferredValue\(searchQuery\)/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+filteredEntries\s*=\s*useMemo\(/,
+    );
+    expect(campaignJournalDialogSource).toMatch(
+      /const\s+visibleEntries\s*=\s*useMemo\(/,
+    );
+
+    expect(sceneJournalPanelSource).toMatch(
+      /const\s+categoryCounts\s*=\s*useMemo\(/,
+    );
+    expect(sceneJournalPanelSource).toMatch(
+      /const\s+categoryLabels\s*=\s*useMemo/,
+    );
+    expect(sceneJournalPanelSource).toMatch(
+      /const\s+deferredSearchQuery\s*=\s*useDeferredValue\(searchQuery\)/,
+    );
+    expect(sceneJournalPanelSource).toMatch(
+      /const\s+filteredEntries\s*=\s*useMemo\(/,
+    );
+    expect(sceneJournalPanelSource).toMatch(
+      /const\s+visibleEntries\s*=\s*useMemo\(/,
     );
   });
 

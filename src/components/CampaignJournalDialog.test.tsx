@@ -1,7 +1,13 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resetLanguageStoreForTests, setLanguage } from '../i18n';
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../i18n';
+import { enMessages } from '../i18n/en';
 import { useGameStore } from '../store/useGameStore';
 import { useRoomStore } from '../store/useRoomStore';
 import type { CampaignJournalEntry } from '../types';
@@ -299,6 +305,8 @@ let activeDom: MountedDom | null = null;
 afterEach(() => {
   activeDom?.unmount();
   activeDom = null;
+  resetLanguageStoreForTests();
+  resetEnMessagesForTests();
   vi.restoreAllMocks();
 });
 
@@ -377,5 +385,120 @@ describe('CampaignJournalDialog category filter bar and read-only view', () => {
 
     expect(activeDom.container.textContent).toContain('Riassunto Sessione 4');
     expect(activeDom.container.textContent).toContain('Bosco Smeraldo');
+  });
+
+  it('paginates large journals, expands via Show more, resets pagination on filter/search changes, and localizes the loadMore button', () => {
+    const largeEntries: CampaignJournalEntry[] = Array.from(
+      { length: 45 },
+      (_, idx) => ({
+        id: `bulk-${idx + 1}`,
+        title: `Voce #${String(idx + 1).padStart(2, '0')}`,
+        body: `Dettaglio cronaca numero ${idx + 1}.`,
+        category: idx < 25 ? 'note' : 'quest',
+        updatedAt: 1700000000000 + idx * 1000,
+      }),
+    );
+
+    useRoomStore.setState({
+      roomCode: 'ROOM42',
+      status: 'connected',
+      role: 'player',
+      roomDoc: {
+        campaignJournal: {
+          pinnedSummary: 'Bacheca estesa',
+          objectives: [],
+          entries: largeEntries,
+          updatedAt: 1700000045000,
+        },
+      } as never,
+    });
+    useGameStore.setState({ uiRole: 'player' });
+
+    activeDom = createDomHarness();
+    activeDom.render(<CampaignJournalDialog open={true} onClose={vi.fn()} />);
+
+    const countArticles = () =>
+      findAllElements(activeDom!.container, (el) => el.tagName === 'ARTICLE')
+        .length;
+    const findLoadMoreBtn = () =>
+      findAllElements(
+        activeDom!.container,
+        (el) =>
+          el.tagName === 'BUTTON' &&
+          (el.textContent.includes('Mostra altri +') ||
+            el.textContent.includes('Show +')),
+      )[0];
+
+    // Initial page renders 20 cards while totals stay bound to full 45 entries
+    expect(countArticles()).toBe(20);
+    expect(activeDom.container.textContent).toContain('Voci del Diario (45)');
+    expect(activeDom.container.textContent).toContain('Tutte (45)');
+    expect(activeDom.container.textContent).toContain('Nota (25)');
+    expect(activeDom.container.textContent).toContain('Quest (20)');
+    expect(activeDom.container.textContent).toContain('Voce #01');
+    expect(activeDom.container.textContent).not.toContain('Voce #21');
+
+    const loadMore1 = findLoadMoreBtn();
+    expect(loadMore1?.textContent.trim()).toBe(
+      'Mostra altri +20 (rimanenti: 25)',
+    );
+
+    // First expansion -> 40 cards, 5 remaining
+    clickElement(loadMore1!);
+    expect(countArticles()).toBe(40);
+    expect(activeDom.container.textContent).toContain('Voce #40');
+    expect(activeDom.container.textContent).not.toContain('Voce #41');
+
+    const loadMore2 = findLoadMoreBtn();
+    expect(loadMore2?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    // Second expansion -> all 45 cards, button disappears
+    clickElement(loadMore2!);
+    expect(countArticles()).toBe(45);
+    expect(activeDom.container.textContent).toContain('Voce #45');
+    expect(findLoadMoreBtn()).toBeUndefined();
+
+    // Switching category filter resets visibleCount back to 20 and preserves total filtered count
+    const notePill = findAllElements(
+      activeDom.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Nota (25)',
+    )[0];
+    expect(notePill).toBeDefined();
+    clickElement(notePill!);
+
+    expect(countArticles()).toBe(20);
+    expect(activeDom.container.textContent).toContain('25 di 45');
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    // Expand filtered results to 25, then type a matching search query -> resets back to 20
+    clickElement(findLoadMoreBtn()!);
+    expect(countArticles()).toBe(25);
+    expect(findLoadMoreBtn()).toBeUndefined();
+
+    const searchInput = findAllElements(
+      activeDom.container,
+      (el) =>
+        el.tagName === 'INPUT' &&
+        el.getAttribute('aria-label') === 'Cerca nelle voci del diario',
+    )[0];
+    expect(searchInput).toBeDefined();
+    changeInputValue(searchInput!, 'Voce');
+    expect(countArticles()).toBe(20);
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Mostra altri +5 (rimanenti: 5)',
+    );
+
+    // English localization of the Show more button
+    act(() => {
+      setEnMessagesForTests(enMessages);
+      setLanguage('en');
+    });
+    expect(findLoadMoreBtn()?.textContent.trim()).toBe(
+      'Show +5 more (5 remaining)',
+    );
   });
 });

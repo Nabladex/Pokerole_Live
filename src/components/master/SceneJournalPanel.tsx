@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useDeferredValue, useMemo, useState } from 'react';
 import {
   formatLocalizedDate,
   formatLocalizedNumber,
@@ -25,6 +25,8 @@ const JOURNAL_CATEGORY_KEYS = {
   | 'master.scene.journal.cat.location'
   | 'master.scene.journal.cat.quest'
 >;
+
+const PAGE_SIZE = 20;
 
 const JOURNAL_CATEGORIES: ReadonlyArray<CampaignJournalEntry['category']> = [
   'note',
@@ -86,6 +88,8 @@ export function SceneJournalPanel({
   const [categoryFilter, setCategoryFilter] =
     useState<JournalCategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCategory, setEditCategory] =
@@ -93,38 +97,69 @@ export function SceneJournalPanel({
   const [editBody, setEditBody] = useState('');
 
   const entries = activeCampaignJournal.entries;
-  const categoryCounts: Record<CampaignJournalEntry['category'], number> = {
-    note: 0,
-    recap: 0,
-    npc: 0,
-    location: 0,
-    quest: 0,
-  };
-  for (const entry of entries) {
-    categoryCounts[entry.category] += 1;
-  }
+  const categoryCounts = useMemo(() => {
+    const counts: Record<CampaignJournalEntry['category'], number> = {
+      note: 0,
+      recap: 0,
+      npc: 0,
+      location: 0,
+      quest: 0,
+    };
+    for (const entry of entries) {
+      counts[entry.category] += 1;
+    }
+    return counts;
+  }, [entries]);
 
-  const getCategoryLabel = (category: CampaignJournalEntry['category']): string => {
-    const key = JOURNAL_CATEGORY_KEYS[category];
-    return key ? t(key) : category;
-  };
+  const categoryLabels = useMemo<Record<CampaignJournalEntry['category'], string>>(
+    () => ({
+      note: t(JOURNAL_CATEGORY_KEYS.note),
+      recap: t(JOURNAL_CATEGORY_KEYS.recap),
+      npc: t(JOURNAL_CATEGORY_KEYS.npc),
+      location: t(JOURNAL_CATEGORY_KEYS.location),
+      quest: t(JOURNAL_CATEGORY_KEYS.quest),
+    }),
+    [t],
+  );
 
-  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const getCategoryLabel = (category: CampaignJournalEntry['category']): string =>
+    categoryLabels[category] ?? category;
+
+  const normalizedSearch = deferredSearchQuery.trim().toLowerCase();
   const hasActiveFilter = categoryFilter !== 'all' || normalizedSearch.length > 0;
-  const filteredEntries = entries.filter((entry) => {
-    if (categoryFilter !== 'all' && entry.category !== categoryFilter) {
-      return false;
-    }
-    if (!normalizedSearch) {
-      return true;
-    }
-    const categoryLabel = getCategoryLabel(entry.category).toLowerCase();
-    return (
-      entry.title.toLowerCase().includes(normalizedSearch) ||
-      entry.body.toLowerCase().includes(normalizedSearch) ||
-      categoryLabel.includes(normalizedSearch)
-    );
-  });
+  const filteredEntries = useMemo(() => {
+    const lowerCategoryLabels: Record<CampaignJournalEntry['category'], string> = {
+      note: categoryLabels.note.toLowerCase(),
+      recap: categoryLabels.recap.toLowerCase(),
+      npc: categoryLabels.npc.toLowerCase(),
+      location: categoryLabels.location.toLowerCase(),
+      quest: categoryLabels.quest.toLowerCase(),
+    };
+    return entries.filter((entry) => {
+      if (categoryFilter !== 'all' && entry.category !== categoryFilter) {
+        return false;
+      }
+      if (!normalizedSearch) {
+        return true;
+      }
+      const categoryLabel =
+        lowerCategoryLabels[entry.category] ?? entry.category.toLowerCase();
+      return (
+        entry.title.toLowerCase().includes(normalizedSearch) ||
+        entry.body.toLowerCase().includes(normalizedSearch) ||
+        categoryLabel.includes(normalizedSearch)
+      );
+    });
+  }, [entries, categoryFilter, normalizedSearch, categoryLabels]);
+
+  const visibleEntries = useMemo(
+    () => filteredEntries.slice(0, visibleCount),
+    [filteredEntries, visibleCount],
+  );
+  const remainingEntries = Math.max(
+    0,
+    filteredEntries.length - visibleEntries.length,
+  );
 
   const handleStartEdit = (entry: CampaignJournalEntry) => {
     setEditingEntryId(entry.id);
@@ -151,9 +186,20 @@ export function SceneJournalPanel({
     }
   };
 
+  const handleCategoryFilterChange = (next: JournalCategoryFilter) => {
+    setCategoryFilter(next);
+    setVisibleCount(PAGE_SIZE);
+  };
+
+  const handleSearchChange = (value: string) => {
+    setSearchQuery(value);
+    setVisibleCount(PAGE_SIZE);
+  };
+
   const handleResetFilters = () => {
     setCategoryFilter('all');
     setSearchQuery('');
+    setVisibleCount(PAGE_SIZE);
   };
   return (
     <>
@@ -374,7 +420,7 @@ export function SceneJournalPanel({
                   <button
                     type="button"
                     aria-pressed={categoryFilter === 'all'}
-                    onClick={() => setCategoryFilter('all')}
+                    onClick={() => handleCategoryFilterChange('all')}
                     className={`min-h-6 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                       categoryFilter === 'all'
                         ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
@@ -392,7 +438,7 @@ export function SceneJournalPanel({
                         key={cat}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setCategoryFilter(cat)}
+                        onClick={() => handleCategoryFilterChange(cat)}
                         className={`min-h-6 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                           isActive
                             ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
@@ -412,7 +458,7 @@ export function SceneJournalPanel({
                   <input
                     type="text"
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => handleSearchChange(e.target.value)}
                     placeholder={t('master.scene.journal.searchPlaceholder')}
                     aria-label={t('master.scene.journal.searchAria')}
                     className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
@@ -420,7 +466,7 @@ export function SceneJournalPanel({
                   {searchQuery && (
                     <button
                       type="button"
-                      onClick={() => setSearchQuery('')}
+                      onClick={() => handleSearchChange('')}
                       aria-label={t('master.scene.journal.clearSearchAria')}
                       className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]"
                     >
@@ -444,8 +490,9 @@ export function SceneJournalPanel({
                   </button>
                 </div>
               ) : (
-                <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
-                  {filteredEntries.map((entry) => {
+                <>
+                  <ul className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                    {visibleEntries.map((entry) => {
                     const isEditing = editingEntryId === entry.id;
                     const isEntryBusy =
                       isActionBusy(`journal-entry-edit:${entry.id}`) ||
@@ -565,8 +612,31 @@ export function SceneJournalPanel({
                         )}
                       </li>
                     );
-                  })}
-                </ul>
+                    })}
+                  </ul>
+                  {remainingEntries > 0 && (
+                    <div className="flex justify-center pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                        className="pr-btn-secondary min-h-9 w-full px-4 py-2 text-xs font-semibold"
+                      >
+                        {t('master.scene.journal.loadMore', {
+                          step: formatLocalizedNumber(
+                            Math.min(PAGE_SIZE, remainingEntries),
+                            undefined,
+                            lang,
+                          ),
+                          remaining: formatLocalizedNumber(
+                            remainingEntries,
+                            undefined,
+                            lang,
+                          ),
+                        })}
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
