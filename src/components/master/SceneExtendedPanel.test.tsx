@@ -1,5 +1,24 @@
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('react', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react')>();
+  return {
+    ...actual,
+    useSyncExternalStore: <T,>(
+      subscribe: (onStoreChange: () => void) => () => void,
+      getSnapshot: () => T,
+    ) => actual.useSyncExternalStore(subscribe, getSnapshot, getSnapshot),
+  };
+});
+
+import {
+  resetEnMessagesForTests,
+  resetLanguageStoreForTests,
+  setEnMessagesForTests,
+  setLanguage,
+} from '../../i18n';
+import { enMessages } from '../../i18n/en';
 
 vi.mock('../../store/useRoomStore', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../../store/useRoomStore')>();
@@ -156,6 +175,11 @@ describe('SceneExtendedPanel — inline Master contribution strip', () => {
         combatLog: [],
       },
     }));
+  });
+
+  afterEach(() => {
+    resetLanguageStoreForTests();
+    resetEnMessagesForTests();
   });
 
   it('renders inline contribution strip when active and displays Manuale for diceRolled === 0', () => {
@@ -424,5 +448,70 @@ describe('SceneExtendedPanel — inline Master contribution strip', () => {
       diceRolled: 0,
       note: 'Dadi fisici',
     });
+  });
+
+  it('renders localized English and Italian copy for create form, active check, status badges, and contributions', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const emptyEnHtml = renderToStaticMarkup(
+      <SceneExtendedPanel
+        {...makePanelProps({
+          activeExtendedCheck: null,
+          isLive: true,
+        })}
+      />,
+    );
+    expect(emptyEnHtml).toContain('Live Group Extended Checks');
+    expect(emptyEnHtml).toContain('Start Extended Check');
+    expect(emptyEnHtml).toContain('Target successes:');
+    expect(emptyEnHtml).toContain('Round limit:');
+    expect(emptyEnHtml).not.toContain('Prove Estese');
+
+    const activeEnHtml = renderToStaticMarkup(
+      <SceneExtendedPanel {...makePanelProps()} />,
+    );
+    expect(activeEnHtml).toContain('Group Extended Checks (Local)');
+    expect(activeEnHtml).toContain('In Progress');
+    expect(activeEnHtml).toContain('Quick Master Contribution');
+    expect(activeEnHtml).toContain('Actor / NPC');
+    expect(activeEnHtml).toContain('Successes');
+    expect(activeEnHtml).toContain('Dice (opt.)');
+    expect(activeEnHtml).toContain('Note (opt.)');
+    expect(activeEnHtml).toContain('Record contribution');
+    expect(activeEnHtml).toContain('Manual • R1');
+    expect(activeEnHtml).toContain('+1 Round');
+    expect(activeEnHtml).toContain('Mark Succeeded');
+    expect(activeEnHtml).toContain('Mark Failed');
+    expect(activeEnHtml).toContain('Remove Check');
+    expect(activeEnHtml).not.toContain('Contributo rapido Master');
+    expect(activeEnHtml).not.toContain('Manuale • R1');
+
+    const succeededEnHtml = renderToStaticMarkup(
+      <SceneExtendedPanel
+        {...makePanelProps({
+          activeExtendedCheck: makeActiveCheck({ status: 'succeeded' }),
+        })}
+      />,
+    );
+    expect(succeededEnHtml).toContain('Succeeded');
+
+    const failedEnHtml = renderToStaticMarkup(
+      <SceneExtendedPanel
+        {...makePanelProps({
+          activeExtendedCheck: makeActiveCheck({ status: 'failed' }),
+        })}
+      />,
+    );
+    expect(failedEnHtml).toContain('Failed');
+
+    setLanguage('it');
+    const activeItHtml = renderToStaticMarkup(
+      <SceneExtendedPanel {...makePanelProps()} />,
+    );
+    expect(activeItHtml).toContain('Prove Estese di Gruppo (Locale)');
+    expect(activeItHtml).toContain('In corso');
+    expect(activeItHtml).toContain('Contributo rapido Master');
+    expect(activeItHtml).toContain('Manuale • R1');
   });
 });

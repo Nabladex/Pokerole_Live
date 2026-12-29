@@ -1,4 +1,9 @@
 import { useState } from 'react';
+import {
+  formatLocalizedDate,
+  formatLocalizedNumber,
+  useI18n,
+} from '../../i18n';
 import type { CampaignJournalEntry } from '../../types';
 import { BookOpen, Pencil, Plus, Save, Search, Trash2, X } from 'lucide-react';
 import { CheckboxField } from '../ui/CheckboxField';
@@ -6,24 +11,28 @@ import type { MasterTabCtx } from './useMasterTabController';
 
 type JournalCategoryFilter = 'all' | CampaignJournalEntry['category'];
 
-const JOURNAL_CATEGORIES: ReadonlyArray<{
-  value: CampaignJournalEntry['category'];
-  label: string;
-}> = [
-  { value: 'note', label: 'Nota' },
-  { value: 'recap', label: 'Recap' },
-  { value: 'npc', label: 'PNG' },
-  { value: 'location', label: 'Luogo' },
-  { value: 'quest', label: 'Quest' },
-];
+const JOURNAL_CATEGORY_KEYS = {
+  note: 'master.scene.journal.cat.note',
+  recap: 'master.scene.journal.cat.recap',
+  npc: 'master.scene.journal.cat.npc',
+  location: 'master.scene.journal.cat.location',
+  quest: 'master.scene.journal.cat.quest',
+} as const satisfies Record<
+  CampaignJournalEntry['category'],
+  | 'master.scene.journal.cat.note'
+  | 'master.scene.journal.cat.recap'
+  | 'master.scene.journal.cat.npc'
+  | 'master.scene.journal.cat.location'
+  | 'master.scene.journal.cat.quest'
+>;
 
-const CATEGORY_LABELS: Record<CampaignJournalEntry['category'], string> = {
-  note: 'Nota',
-  recap: 'Recap',
-  npc: 'PNG',
-  location: 'Luogo',
-  quest: 'Quest',
-};
+const JOURNAL_CATEGORIES: ReadonlyArray<CampaignJournalEntry['category']> = [
+  'note',
+  'recap',
+  'npc',
+  'location',
+  'quest',
+];
 
 export type SceneJournalPanelProps = Pick<
   MasterTabCtx,
@@ -73,6 +82,7 @@ export function SceneJournalPanel({
   setNewObjectiveText,
   setPinnedDraft,
 }: SceneJournalPanelProps) {
+  const { lang, t } = useI18n();
   const [categoryFilter, setCategoryFilter] =
     useState<JournalCategoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -94,6 +104,11 @@ export function SceneJournalPanel({
     categoryCounts[entry.category] += 1;
   }
 
+  const getCategoryLabel = (category: CampaignJournalEntry['category']): string => {
+    const key = JOURNAL_CATEGORY_KEYS[category];
+    return key ? t(key) : category;
+  };
+
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const hasActiveFilter = categoryFilter !== 'all' || normalizedSearch.length > 0;
   const filteredEntries = entries.filter((entry) => {
@@ -103,7 +118,7 @@ export function SceneJournalPanel({
     if (!normalizedSearch) {
       return true;
     }
-    const categoryLabel = (CATEGORY_LABELS[entry.category] ?? entry.category).toLowerCase();
+    const categoryLabel = getCategoryLabel(entry.category).toLowerCase();
     return (
       entry.title.toLowerCase().includes(normalizedSearch) ||
       entry.body.toLowerCase().includes(normalizedSearch) ||
@@ -144,23 +159,23 @@ export function SceneJournalPanel({
     <>
       {/* Blocco 3.0-J (D): Diario & Bacheca di Sessione Condivisa */}
       <section
-        aria-label="Diario e Bacheca di Sessione"
+        aria-label={t('master.scene.journal.sectionAria')}
         className="space-y-4 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold text-[var(--pr-text)]">
               <BookOpen className="h-4 w-4 text-[var(--pr-accent-emerald)]" aria-hidden="true" />
-              <span>📖 Diario &amp; Bacheca di Sessione</span>
+              <span>{t('master.scene.journal.title')}</span>
             </h2>
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Luogo attuale, obiettivi attivi e note di campagna condivise con il tavolo.
+              {t('master.scene.journal.subtitle')}
             </p>
           </div>
           <span className="rounded-full border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)]">
             {isLive
-              ? '👁️ Visibile a tutti i giocatori in Stanza Live'
-              : '💾 Salvato nella sessione locale'}
+              ? t('master.scene.journal.badgeLive')
+              : t('master.scene.journal.badgeLocal')}
           </span>
         </div>
 
@@ -172,12 +187,12 @@ export function SceneJournalPanel({
                 htmlFor="master-journal-pinned"
                 className="font-bold text-[var(--pr-text)]"
               >
-                Riepilogo / Luogo Attuale Fissato
+                {t('master.scene.journal.pinnedLabel')}
               </label>
               {pinnedDraft !== null &&
                 pinnedDraft !== activeCampaignJournal.pinnedSummary && (
                   <span className="text-[10px] font-semibold text-[var(--pr-accent-gold)]">
-                    Modifiche non salvate
+                    {t('master.scene.journal.unsaved')}
                   </span>
                 )}
             </div>
@@ -186,7 +201,7 @@ export function SceneJournalPanel({
               rows={3}
               value={effectivePinnedSummary}
               onChange={(e) => setPinnedDraft(e.target.value)}
-              placeholder="Es. Accampamento fuori da Plumbeopoli — domani sfida in Palestra contro Brock..."
+              placeholder={t('master.scene.journal.pinnedPlaceholder')}
               className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <div className="flex justify-end">
@@ -197,7 +212,7 @@ export function SceneJournalPanel({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] hover:opacity-90 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Salva Bacheca</span>
+                <span>{t('master.scene.journal.saveBoardBtn')}</span>
               </button>
             </div>
           </div>
@@ -205,7 +220,13 @@ export function SceneJournalPanel({
           {/* 2. Obiettivi Attivi */}
           <div className="space-y-2.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
             <div className="font-bold text-[var(--pr-text)]">
-              Obiettivi Attivi ({activeCampaignJournal.objectives.length})
+              {t('master.scene.journal.objectivesHeading', {
+                count: formatLocalizedNumber(
+                  activeCampaignJournal.objectives.length,
+                  undefined,
+                  lang,
+                ),
+              })}
             </div>
             <div className="flex gap-1.5">
               <input
@@ -218,8 +239,8 @@ export function SceneJournalPanel({
                     void handleAddObjective();
                   }
                 }}
-                placeholder="Nuovo obiettivo di sessione..."
-                aria-label="Nuovo obiettivo"
+                placeholder={t('master.scene.journal.newObjectivePlaceholder')}
+                aria-label={t('master.scene.journal.newObjectiveAria')}
                 className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
               />
               <button
@@ -229,12 +250,12 @@ export function SceneJournalPanel({
                 className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25 disabled:opacity-50"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Aggiungi obiettivo</span>
+                <span>{t('master.scene.journal.addObjectiveBtn')}</span>
               </button>
             </div>
             {activeCampaignJournal.objectives.length === 0 ? (
               <p className="text-[11px] text-[var(--pr-text-subtle)]">
-                Nessun obiettivo attivo al momento.
+                {t('master.scene.journal.noObjectives')}
               </p>
             ) : (
               <ul className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
@@ -263,7 +284,9 @@ export function SceneJournalPanel({
                     <button
                       type="button"
                       disabled={isActionBusy(`journal-obj-del:${obj.id}`)}
-                      aria-label={`Rimuovi obiettivo ${obj.text}`}
+                      aria-label={t('master.scene.journal.removeObjectiveAria', {
+                        text: obj.text,
+                      })}
                       onClick={() => void handleRemoveObjective(obj.id)}
                       className="pr-btn-compact rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-accent-crimson)]/20 hover:text-[var(--pr-accent-crimson-text)] disabled:opacity-50"
                     >
@@ -280,11 +303,20 @@ export function SceneJournalPanel({
         <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3.5 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="font-bold text-[var(--pr-text)]">
-              Voci del Diario ({entries.length})
+              {t('master.scene.journal.entriesHeading', {
+                count: formatLocalizedNumber(entries.length, undefined, lang),
+              })}
             </div>
             {hasActiveFilter && entries.length > 0 && (
               <span className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                {filteredEntries.length} di {entries.length}
+                {t('master.scene.journal.filteredCount', {
+                  shown: formatLocalizedNumber(
+                    filteredEntries.length,
+                    undefined,
+                    lang,
+                  ),
+                  total: formatLocalizedNumber(entries.length, undefined, lang),
+                })}
               </span>
             )}
           </div>
@@ -293,12 +325,12 @@ export function SceneJournalPanel({
               type="text"
               value={newEntryTitle}
               onChange={(e) => setNewEntryTitle(e.target.value)}
-              placeholder="Titolo nuova voce (es. Incontro col Prof. Oak)"
-              aria-label="Titolo voce diario"
+              placeholder={t('master.scene.journal.newTitlePlaceholder')}
+              aria-label={t('master.scene.journal.newTitleAria')}
               className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <select
-              aria-label="Categoria voce diario"
+              aria-label={t('master.scene.journal.newCategoryAria')}
               value={newEntryCategory}
               onChange={(e) =>
                 setNewEntryCategory(
@@ -308,8 +340,8 @@ export function SceneJournalPanel({
               className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
             >
               {JOURNAL_CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
+                <option key={cat} value={cat}>
+                  {getCategoryLabel(cat)}
                 </option>
               ))}
             </select>
@@ -319,8 +351,8 @@ export function SceneJournalPanel({
               rows={2}
               value={newEntryBody}
               onChange={(e) => setNewEntryBody(e.target.value)}
-              placeholder="Testo della voce..."
-              aria-label="Testo voce diario"
+              placeholder={t('master.scene.journal.bodyPlaceholder')}
+              aria-label={t('master.scene.journal.newBodyAria')}
               className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
             />
             <button
@@ -330,7 +362,7 @@ export function SceneJournalPanel({
               className="inline-flex shrink-0 items-center justify-center gap-1 self-end rounded-lg bg-[var(--pr-accent-gold)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Nuova voce</span>
+              <span>{t('master.scene.journal.addEntryBtn')}</span>
             </button>
           </div>
 
@@ -349,23 +381,25 @@ export function SceneJournalPanel({
                         : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Tutte ({entries.length})
+                    {t('master.scene.journal.filterAll', {
+                      count: formatLocalizedNumber(entries.length, undefined, lang),
+                    })}
                   </button>
                   {JOURNAL_CATEGORIES.map((cat) => {
-                    const isActive = categoryFilter === cat.value;
+                    const isActive = categoryFilter === cat;
                     return (
                       <button
-                        key={cat.value}
+                        key={cat}
                         type="button"
                         aria-pressed={isActive}
-                        onClick={() => setCategoryFilter(cat.value)}
+                        onClick={() => setCategoryFilter(cat)}
                         className={`min-h-6 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                           isActive
                             ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]'
                             : 'border-[var(--pr-border)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]'
                         }`}
                       >
-                        {cat.label} ({categoryCounts[cat.value]})
+                        {getCategoryLabel(cat)} ({formatLocalizedNumber(categoryCounts[cat], undefined, lang)})
                       </button>
                     );
                   })}
@@ -379,15 +413,15 @@ export function SceneJournalPanel({
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Cerca nelle voci..."
-                    aria-label="Cerca nelle voci del diario"
+                    placeholder={t('master.scene.journal.searchPlaceholder')}
+                    aria-label={t('master.scene.journal.searchAria')}
                     className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] py-1.5 pl-8 pr-7 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                   />
                   {searchQuery && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      aria-label="Pulisci ricerca"
+                      aria-label={t('master.scene.journal.clearSearchAria')}
                       className="pr-btn-compact absolute right-1 top-1/2 -translate-y-1/2 rounded p-0.5 text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-alt)] hover:text-[var(--pr-text)]"
                     >
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -399,14 +433,14 @@ export function SceneJournalPanel({
               {filteredEntries.length === 0 ? (
                 <div className="space-y-2 rounded-lg border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface)]/70 px-4 py-5 text-center">
                   <p className="text-xs text-[var(--pr-text-muted)]">
-                    Nessuna voce corrisponde ai filtri attivi.
+                    {t('master.scene.journal.noMatches')}
                   </p>
                   <button
                     type="button"
                     onClick={handleResetFilters}
                     className="pr-btn-secondary inline-flex min-h-6 items-center gap-1 px-3 py-1.5 text-xs"
                   >
-                    Mostra tutte le voci
+                    {t('master.scene.journal.showAllBtn')}
                   </button>
                 </div>
               ) : (
@@ -427,12 +461,12 @@ export function SceneJournalPanel({
                               type="text"
                               value={editTitle}
                               onChange={(e) => setEditTitle(e.target.value)}
-                              placeholder="Titolo voce diario"
-                              aria-label="Modifica titolo voce diario"
+                              placeholder={t('master.scene.journal.editTitlePlaceholder')}
+                              aria-label={t('master.scene.journal.editTitleAria')}
                               className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                             />
                             <select
-                              aria-label="Modifica categoria voce diario"
+                              aria-label={t('master.scene.journal.editCategoryAria')}
                               value={editCategory}
                               onChange={(e) =>
                                 setEditCategory(
@@ -442,8 +476,8 @@ export function SceneJournalPanel({
                               className="rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-xs text-[var(--pr-text)]"
                             >
                               {JOURNAL_CATEGORIES.map((cat) => (
-                                <option key={cat.value} value={cat.value}>
-                                  {cat.label}
+                                <option key={cat} value={cat}>
+                                  {getCategoryLabel(cat)}
                                 </option>
                               ))}
                             </select>
@@ -452,8 +486,8 @@ export function SceneJournalPanel({
                             rows={2}
                             value={editBody}
                             onChange={(e) => setEditBody(e.target.value)}
-                            placeholder="Testo della voce..."
-                            aria-label="Modifica testo voce diario"
+                            placeholder={t('master.scene.journal.bodyPlaceholder')}
+                            aria-label={t('master.scene.journal.editBodyAria')}
                             className="w-full rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-2 text-xs text-[var(--pr-text)] placeholder:text-[var(--pr-text-subtle)]"
                           />
                           <div className="flex items-center justify-end gap-2">
@@ -463,7 +497,7 @@ export function SceneJournalPanel({
                               onClick={handleCancelEdit}
                               className="pr-btn-secondary min-h-6 rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
                             >
-                              Annulla
+                              {t('common.cancel')}
                             </button>
                             <button
                               type="button"
@@ -471,7 +505,7 @@ export function SceneJournalPanel({
                               onClick={() => void handleSaveEdit(entry.id)}
                               className="inline-flex min-h-6 items-center gap-1 rounded-lg bg-[var(--pr-accent-gold)] px-3.5 py-1.5 text-xs font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
                             >
-                              Salva
+                              {t('common.save')}
                             </button>
                           </div>
                         </li>
@@ -485,7 +519,7 @@ export function SceneJournalPanel({
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--pr-accent-gold-text)]">
-                              {CATEGORY_LABELS[entry.category] ?? entry.category}
+                              {getCategoryLabel(entry.category)}
                             </span>
                             <span className="font-bold text-[var(--pr-text)]">
                               {entry.title}
@@ -493,12 +527,14 @@ export function SceneJournalPanel({
                           </div>
                           <div className="flex items-center gap-1.5">
                             <span className="font-mono-num text-[10px] text-[var(--pr-text-subtle)]">
-                              {new Date(entry.updatedAt).toLocaleDateString('it-IT')}
+                              {formatLocalizedDate(entry.updatedAt, undefined, lang)}
                             </span>
                             <button
                               type="button"
                               disabled={isEntryBusy}
-                              aria-label={`Modifica voce ${entry.title}`}
+                              aria-label={t('master.scene.journal.editEntryAria', {
+                                title: entry.title,
+                              })}
                               onClick={() => handleStartEdit(entry)}
                               className="pr-btn-compact rounded p-1 text-[var(--pr-text-muted)] hover:bg-[var(--pr-chip-gold-bg)] hover:text-[var(--pr-accent-gold-text)] disabled:opacity-50"
                             >
@@ -507,7 +543,9 @@ export function SceneJournalPanel({
                             <button
                               type="button"
                               disabled={isEntryBusy}
-                              aria-label={`Elimina voce ${entry.title}`}
+                              aria-label={t('master.scene.journal.deleteEntryAria', {
+                                title: entry.title,
+                              })}
                               onClick={() => {
                                 if (editingEntryId === entry.id) {
                                   handleCancelEdit();

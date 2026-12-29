@@ -1,6 +1,9 @@
 import { memo } from 'react';
 import { MAX_MANUAL_NEW_DAY_DAYS } from '../../engine/outOfCombat';
 import {
+  formatLocalizedNumber,
+  getLocalizedAbilityName,
+  getLocalizedItemName,
   getLocalizedSceneEnvironmentLabel,
   getLocalizedTimeOfDayLabel,
   useI18n,
@@ -15,18 +18,15 @@ import {
 } from './useMasterTabController';
 
 const MANUAL_NEW_DAY_OPTION_ITEMS = [
-  ['applyLongRest', 'Riposo lungo di gruppo (PS/PV al massimo)'],
-  ['rechargeKeyStone', 'Ricarica Pietrachiave 10/10'],
-  ['advanceDaycare', 'Avanzamento Pensione Pokémon (+1d6 PA/g)'],
-  ['healLethalDamage', 'Guarigione Danni Letali (−1/giorno)'],
-  [
-    'consumeRations',
-    'Consumo razioni/cibo dallo Zaino (avviso se mancano)',
-  ],
-  ['advanceEggs', 'Avanzamento Uova Pokémon (−N giorni)'],
-  ['triggerHoneyGather', 'Abilità Mielincetta (+₽200/giorno)'],
-  ['triggerRegenerator', 'Abilità Rigenergia (cura giornaliera)'],
-  ['triggerPickup', 'Abilità Raccolta (tiro opzionale oggetti)'],
+  ['applyLongRest', 'master.scene.clock.opt.applyLongRest'],
+  ['rechargeKeyStone', 'master.scene.clock.opt.rechargeKeyStone'],
+  ['advanceDaycare', 'master.scene.clock.opt.advanceDaycare'],
+  ['healLethalDamage', 'master.scene.clock.opt.healLethalDamage'],
+  ['consumeRations', 'master.scene.clock.opt.consumeRations'],
+  ['advanceEggs', 'master.scene.clock.opt.advanceEggs'],
+  ['triggerHoneyGather', 'master.scene.clock.opt.triggerHoneyGather'],
+  ['triggerRegenerator', 'master.scene.clock.opt.triggerRegenerator'],
+  ['triggerPickup', 'master.scene.clock.opt.triggerPickup'],
 ] as const;
 
 export type SceneClockPanelProps = Pick<
@@ -118,7 +118,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
   toggleLocalDaycarePokemon,
   toggleTickTarget,
 }: SceneClockPanelProps) {
-  const { lang } = useI18n();
+  const { lang, t } = useI18n();
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const liveDerived = useMasterParticipantDerivations({
     roomPlayers: isLive ? roomPlayers : undefined,
@@ -156,7 +156,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
     <>
       {/* Blocco 3 (alpha-1.1.S): Stato Scena, Ambiente Condiviso & Riposo di Gruppo */}
       <section
-        aria-label="Stato Scena, Ambiente Condiviso e Riposo di Gruppo"
+        aria-label={t('master.scene.clock.sectionAria')}
         className="space-y-3 rounded-2xl border border-[var(--pr-border)] bg-[var(--pr-surface)] p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -167,20 +167,31 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               ) : (
                 <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               )}
-              <span>Stato Scena, Ambiente &amp; Riposo di Gruppo</span>
+              <span>{t('master.scene.clock.title')}</span>
             </h2>
             <p className="text-xs text-[var(--pr-text-muted)]">
-              Sincronizza Giorno/Notte e Ambiente (alimenta in automatico{' '}
-              <strong>Scuro Ball</strong> e <strong>Sub Ball</strong>) e applica
-              Accampamento, Centro Pokémon o Nuovo Giorno sui giocatori selezionati.
+              {t('master.scene.clock.subtitleStart')}
+              <strong>{t('master.scene.clock.duskBall')}</strong>
+              {t('master.scene.clock.subtitleAnd')}
+              <strong>{t('master.scene.clock.diveBall')}</strong>
+              {t('master.scene.clock.subtitleEnd')}
             </p>
           </div>
           <span className="font-mono-num inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2.5 py-1 text-xs font-semibold text-[var(--pr-text)]">
             <span>
-              Giorno {activeSceneClock.day} •{' '}
-              {getLocalizedTimeOfDayLabel(activeSceneClock.timeOfDay, lang)} •{' '}
-              {getLocalizedSceneEnvironmentLabel(activeSceneClock.environment, lang)} •
-              Scena #{activeSceneClock.sceneCount}
+              {t('master.scene.clock.statusPill', {
+                day: formatLocalizedNumber(activeSceneClock.day, undefined, lang),
+                timeOfDay: getLocalizedTimeOfDayLabel(activeSceneClock.timeOfDay, lang),
+                environment: getLocalizedSceneEnvironmentLabel(
+                  activeSceneClock.environment,
+                  lang,
+                ),
+                sceneCount: formatLocalizedNumber(
+                  activeSceneClock.sceneCount,
+                  undefined,
+                  lang,
+                ),
+              })}
             </span>
           </span>
         </div>
@@ -189,17 +200,27 @@ export const SceneClockPanel = memo(function SceneClockPanel({
         {isLive && roomParticipants.length > 0 && (
           <div
             role="group"
-            aria-label="Giocatori bersaglio scena"
+            aria-label={t('master.scene.clock.targetsAria')}
             className="space-y-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-[var(--pr-text)]">
-                  Giocatori bersaglio scena ({effectiveTickTargetIds.length}/
-                  {roomParticipants.length})
+                  {t('master.scene.clock.targetsTitle', {
+                    selected: formatLocalizedNumber(
+                      effectiveTickTargetIds.length,
+                      undefined,
+                      lang,
+                    ),
+                    total: formatLocalizedNumber(
+                      roomParticipants.length,
+                      undefined,
+                      lang,
+                    ),
+                  })}
                 </span>
                 <span className="text-[11px] text-[var(--pr-text-muted)]">
-                  Valido per Accampamento, Centro Pokémon, Tick Nuovo Giorno e Pensione
+                  {t('master.scene.clock.targetsHint')}
                 </span>
               </div>
               <div className="flex flex-wrap gap-1">
@@ -210,21 +231,21 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                   }
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Solo Giocatori
+                  {t('master.players.rewards.playersOnly')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setTickSelectedPlayerIds(allRoomPlayerIds)}
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Tutti
+                  {t('master.scene.clock.allBtn')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setTickSelectedPlayerIds([])}
                   className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                 >
-                  Nessuno
+                  {t('common.none')}
                 </button>
               </div>
             </div>
@@ -261,19 +282,36 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             <div className="space-y-1">
               <div className="flex items-center gap-1.5 font-bold text-[var(--pr-accent-gold-text)]">
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Promemoria Abilità di Scena / Giornaliere</span>
+                <span>{t('master.scene.clock.remindersTitle')}</span>
               </div>
               <ul className="space-y-0.5 text-[11px] text-[var(--pr-accent-gold-text)]">
-                {sceneReminders.map((rem) => (
-                  <li key={`${rem.pokemonId}-${rem.abilityId}`}>
-                    <strong>{rem.pokemonNickname}</strong>
-                    {rem.ownerName ? ` (${rem.ownerName})` : ''} —{' '}
-                    <span className="font-semibold text-[var(--pr-accent-gold-text)]">
-                      {rem.abilityNameIt}
-                    </span>
-                    : {rem.noteIt}
-                  </li>
-                ))}
+                {sceneReminders.map((rem) => {
+                  const normalizedAbilityId = rem.abilityId.trim().toLowerCase();
+                  const abilityRecord =
+                    data.abilitiesMap[rem.abilityId] ??
+                    data.abilities.find(
+                      (a) => a.id.toLowerCase() === normalizedAbilityId,
+                    );
+                  const abilityLabel =
+                    getLocalizedAbilityName(
+                      abilityRecord ?? {
+                        id: rem.abilityId,
+                        name: rem.abilityNameIt,
+                        nameIt: rem.abilityNameIt,
+                      },
+                      lang,
+                    ) || rem.abilityNameIt;
+                  return (
+                    <li key={`${rem.pokemonId}-${rem.abilityId}`}>
+                      <strong>{rem.pokemonNickname}</strong>
+                      {rem.ownerName ? ` (${rem.ownerName})` : ''} —{' '}
+                      <span className="font-semibold text-[var(--pr-accent-gold-text)]">
+                        {abilityLabel}
+                      </span>
+                      : {rem.noteIt}
+                    </li>
+                  );
+                })}
               </ul>
             </div>
             <button
@@ -281,7 +319,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               onClick={() => setSceneReminders([])}
               className="pr-btn-compact rounded border border-[var(--pr-accent-gold)]/35 px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/20"
             >
-              Chiudi
+              {t('common.close')}
             </button>
           </div>
         )}
@@ -291,13 +329,13 @@ export const SceneClockPanel = memo(function SceneClockPanel({
           <div className="space-y-3 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-3 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-semibold text-[var(--pr-text)]">
-                Tempo &amp; Avanzamento Scena
+                {t('master.scene.clock.timeHeading')}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   disabled={activeSceneClock.day <= 1 || isActionBusy('scene-clock')}
-                  aria-label="−1g (solo orologio): indietro di 1 giorno, nessun effetto meccanico"
+                  aria-label={t('master.scene.clock.prevDayAria')}
                   onClick={() =>
                     void handleUpdateSceneClock(
                       {
@@ -305,15 +343,17 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         day: Math.max(1, activeSceneClock.day - 1),
                       },
                       undefined,
-                      'Correzione giorno −1g (solo orologio narrativo)',
+                      t('master.scene.clock.prevDayLog'),
                     )
                   }
                   className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-40"
                 >
-                  −1g (solo orologio)
+                  {t('master.scene.clock.prevDayBtn')}
                 </button>
                 <span className="font-mono-num px-1.5 font-bold text-[var(--pr-accent-gold-text)]">
-                  G{activeSceneClock.day}
+                  {t('nav.dayShort', {
+                    day: formatLocalizedNumber(activeSceneClock.day, undefined, lang),
+                  })}
                 </span>
               </div>
             </div>
@@ -322,11 +362,11 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             <div className="space-y-2 rounded-lg border border-[var(--pr-accent-gold)]/35 bg-[var(--pr-surface)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                  Modalità Nuovo Giorno
+                  {t('master.scene.clock.modeLabel')}
                 </span>
                 <div
                   role="group"
-                  aria-label="Modalità avanzamento Nuovo Giorno"
+                  aria-label={t('master.scene.clock.modeGroupAria')}
                   className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] p-0.5"
                 >
                   <button
@@ -339,7 +379,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Tick Meccanico
+                    {t('master.scene.clock.modeMechanical')}
                   </button>
                   <button
                     type="button"
@@ -351,7 +391,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Solo Orologio (Narrativo)
+                    {t('master.scene.clock.modeNarrative')}
                   </button>
                 </div>
               </div>
@@ -369,15 +409,29 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 <Sun className="h-4 w-4" aria-hidden="true" />
                 <span>
                   {isNarrativeDayMode
-                    ? 'Nuovo Giorno (+1g • Solo orologio)'
-                    : `Nuovo Giorno (+${tickOptions.days}g)`}
+                    ? t('master.scene.clock.newDayNarrativeBtn')
+                    : t('master.scene.clock.newDayMechanicalBtn', {
+                        days: formatLocalizedNumber(tickOptions.days, undefined, lang),
+                      })}
                 </span>
               </button>
 
               <p className="text-[11px] text-[var(--pr-text-muted)]">
                 {isNarrativeDayMode
-                  ? 'Aggiorna solo l’orologio di scena (+1g, Giorno) senza cure, razioni, uova o Pensione.'
-                  : `Avanza l’orologio di +${tickOptions.days}g ed esegue ${activeTickOptionCount}/${totalTickOptionCount} opzioni meccaniche giornaliere.`}
+                  ? t('master.scene.clock.newDayNarrativeHint')
+                  : t('master.scene.clock.newDayMechanicalHint', {
+                      days: formatLocalizedNumber(tickOptions.days, undefined, lang),
+                      active: formatLocalizedNumber(
+                        activeTickOptionCount,
+                        undefined,
+                        lang,
+                      ),
+                      total: formatLocalizedNumber(
+                        totalTickOptionCount,
+                        undefined,
+                        lang,
+                      ),
+                    })}
               </p>
             </div>
 
@@ -388,7 +442,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 onClick={() => handleAdvanceSceneAction('next-scene')}
                 className="rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/18 disabled:opacity-40"
               >
-                Avanza Scena (+1)
+                {t('master.scene.clock.nextSceneBtn')}
               </button>
               <button
                 type="button"
@@ -397,15 +451,15 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 className="rounded-lg border border-[var(--pr-accent-violet)]/40 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/18 disabled:opacity-40"
               >
                 {activeSceneClock.timeOfDay === 'day'
-                  ? 'Passa a Notte (solo orologio)'
-                  : 'Alba (solo orologio)'}
+                  ? t('master.scene.clock.toNightBtn')
+                  : t('master.scene.clock.toDayBtn')}
               </button>
             </div>
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="space-y-1">
                 <span className="block text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                  Fascia Oraria (Scuro Ball)
+                  {t('master.scene.clock.timeOfDayLabel')}
                 </span>
                 <div className="grid grid-cols-2 gap-1">
                   {(['day', 'night'] as TimeOfDayId[]).map((tod) => {
@@ -420,7 +474,9 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                           void handleUpdateSceneClock(
                             { ...activeSceneClock, timeOfDay: tod },
                             'scene',
-                            `Fascia oraria → ${getLocalizedTimeOfDayLabel(tod, lang)}`,
+                            t('master.scene.clock.timeOfDayLog', {
+                              timeOfDay: getLocalizedTimeOfDayLabel(tod, lang),
+                            }),
                           )
                         }
                         className={`inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
@@ -443,7 +499,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
 
               <div className="space-y-1">
                 <span className="block text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                  Ambiente (Scuro / Sub Ball)
+                  {t('master.scene.clock.environmentLabel')}
                 </span>
                 <div className="grid grid-cols-3 gap-1">
                   {(['open', 'cave', 'water'] as SceneEnvironmentId[]).map(
@@ -485,12 +541,25 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                   size={15}
                   className="text-[var(--pr-accent-emerald)]"
                 />
-                <span>Riposo / Centro Pokémon di Gruppo</span>
+                <span>{t('master.scene.clock.restHeading')}</span>
               </span>
               <span className="font-mono-num text-[11px] text-[var(--pr-text-muted)]">
                 {isLive
-                  ? `Bersagli attivi: ${effectiveTickTargetIds.length}/${roomParticipants.length}`
-                  : `Squadra locale (${team.length} Pokémon)`}
+                  ? t('master.scene.clock.activeTargets', {
+                      selected: formatLocalizedNumber(
+                        effectiveTickTargetIds.length,
+                        undefined,
+                        lang,
+                      ),
+                      total: formatLocalizedNumber(
+                        roomParticipants.length,
+                        undefined,
+                        lang,
+                      ),
+                    })
+                  : t('master.scene.clock.localTeam', {
+                      count: formatLocalizedNumber(team.length, undefined, lang),
+                    })}
               </span>
             </div>
 
@@ -503,8 +572,11 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                   className="h-4 w-4 rounded accent-[var(--pr-accent-emerald)]"
                 />
                 <span>
-                  Consuma razioni <strong className="text-[var(--pr-text)]">Cibo Pokémon</strong> in Accampamento
-                  (+1 Felicità, −2 Danni Letali)
+                  {t('master.scene.clock.consumeFoodStart')}
+                  <strong className="text-[var(--pr-text)]">
+                    {t('master.scene.clock.pokemonFood')}
+                  </strong>
+                  {t('master.scene.clock.consumeFoodEnd')}
                 </span>
               </label>
               <button
@@ -513,7 +585,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 onClick={() => void handleExecuteGroupRest('camp')}
                 className="inline-flex w-full items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-3 py-2 text-xs font-bold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/18 disabled:opacity-50"
               >
-                <span>⛺ Accampamento di Gruppo</span>
+                <span>{t('master.scene.clock.campBtn')}</span>
               </button>
             </div>
 
@@ -529,7 +601,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       }
                       className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                     />
-                    <span>Includi Box PC</span>
+                    <span>{t('master.scene.clock.includePcBox')}</span>
                   </label>
                   <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5">
                     <input
@@ -540,7 +612,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       }
                       className="h-3.5 w-3.5 rounded accent-[var(--pr-accent-emerald)]"
                     />
-                    <span>Ricarica Pietrachiave</span>
+                    <span>{t('master.scene.clock.rechargeKeyStone')}</span>
                   </label>
                   <label className="inline-flex min-h-6 cursor-pointer items-center gap-1.5 font-semibold text-[var(--pr-accent-gold-text)]">
                     <input
@@ -551,7 +623,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       }
                       className="h-4 w-4 rounded accent-[var(--pr-accent-gold)]"
                     />
-                    <span>Override Master</span>
+                    <span>{t('master.scene.clock.masterOverride')}</span>
                   </label>
                 </div>
                 <button
@@ -561,7 +633,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                   className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-[var(--pr-radius-btn)] bg-[var(--pr-accent-emerald)] px-3 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:opacity-50"
                 >
                   <HpHeartIcon size={14} />
-                  <span>Centro Pokémon (Cura Totale)</span>
+                  <span>{t('master.scene.clock.pokeCenterBtn')}</span>
                 </button>
               </div>
             </div>
@@ -574,11 +646,22 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             <div className="flex flex-wrap items-center gap-2">
               <Sun className="h-4 w-4 text-[var(--pr-accent-gold)]" aria-hidden="true" />
               <span className="font-bold text-[var(--pr-accent-gold-text)]">
-                Opzioni Tick Nuovo Giorno (+1 / +N giorni)
+                {t('master.scene.clock.tickOptionsTitle')}
               </span>
               <span className="font-mono-num rounded-full border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
-                {activeTickOptionCount}/{totalTickOptionCount} opzioni • +
-                {tickOptions.days}g
+                {t('master.scene.clock.tickSummaryPill', {
+                  active: formatLocalizedNumber(
+                    activeTickOptionCount,
+                    undefined,
+                    lang,
+                  ),
+                  total: formatLocalizedNumber(
+                    totalTickOptionCount,
+                    undefined,
+                    lang,
+                  ),
+                  days: formatLocalizedNumber(tickOptions.days, undefined, lang),
+                })}
               </span>
             </div>
             <button
@@ -587,7 +670,9 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               onClick={() => setNewDayPanelOpen((v) => !v)}
               className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
             >
-              {newDayPanelOpen ? 'Nascondi opzioni' : 'Configura opzioni'}
+              {newDayPanelOpen
+                ? t('master.scene.clock.hideOptions')
+                : t('master.scene.clock.showOptions')}
             </button>
           </div>
 
@@ -597,7 +682,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-[var(--pr-text-muted)]">
-                    Numero giorni:
+                    {t('master.scene.clock.daysLabel')}
                   </span>
                   {[1, 2, 3, 7].map((d) => {
                     const active = tickOptions.days === d;
@@ -623,7 +708,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     type="number"
                     min={1}
                     max={MAX_MANUAL_NEW_DAY_DAYS}
-                    aria-label="Numero giorni tick manuale"
+                    aria-label={t('master.scene.clock.daysInputAria')}
                     value={tickOptions.days}
                     onChange={(e) =>
                       setTickOptions((prev) => ({
@@ -652,7 +737,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     }
                     className="pr-btn-compact rounded border border-[var(--pr-accent-emerald)]/40 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-accent-emerald-text)] hover:bg-[var(--pr-accent-emerald)]/18"
                   >
-                    Seleziona tutto
+                    {t('master.scene.clock.selectAll')}
                   </button>
                   <button
                     type="button"
@@ -672,14 +757,14 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     }
                     className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                   >
-                    Solo riposo
+                    {t('master.scene.clock.restOnly')}
                   </button>
                 </div>
               </div>
 
               {/* Checklist spunte ManualNewDayOptions */}
               <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
-                {MANUAL_NEW_DAY_OPTION_ITEMS.map(([key, label]) => (
+                {MANUAL_NEW_DAY_OPTION_ITEMS.map(([key, labelKey]) => (
                   <label
                     key={key}
                     className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-[11px] text-[var(--pr-text)] hover:border-[var(--pr-border-strong)]"
@@ -695,7 +780,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       }
                       className="mt-0.5 h-3.5 w-3.5 rounded accent-[var(--pr-accent-gold)]"
                     />
-                    <span>{label}</span>
+                    <span>{t(labelKey)}</span>
                   </label>
                 ))}
               </div>
@@ -705,7 +790,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                 <div className="space-y-2 rounded-lg border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-surface)] p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-bold text-[var(--pr-accent-sky-text)]">
-                      🏫 Pokémon in Pensione (+1d6 PA/giorno)
+                      {t('master.scene.clock.daycareTitle')}
                     </span>
                     <div className="flex flex-wrap gap-1.5">
                       <button
@@ -713,21 +798,21 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                         onClick={selectAllBoxForDaycare}
                         className="pr-btn-compact rounded border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/18"
                       >
-                        Seleziona Box PC
+                        {t('master.scene.clock.selectPcBox')}
                       </button>
                       <button
                         type="button"
                         onClick={clearDaycareSelection}
                         className="pr-btn-compact rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[10px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)]"
                       >
-                        Azzera
+                        {t('master.scene.clock.clearBtn')}
                       </button>
                     </div>
                   </div>
                   {isLive ? (
                     effectiveTickTargetIds.length === 0 ? (
                       <p className="text-[11px] text-[var(--pr-text-muted)]">
-                        Seleziona almeno un giocatore bersaglio nella fascia in alto per scegliere i Pokémon in Pensione.
+                        {t('master.scene.clock.daycareNoTargets')}
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -736,25 +821,34 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                             (x) => x.playerId === pid,
                           );
                           if (!p) return null;
+                          const teamLocationLabel = t('master.scene.clock.locTeam');
+                          const boxLocationLabel = t('master.scene.clock.locBox');
                           const candidates = [
                             ...(p.team ?? []).map((pkmn) => ({
                               pkmn,
-                              location: 'Squadra' as const,
+                              location: teamLocationLabel,
                             })),
                             ...(p.pcBox ?? []).map((pkmn) => ({
                               pkmn,
-                              location: 'Box' as const,
+                              location: boxLocationLabel,
                             })),
                           ];
                           const selectedIds = liveDaycareByPlayer[pid] ?? [];
                           return (
                             <div key={`daycare-p-${pid}`} className="space-y-1">
                               <div className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
-                                {p.trainerName} ({selectedIds.length} selezionati)
+                                {t('master.scene.clock.daycareSelected', {
+                                  trainer: p.trainerName,
+                                  count: formatLocalizedNumber(
+                                    selectedIds.length,
+                                    undefined,
+                                    lang,
+                                  ),
+                                })}
                               </div>
                               {candidates.length === 0 ? (
                                 <p className="text-[10px] text-[var(--pr-text-subtle)]">
-                                  Nessun Pokémon in squadra o nel Box PC.
+                                  {t('master.scene.clock.daycareEmpty')}
                                 </p>
                               ) : (
                                 <div className="flex flex-wrap gap-1.5">
@@ -794,20 +888,22 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                       </div>
                     )
                   ) : (() => {
+                    const teamLocationLabel = t('master.scene.clock.locTeam');
+                    const boxLocationLabel = t('master.scene.clock.locBox');
                     const localCandidates = [
                       ...team.map((pkmn) => ({
                         pkmn,
-                        location: 'Squadra' as const,
+                        location: teamLocationLabel,
                       })),
                       ...localBox.map((pkmn) => ({
                         pkmn,
-                        location: 'Box' as const,
+                        location: boxLocationLabel,
                       })),
                     ];
                     if (localCandidates.length === 0) {
                       return (
                         <p className="text-[11px] text-[var(--pr-text-muted)]">
-                          Nessun Pokémon in squadra o nel Box PC.
+                          {t('master.scene.clock.daycareEmpty')}
                         </p>
                       );
                     }
@@ -842,7 +938,7 @@ export const SceneClockPanel = memo(function SceneClockPanel({
                     );
                   })()}
                   <p className="text-[10px] text-[var(--pr-text-subtle)]">
-                    Solo i Pokémon selezionati riceveranno i PA della Pensione durante il Tick.
+                    {t('master.scene.clock.daycareHint')}
                   </p>
                 </div>
               )}
@@ -859,27 +955,42 @@ export const SceneClockPanel = memo(function SceneClockPanel({
             <div className="space-y-2 rounded-xl border border-[var(--pr-accent-sky)]/35 bg-[var(--pr-chip-sky-bg)] p-3 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-bold text-[var(--pr-accent-sky-text)]">
-                  📋 Riepilogo Ultimo Tick (+
-                  {activeLastNewDayReport.daysAdvanced}g)
+                  {t('master.scene.clock.reportTitle', {
+                    days: formatLocalizedNumber(
+                      activeLastNewDayReport.daysAdvanced,
+                      undefined,
+                      lang,
+                    ),
+                  })}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                   {(activeLastNewDayReport.readyToHatchEggIds ?? []).length > 0 && (
                     <span className="rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-gold-text)]">
-                      🐣 {(activeLastNewDayReport.readyToHatchEggIds ?? []).length}{' '}
-                      Uova pronte alla schiusa!
+                      {t('master.scene.clock.reportEggs', {
+                        count: formatLocalizedNumber(
+                          (activeLastNewDayReport.readyToHatchEggIds ?? []).length,
+                          undefined,
+                          lang,
+                        ),
+                      })}
                     </span>
                   )}
                   {activeLastNewDayReport.honeyGatherPokedollars > 0 && (
                     <span className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-gold-text)]">
-                      🍯 Mielincetta: +₽
-                      {activeLastNewDayReport.honeyGatherPokedollars.toLocaleString(
-                        'it-IT',
-                      )}
+                      {t('master.scene.clock.reportHoney', {
+                        amount: formatLocalizedNumber(
+                          activeLastNewDayReport.honeyGatherPokedollars,
+                          undefined,
+                          lang,
+                        ),
+                      })}
                     </span>
                   )}
                   {daycareTotalPa > 0 && (
                     <span className="font-mono-num rounded bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 font-semibold text-[var(--pr-accent-sky-text)]">
-                      🏫 Pensione: +{daycareTotalPa} PA
+                      {t('master.scene.clock.reportDaycare', {
+                        pa: formatLocalizedNumber(daycareTotalPa, undefined, lang),
+                      })}
                     </span>
                   )}
                 </div>
@@ -895,12 +1006,14 @@ export const SceneClockPanel = memo(function SceneClockPanel({
 
               {(activeLastNewDayReport.pickupFinds ?? []).length > 0 && (
                 <div className="rounded-lg border border-[var(--pr-accent-emerald)]/30 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1.5 text-[11px] text-[var(--pr-accent-emerald-text)]">
-                  <strong>🎒 Raccolta:</strong>{' '}
+                  <strong>{t('master.scene.clock.reportPickup')}</strong>{' '}
                   {(activeLastNewDayReport.pickupFinds ?? [])
-                    .map(
-                      (f) =>
-                        `${f.pokemonName} → +${f.quantity}× ${data.itemsMap[f.itemId]?.nameIt ?? f.itemId}`,
-                    )
+                    .map((f) => {
+                      const itemLabel =
+                        getLocalizedItemName(data.itemsMap[f.itemId], lang) ||
+                        f.itemId;
+                      return `${f.pokemonName} → +${formatLocalizedNumber(f.quantity, undefined, lang)}× ${itemLabel}`;
+                    })
                     .join(' • ')}
                 </div>
               )}

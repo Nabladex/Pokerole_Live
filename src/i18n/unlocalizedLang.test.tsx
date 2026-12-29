@@ -391,7 +391,7 @@ describe('i18n language boundary helpers and component contracts', () => {
       expect(itHtml).not.toContain('lang="it"');
     });
 
-    it('MasterTab scopes italianFallbackLangProps strictly to the 11 unlocalized subpanel TabPanels and omits it from localized Players panels', () => {
+    it('MasterTab scopes italianFallbackLangProps strictly to the 8 unlocalized subpanel TabPanels and omits it from localized Players and Scene panels', () => {
       const masterTabSource = COMPONENT_SOURCES['../components/MasterTab.tsx'];
       expect(masterTabSource).toBeDefined();
 
@@ -406,10 +406,10 @@ describe('i18n language boundary helpers and component contracts', () => {
         (tag) => !tag.includes('{...italianFallbackLangProps}'),
       );
 
-      expect(withFallback).toHaveLength(11);
-      expect(withoutFallback).toHaveLength(3);
+      expect(withFallback).toHaveLength(8);
+      expect(withoutFallback).toHaveLength(6);
       for (const tag of withoutFallback) {
-        expect(tag).toContain('-players');
+        expect(tag).toMatch(/-(players|scene)/);
       }
     });
   });

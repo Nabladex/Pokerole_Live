@@ -267,7 +267,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="clock"
               activeTab={sceneSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <SceneClockPanel {...ctrl} />
             </TabPanel>
@@ -277,7 +276,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="extended"
               activeTab={sceneSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <SceneExtendedPanel {...ctrl} />
             </TabPanel>
@@ -287,7 +285,6 @@ export function MasterTab({ data }: MasterTabProps) {
               tabId="journal"
               activeTab={sceneSubTab}
               className="space-y-4"
-              {...italianFallbackLangProps}
             >
               <SceneJournalPanel {...ctrl} />
             </TabPanel>
