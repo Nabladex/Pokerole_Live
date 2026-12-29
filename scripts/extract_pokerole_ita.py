@@ -1396,22 +1396,239 @@ SPECIES_CANONICAL_ID_OVERRIDES: dict[str, str] = {
 }
 
 
-def strip_leading_ability_bleed(desc_lines: list[str], ab_raw: str) -> list[str]:
-    """Strip leaked ability text from the start of extracted description lines."""
-    ab_clean = clean_text(ab_raw)
-    if not desc_lines or not ab_clean:
-        return desc_lines
-    cleaned = list(desc_lines)
-    pattern = re.compile(rf"^{re.escape(ab_clean)}(?:\s+|$)", re.IGNORECASE)
-    first = clean_text(cleaned[0])
-    m = pattern.match(first)
-    if m:
-        remainder = first[m.end():].strip()
-        if remainder:
-            cleaned[0] = remainder
+# Explicit stage overrides for cards whose PDF evolution text omits or uses a
+# non-standard label for a Final-stage species.
+SPECIES_EVOLUTIVE_STAGE_OVERRIDES: dict[str, str] = {
+    "metagross": "Final",
+    "greninja-morfosintonia": "Final",
+}
+
+POKEDEX_DESC_BLEED_RE = re.compile(
+    r"Stadio Evolutiv|Tempo di Evoluzione|Evolve con|Evolve tramite|Evolve per|Evolves by|\?\?\?kg|\?\?\?\s*lbs",
+    re.IGNORECASE,
+)
+POKEDEX_NO_DATA_LOWERCASE_RE = re.compile(
+    r"(Il Pokédex non contiene dati\.)\s+([a-zàèéìòù][^.]*\.(?:\s+|$))"
+)
+POKEDEX_TRUNCATED_EVO_RE = re.compile(
+    r"(?:tenendo(?:\s+un)?|Solo se|Bacca ed|Evolve con:?)\s*\.?$",
+    re.IGNORECASE,
+)
+POKEDEX_ENGLISH_EVO_RE = re.compile(
+    r"\b(?:First|Second|Final)\b|Sun Stone|Leaf/Sun Stone|Thunder Stone|Evolve con a\b",
+    re.IGNORECASE,
+)
+
+
+def split_pokedex_line_spans(
+    spans: list[dict[str, Any]],
+    stats_on_left: bool,
+) -> list[tuple[float, float, float, float, float, str]]:
+    """Bucket PyMuPDF line spans by Pokédex card column before joining text."""
+    if stats_on_left:
+        # title_x_range (10..158), stats_x_range (158..300), move_cols[0] (300..443), move_cols[1] (443..)
+        cutoffs = (158.0, 300.0, 443.0)
+    else:
+        # move_cols[0] (..164), move_cols[1] (164..302), title_x_range (302..448), stats_x_range (448..)
+        cutoffs = (164.0, 302.0, 448.0)
+
+    buckets: list[list[dict[str, Any]]] = [[], [], [], []]
+    for s in spans:
+        sx0 = s["bbox"][0]
+        if sx0 < cutoffs[0]:
+            buckets[0].append(s)
+        elif sx0 < cutoffs[1]:
+            buckets[1].append(s)
+        elif sx0 < cutoffs[2]:
+            buckets[2].append(s)
         else:
-            cleaned = cleaned[1:]
+            buckets[3].append(s)
+
+    result: list[tuple[float, float, float, float, float, str]] = []
+    for bucket in buckets:
+        if not bucket:
+            continue
+        txt = join_spans(bucket)
+        if not txt:
+            continue
+        bx0 = min(s["bbox"][0] for s in bucket)
+        by0 = min(s["bbox"][1] for s in bucket)
+        bx1 = max(s["bbox"][2] for s in bucket)
+        by1 = max(s["bbox"][3] for s in bucket)
+        max_sz = max(s["size"] for s in bucket)
+        result.append((bx0, by0, bx1, by1, max_sz, txt))
+    return result
+
+
+def strip_leading_ability_bleed(
+    desc_lines: list[str],
+    ab_raw: str,
+    ability_names: list[str] | None = None,
+) -> list[str]:
+    """Strip leaked single or joined ability names from the start of description lines."""
+    if not desc_lines:
+        return desc_lines
+
+    candidates: list[str] = []
+    ab_clean = clean_text(ab_raw)
+    if ab_clean:
+        candidates.append(ab_clean)
+        for chunk in re.split(r"[,/|]", ab_clean):
+            chunk_c = clean_text(chunk)
+            if chunk_c:
+                candidates.append(chunk_c)
+                for sub in re.split(r"\s+(?:e|ed|o|or|and)\s+", chunk_c, flags=re.IGNORECASE):
+                    sub_c = clean_text(sub)
+                    if sub_c:
+                        candidates.append(sub_c)
+
+    resolved_names = [clean_text(n) for n in (ability_names or []) if clean_text(n)]
+    candidates.extend(resolved_names)
+    if len(resolved_names) >= 2:
+        for i, first_name in enumerate(resolved_names):
+            for j, second_name in enumerate(resolved_names):
+                if i == j:
+                    continue
+                for sep in (" e ", " ed ", " o ", ", ", " / ", "/"):
+                    candidates.append(f"{first_name}{sep}{second_name}")
+
+    # Deduplicate and match longest candidates first so joined pairs strip before single names
+    unique_candidates = sorted(
+        {c for c in candidates if len(c) >= 3},
+        key=len,
+        reverse=True,
+    )
+    if not unique_candidates:
+        return desc_lines
+
+    cleaned = list(desc_lines)
+    while cleaned:
+        first = clean_text(cleaned[0])
+        matched = False
+        for cand in unique_candidates:
+            pattern = re.compile(
+                rf"^{re.escape(cand)}(?:\s+(?:e|ed|o|or|and)\s+|\s*[,/|]\s*|\s+|$)",
+                re.IGNORECASE,
+            )
+            m = pattern.match(first)
+            if m:
+                remainder = first[m.end():].strip()
+                if remainder:
+                    cleaned[0] = remainder
+                else:
+                    cleaned = cleaned[1:]
+                matched = True
+                break
+        if not matched:
+            break
     return cleaned
+
+
+def clean_pokedex_description(
+    info_lines: list[tuple[float, float, float, float, float, str]],
+    ab_raw: str,
+    ability_names: list[str] | None = None,
+) -> str:
+    """Filter height/weight/unknown-weight lines, strip ability bleed, and drop orphaned fragments."""
+    desc_lines = [
+        l[5] for l in info_lines
+        if not re.match(r"^(ALTEZZA|PESO|HEIGHT|WEIGHT)\b", l[5], re.IGNORECASE)
+        and not re.search(r"(?:\d+(?:[.,]\d+)?|\?+)\s*(?:m\s*/|kg\s*/|lbs)", l[5], re.IGNORECASE)
+        and len(l[5]) > 14
+    ]
+    # Skip short category subtitle like "Pokémon Seme" if multiple lines
+    if len(desc_lines) > 1 and desc_lines[0].startswith("Pokémon "):
+        desc_lines = desc_lines[1:]
+    desc_lines = strip_leading_ability_bleed(desc_lines, ab_raw, ability_names)
+    text = clean_text(" ".join(desc_lines))
+    text = POKEDEX_NO_DATA_LOWERCASE_RE.sub(r"\1 ", text).strip()
+    return clean_text(text)
+
+
+def collect_evolution_lines(
+    band_lines: list[tuple[float, float, float, float, float, str]],
+    stats_x_range: tuple[float, float],
+    by1: float,
+    abil_y0: float,
+) -> tuple[list[tuple[float, float, float, float, float, str]], float]:
+    """Collect evolution header and wrapped continuation lines inside stats_x_range."""
+    evo_header_prefixes = (
+        "stadio evolutiv",
+        "tempo di evoluzione",
+        "evolve con",
+        "evolve tramite",
+        "evolve per",
+        "evolves by",
+        "evolves with",
+    )
+    evo_headers = [
+        l for l in band_lines
+        if stats_x_range[0] <= l[0] < stats_x_range[1]
+        and l[5].lower().startswith(evo_header_prefixes)
+    ]
+    if not evo_headers:
+        return [], abil_y0 + 28.0
+
+    y_evo_start = min(l[1] for l in evo_headers)
+    # Stop before mini-evolution labels (#NNN) at the bottom of the stats column
+    footer_ys = [
+        l[1] for l in band_lines
+        if stats_x_range[0] <= l[0] < stats_x_range[1]
+        and l[1] > y_evo_start + 4.0
+        and re.search(r"#\d+", l[5])
+    ]
+    y_evo_end = min(footer_ys) if footer_ys else by1
+
+    st_evo_lines = sorted(
+        [
+            l for l in band_lines
+            if stats_x_range[0] <= l[0] < stats_x_range[1]
+            and (y_evo_start - 0.5) <= l[1] < (y_evo_end - 0.5)
+            and not re.match(
+                r"^(?:Abilità|Abilities|PS|HP|Base|Rango\s*Suggerito.*|#\d+)\b",
+                l[5],
+                re.IGNORECASE,
+            )
+        ],
+        key=lambda l: (l[1], l[0]),
+    )
+    return st_evo_lines, y_evo_start
+
+
+def normalize_evolution_info_it(evo_raw: str) -> str:
+    """Normalize residual English evolution tokens and spacing to Italian Corebook v3.0 wording."""
+    text = clean_text(evo_raw)
+    if not text:
+        return ""
+    text = re.sub(r"\bEvolve con:\s*", "Evolve con: ", text)
+    text = re.sub(r"\s*Evolve con a Thunder Stone\.?", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bLeaf/Sun Stone\b", "Pietrafoglia/Pietrasolare", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bSun Stone\b", "Pietrasolare", text, flags=re.IGNORECASE)
+    text = re.sub(r"\bThunder Stone\b", "Pietratuono", text, flags=re.IGNORECASE)
+    text = re.sub(r"(Stadio Evolutivo:\s*)First\.?(?=\s|$)", r"\1Base.", text, flags=re.IGNORECASE)
+    text = re.sub(r"(Stadio Evolutivo:\s*)Second\.?(?=\s|$)", r"\1Intermedio.", text, flags=re.IGNORECASE)
+    text = re.sub(r"(Stadio Evolutivo:\s*)Final\.?(?=\s|$)", r"\1Finale.", text, flags=re.IGNORECASE)
+    text = re.sub(r"\.\.+", ".", text)
+    return clean_text(text)
+
+
+def classify_evolutive_stage(species_slug: str, evo_raw: str) -> str:
+    """Classify species evolutiveStage from species slug and evolution text."""
+    if species_slug in SPECIES_EVOLUTIVE_STAGE_OVERRIDES:
+        return SPECIES_EVOLUTIVE_STAGE_OVERRIDES[species_slug]
+    evo_low = strip_accents_lower(evo_raw)
+    if species_slug.startswith("mega-"):
+        return "Final"
+    if "stadio evolutivo: sconosciut" in evo_low:
+        return "Unknown"
+    if "intermedi" in evo_low or "second" in evo_low:
+        return "Second"
+    if any(
+        w in evo_low
+        for w in ("final", "megaevol", "gigamax", "leggend", "mitic", "unica", "battle bond", "morfosintonia")
+    ):
+        return "Final"
+    return "First"
 
 
 def extract_pokedex(
@@ -1449,13 +1666,20 @@ def extract_pokedex(
                 return norm_to_move[cand]["id"]
         return None
 
+    ability_id_to_name_it: dict[str, str] = {}
+    for entry in norm_to_ability.values():
+        aid = entry.get("id")
+        name_it = entry.get("nameIt")
+        if aid and name_it and aid not in ability_id_to_name_it:
+            ability_id_to_name_it[aid] = name_it
+
     for pno in range(138, 448):
         page = doc[pno - 1]
         td = page.get_text("dict")
         drawings = page.get_drawings()
 
-        # Collect all text lines with geometry
-        page_lines: list[tuple[float, float, float, float, float, str]] = []
+        # Collect raw PyMuPDF line spans with vertical midpoint before column bucketing
+        page_raw_lines: list[tuple[float, list[dict[str, Any]]]] = []
         for b in td["blocks"]:
             if b["type"] != 0:
                 continue
@@ -1463,21 +1687,24 @@ def extract_pokedex(
                 spans = [s for s in l["spans"] if s["text"].strip()]
                 if not spans:
                     continue
-                txt = join_spans(spans)
-                if not txt:
-                    continue
-                lx0, ly0, lx1, ly1 = l["bbox"]
-                max_sz = max(s["size"] for s in spans)
-                page_lines.append((lx0, ly0, lx1, ly1, max_sz, txt))
+                ly0, ly1 = l["bbox"][1], l["bbox"][3]
+                page_raw_lines.append(((ly0 + ly1) / 2.0, spans))
 
         for by0, by1 in band_bounds:
-            band_lines = [l for l in page_lines if by0 <= (l[1] + l[3]) / 2.0 < by1]
-            abil_lines = [l for l in band_lines if "Abilità" in l[5] or "Abilities" in l[5]]
-            if not abil_lines:
+            band_raw_lines = [spans for y_mid, spans in page_raw_lines if by0 <= y_mid < by1]
+            abil_spans = [
+                s for spans in band_raw_lines for s in spans
+                if "Abilità" in s["text"] or "Abilities" in s["text"]
+            ]
+            if not abil_spans:
                 continue
 
-            abil_x0, abil_y0 = abil_lines[0][0], abil_lines[0][1]
+            abil_x0, abil_y0 = abil_spans[0]["bbox"][0], abil_spans[0]["bbox"][1]
             stats_on_left = abil_x0 < 300.0
+
+            band_lines: list[tuple[float, float, float, float, float, str]] = []
+            for spans in band_raw_lines:
+                band_lines.extend(split_pokedex_line_spans(spans, stats_on_left))
 
             if stats_on_left:
                 title_x_range = (10.0, 158.0)
@@ -1619,12 +1846,9 @@ def extract_pokedex(
                         break
 
             # 6. Abilities
-            st_evo_lines = [
-                l for l in band_lines
-                if stats_x_range[0] <= l[0] < stats_x_range[1]
-                and l[5].lower().startswith(("stadio evolutiv", "tempo di evoluzione", "evolve con"))
-            ]
-            y_evo_start = min((l[1] for l in st_evo_lines), default=(abil_y0 + 28.0))
+            st_evo_lines, y_evo_start = collect_evolution_lines(
+                band_lines, stats_x_range, by1, abil_y0
+            )
             ab_text_lines = sorted(
                 [
                     l for l in band_lines
@@ -1677,21 +1901,17 @@ def extract_pokedex(
                 ability_ids = ["run-away"]
 
             # 7. Evolution info & Stage
-            evo_raw = clean_text(" ".join(
-                l[5] for l in sorted(st_evo_lines, key=lambda x: x[1])
+            evo_raw = normalize_evolution_info_it(" ".join(
+                l[5] for l in sorted(st_evo_lines, key=lambda x: (x[1], x[0]))
             ))
-            evo_low = strip_accents_lower(evo_raw)
-            if slugify(name).startswith("mega-"):
-                evo_stage = "Final"
-            elif "stadio evolutivo: sconosciut" in evo_low:
-                evo_stage = "Unknown"
-            elif "intermedi" in evo_low or "second" in evo_low:
-                evo_stage = "Second"
-            elif any(w in evo_low for w in ("final", "megaevol", "gigamax", "leggend", "mitic", "unica")):
-                evo_stage = "Final"
+            species_slug = slugify(name)
+            evo_stage = classify_evolutive_stage(species_slug, evo_raw)
+            if evo_raw:
+                evolution_info_it = evo_raw
+            elif evo_stage == "Final":
+                evolution_info_it = "Stadio Evolutivo: Finale."
             else:
-                evo_stage = "First"
-            evolution_info_it = evo_raw or "Stadio Base."
+                evolution_info_it = "Stadio Base."
 
             # 8. Height, Weight & Description from left/title column
             info_lines = sorted(
@@ -1708,17 +1928,15 @@ def extract_pokedex(
             height_m = float(m_h.group(1).replace(",", ".")) if m_h else 0.7
             weight_kg = float(m_w.group(1).replace(",", ".")) if m_w else 10.0
 
-            desc_lines = [
-                l[5] for l in info_lines
-                if not re.match(r"^(ALTEZZA|PESO|HEIGHT|WEIGHT)\b", l[5], re.IGNORECASE)
-                and not re.search(r"\d+(?:[.,]\d+)?\s*(?:m\s*/|kg\s*/|lbs)", l[5], re.IGNORECASE)
-                and len(l[5]) > 14
+            resolved_ability_names = [
+                ability_id_to_name_it[aid]
+                for aid in ability_ids
+                if aid in ability_id_to_name_it
             ]
-            # Skip short category subtitle like "Pokémon Seme" if multiple lines
-            if len(desc_lines) > 1 and desc_lines[0].startswith("Pokémon "):
-                desc_lines = desc_lines[1:]
-            desc_lines = strip_leading_ability_bleed(desc_lines, ab_raw)
-            description_it = clean_text(" ".join(desc_lines)) or f"Voce Pokédex di {name}."
+            description_it = (
+                clean_pokedex_description(info_lines, ab_raw, resolved_ability_names)
+                or f"Voce Pokédex di {name}."
+            )
 
             # 9. Learnset (2 columns, rank balls + move names)
             learnset: list[dict[str, str]] = []
@@ -1901,6 +2119,7 @@ def validate_datasets(
         errors.append("Duplicate Pokédex IDs detected")
 
     ab_set = set(ab_ids)
+    ab_name_by_id = {a["id"]: a.get("nameIt", "") for a in abilities}
     mv_set = set(mv_ids)
     valid_types = set(TYPE_IT_TO_EN.values())
     valid_ranks = {"starter", "rookie", "standard", "advanced", "expert", "ace", "master", "champion"}
@@ -1934,6 +2153,20 @@ def validate_datasets(
         for ab in sp["abilities"]:
             if ab not in ab_set:
                 errors.append(f"Species {sp['id']} references unknown ability {ab}")
+        desc = sp.get("descriptionIt", "")
+        if POKEDEX_DESC_BLEED_RE.search(desc):
+            errors.append(f"Species {sp['id']} descriptionIt contains PDF column/layout bleed: {desc[:80]!r}")
+        if POKEDEX_NO_DATA_LOWERCASE_RE.search(desc):
+            errors.append(f"Species {sp['id']} descriptionIt has lowercase fragment after no-data prefix")
+        for ab in sp["abilities"]:
+            ab_name = ab_name_by_id.get(ab, "")
+            if ab_name and re.match(rf"^{re.escape(ab_name)}(?:\s+|$)", desc, re.IGNORECASE):
+                errors.append(f"Species {sp['id']} descriptionIt starts with ability prefix {ab_name!r}")
+        evo_info = sp.get("evolutionInfoIt", "")
+        if POKEDEX_TRUNCATED_EVO_RE.search(evo_info):
+            errors.append(f"Species {sp['id']} evolutionInfoIt appears truncated: {evo_info!r}")
+        if POKEDEX_ENGLISH_EVO_RE.search(evo_info):
+            errors.append(f"Species {sp['id']} evolutionInfoIt contains English token: {evo_info!r}")
         for lr in sp["learnset"]:
             if lr["rank"] not in valid_ranks:
                 errors.append(f"Species {sp['id']} invalid learnset rank {lr['rank']}")
@@ -1967,6 +2200,14 @@ def validate_datasets(
             gsp = sp_map[gid]
             if gsp["baseHp"] != bhp or gsp["suggestedRank"] != grk or gsp["types"] != gtypes:
                 errors.append(f"Golden mismatch for {gid}: got hp={gsp['baseHp']} rk={gsp['suggestedRank']} types={gsp['types']}")
+
+    for final_sid in ("metagross", "greninja-morfosintonia"):
+        if final_sid not in sp_map:
+            errors.append(f"Golden species missing: {final_sid}")
+        elif sp_map[final_sid].get("evolutiveStage") != "Final":
+            errors.append(
+                f"Expected {final_sid} to have evolutiveStage='Final', got {sp_map[final_sid].get('evolutiveStage')!r}"
+            )
 
     return errors
 

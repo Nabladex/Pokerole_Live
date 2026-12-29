@@ -302,4 +302,138 @@ describe('public/data/pokedex.json data and sprite integrity', () => {
       ).toEqual([]);
     }
   });
+
+  it('keeps all species descriptions free of PDF column bleed, ability prefixes, unknown weight lines, and orphaned lowercase fragments', () => {
+    const columnBleedPattern =
+      /Stadio Evolutiv|Tempo di Evoluzione|Evolve con|Evolve tramite|Evolve per|Evolves by|\?\?\?kg|\?\?\?\s*lbs/i;
+    const noDataLowercasePattern =
+      /Il Pokédex non contiene dati\.\s+[a-zàèéìòù]/;
+
+    const bleedOffenders: string[] = [];
+    const abilityPrefixOffenders: string[] = [];
+    const lowercaseFragmentOffenders: string[] = [];
+
+    for (const sp of pokedex) {
+      const desc = sp.descriptionIt;
+      if (columnBleedPattern.test(desc)) {
+        bleedOffenders.push(sp.id);
+      }
+      if (noDataLowercasePattern.test(desc)) {
+        lowercaseFragmentOffenders.push(sp.id);
+      }
+      for (const abId of sp.abilities) {
+        const abName = abilitiesById.get(abId)?.nameIt;
+        if (!abName) {
+          continue;
+        }
+        const escaped = abName.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (new RegExp(`^${escaped}(?:\\s+|$)`, 'i').test(desc)) {
+          abilityPrefixOffenders.push(`${sp.id}:${abName}`);
+        }
+      }
+    }
+
+    expect(bleedOffenders).toEqual([]);
+    expect(abilityPrefixOffenders).toEqual([]);
+    expect(lowercaseFragmentOffenders).toEqual([]);
+
+    expect(pokedexById.get('tentacruel')?.descriptionIt).toContain('tentacoli');
+    expect(pokedexById.get('tinkatuff')?.descriptionIt).toContain('costruzione');
+    expect(pokedexById.get('surskit')?.descriptionIt).toContain('città');
+    expect(pokedexById.get('carvanha')?.descriptionIt).toContain('assalita');
+    expect(pokedexById.get('riolu')?.descriptionIt).toContain('in grado');
+    expect(pokedexById.get('oshawott')?.descriptionIt).toContain('strumento');
+    expect(pokedexById.get('purrloin')?.descriptionIt).toContain('divertimento');
+    expect(pokedexById.get('eternatus-poison-dragon-2')?.descriptionIt).toMatch(
+      /^Il Pokédex non contiene dati\. Alcuni indizi/,
+    );
+    expect(pokedexById.get('zapdos-galar')?.descriptionIt).toBe(
+      'Il Pokédex non contiene dati. Alcuni parlano di aver sentito un boato assordante prima di essere travolti.',
+    );
+    expect(pokedexById.get('cellula-di-zygarde')?.descriptionIt).toBe(
+      'Il Pokédex non contiene dati. Si uniscono in gran numero per dare forma e potenza',
+    );
+  });
+
+  it('marks metagross and greninja-morfosintonia as evolutiveStage Final', () => {
+    const metagross = pokedexById.get('metagross');
+    expect(metagross).toBeDefined();
+    expect(metagross?.evolutiveStage).toBe('Final');
+    expect(metagross?.evolutionInfoIt).toBe('Stadio Evolutivo: Finale.');
+
+    const ashGreninja = pokedexById.get('greninja-morfosintonia');
+    expect(ashGreninja).toBeDefined();
+    expect(ashGreninja?.evolutiveStage).toBe('Final');
+  });
+
+  it('preserves complete Italian evolution requirements across all previously truncated species', () => {
+    const truncatedEvolutionPattern =
+      /(?:tenendo(?:\s+un)?|Solo se|Bacca ed|Evolve con:?)\s*\.?$/i;
+
+    const truncatedOffenders = pokedex
+      .filter((sp) => truncatedEvolutionPattern.test(sp.evolutionInfoIt))
+      .map((sp) => `${sp.id}:${sp.evolutionInfoIt}`);
+    expect(truncatedOffenders).toEqual([]);
+
+    const tradeItemSpecies = [
+      'onix',
+      'rhydon',
+      'electabuzz',
+      'magmar',
+      'porygon-2',
+      'dusclops',
+      'clamperl',
+      'spritzee',
+      'swirlix',
+    ] as const;
+
+    for (const speciesId of tradeItemSpecies) {
+      const species = pokedexById.get(speciesId);
+      expect(species, `Expected "${speciesId}" to exist`).toBeDefined();
+      expect(species?.evolutionInfoIt).toContain(
+        'Evolve con: Scambio tenendo un Oggetto.',
+      );
+    }
+
+    expect(pokedexById.get('milcery')?.evolutionInfoIt).toBe(
+      "Stadio Evolutivo: Base. Evolve con l'oggetto: Bacca ed una Frusta.",
+    );
+    expect(pokedexById.get('combee')?.evolutionInfoIt).toBe(
+      'Stadio Evolutivo: Base. Tempo di Evoluzione: Lento. Solo se Femmina.',
+    );
+    expect(pokedexById.get('salandit')?.evolutionInfoIt).toBe(
+      'Stadio Evolutivo: Base. Tempo di Evoluzione: Medio. Solo se Femmina.',
+    );
+  });
+
+  it('normalizes residual English evolution tokens to Italian Corebook v3.0 wording', () => {
+    const englishEvolutionPattern =
+      /\b(?:First|Second|Final)\b|Sun Stone|Leaf\/Sun Stone|Thunder Stone|Evolve con a\b/i;
+
+    const englishOffenders = pokedex
+      .filter((sp) => englishEvolutionPattern.test(sp.evolutionInfoIt))
+      .map((sp) => `${sp.id}:${sp.evolutionInfoIt}`);
+    expect(englishOffenders).toEqual([]);
+
+    const expectedItalianEvolutions: Readonly<Record<string, string>> = {
+      pikachu: 'Stadio Evolutivo: Intermedio. Evolve con: Pietratuono.',
+      gloom:
+        'Stadio Evolutivo: Intermedio. Evolve con: Pietrafoglia/Pietrasolare.',
+      sunkern: 'Stadio Evolutivo: Base. Evolve con: Pietrasolare.',
+      aggron: 'Stadio Evolutivo: Finale.',
+      skeledirge: 'Stadio Evolutivo: Finale.',
+      floragato:
+        'Stadio Evolutivo: Intermedio. Tempo di Evoluzione: Medio.',
+      dolliv: 'Stadio Evolutivo: Intermedio. Tempo di Evoluzione: Rapido.',
+      poltchageist: 'Stadio Evolutivo: Base. Tempo di Evoluzione: Medio.',
+    };
+
+    for (const [speciesId, expectedEvolution] of Object.entries(
+      expectedItalianEvolutions,
+    )) {
+      expect(pokedexById.get(speciesId)?.evolutionInfoIt).toBe(
+        expectedEvolution,
+      );
+    }
+  });
 });
