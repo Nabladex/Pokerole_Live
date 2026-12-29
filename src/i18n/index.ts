@@ -27,6 +27,7 @@ export {
   formatLocalizedNumber,
   formatLocalizedTime,
   getIntlLocale,
+  resetLocaleCachesForTests,
   type AppIntlLocale,
 } from './locale';
 export { useI18n } from './useI18n';
