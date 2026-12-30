@@ -760,4 +760,150 @@ describe('scripts/extract_pokerole_ita.py parse_move_mechanics regression tests'
       flavorIt: '',
     });
   });
+
+  it('handles per-stat deltas, random-stat exclusion, and imperative accuracy penalties up to 5 in parse_stat_change_phrase', () => {
+    const [cambioRes, acupressioneRes, fendispazioRes] =
+      runParseStatChangePhrase([
+        "Aumenta di 1 la Forza e di 2 la Destrezza dell'Utilizzatore.",
+        "Aumenta casualmente di 1 un'Attributo o un Tratto dell'Utilizzatore (Forza, Destrezza, Speciale, Difesa, Difesa Speciale, Precisione, Elusione).",
+        'Se ha successo, rimuovi 5 Successi da tutti i Tiri di Precisione del Bersaglio.',
+      ]);
+
+    expect(cambioRes).toEqual([
+      { target: 'self', stat: 'strength', delta: 1 },
+      { target: 'self', stat: 'dexterity', delta: 2 },
+    ]);
+    expect(acupressioneRes).toEqual([]);
+    expect(fendispazioRes).toEqual([
+      { target: 'foe', stat: 'accuracy', delta: -5 },
+    ]);
+  });
+
+  it('produces zero mechanical diffs when parse_move_mechanics runs over all 852 moves in public/data/moves.json', () => {
+    const scriptDir = urlModule.fileURLToPath(
+      new URL('../../scripts', import.meta.url),
+    );
+    const movesJsonPath = urlModule.fileURLToPath(
+      new URL('../../public/data/moves.json', import.meta.url),
+    );
+    const pythonScript = [
+      'import json, sys',
+      'sys.path.insert(0, sys.argv[1])',
+      'import extract_pokerole_ita as ext',
+      'MECH_KEYS = (',
+      '    "target", "lowAccuracy", "highCritical", "alwaysCritical", "neverMiss",',
+      '    "isRanged", "isBite", "isCutter", "isSound", "isPunch", "isBullet",',
+      '    "isPowder", "isWind", "isLethal", "reaction", "lateReaction",',
+      '    "isShield", "shieldReduction", "healHp", "costsWillPoint",',
+      '    "guaranteedStatus", "statChanges", "chanceEffects",',
+      ')',
+      'with open(sys.argv[2], "r", encoding="utf-8") as fh:',
+      '    moves = json.load(fh)',
+      'diffs = []',
+      'for m in moves:',
+      '    parsed = ext.parse_move_mechanics(m["nameIt"], m["type"], m["category"], m["effectIt"], [])',
+      '    m_mech = {k: m[k] for k in MECH_KEYS if k in m}',
+      '    p_mech = {k: parsed[k] for k in MECH_KEYS if k in parsed}',
+      '    if m_mech != p_mech:',
+      '        diffs.append({',
+      '            "id": m["id"],',
+      '            "fields": {',
+      '                k: {"json": m_mech.get(k), "extracted": p_mech.get(k)}',
+      '                for k in MECH_KEYS',
+      '                if m_mech.get(k) != p_mech.get(k)',
+      '            },',
+      '        })',
+      'print(json.dumps({"total": len(moves), "diffs": diffs}))',
+    ].join('\n');
+
+    const stdout = childProcessModule.execFileSync(
+      'python3',
+      ['-c', pythonScript, scriptDir, movesJsonPath],
+      { encoding: 'utf8' },
+    );
+    const report = JSON.parse(stdout) as {
+      total: number;
+      diffs: Array<{ id: string; fields: Record<string, unknown> }>;
+    };
+
+    expect(report.total).toBe(allMoves.length);
+    expect(report.diffs).toEqual([]);
+  });
+});
+
+describe('moves.json mechanical defect fixes and global invariants', () => {
+  it('fixes all 10 Corebook v3.0 ITA mechanical defects across status severity, statChanges, and Support flags', () => {
+    const tossina = movesById.get('tossina');
+    expect(tossina?.guaranteedStatus).toBe('badlyPoisoned');
+
+    const intossicatena = movesById.get('intossicatena');
+    expect(intossicatena?.chanceEffects?.[0]?.status).toBe('badlyPoisoned');
+
+    const velenodenti = movesById.get('velenodenti');
+    expect(velenodenti?.chanceEffects?.[0]?.status).toBe('badlyPoisoned');
+
+    const cambiomarcia = movesById.get('cambiomarcia');
+    expect(cambiomarcia?.statChanges).toEqual([
+      { target: 'self', stat: 'strength', delta: 1 },
+      { target: 'self', stat: 'dexterity', delta: 2 },
+    ]);
+
+    const acupressione = movesById.get('acupressione');
+    expect(acupressione?.statChanges).toBeUndefined();
+
+    const fendispazio = movesById.get('fendispazio');
+    expect(fendispazio?.statChanges).toEqual([
+      { target: 'foe', stat: 'accuracy', delta: -5 },
+    ]);
+
+    const invocaluna = movesById.get('invocaluna');
+    expect(invocaluna?.statChanges).toEqual([
+      { target: 'foe', stat: 'accuracy', delta: -1 },
+    ]);
+
+    const stabilizzare = movesById.get('stabilizzare-un-alleato');
+    expect(stabilizzare?.isLethal).toBeUndefined();
+
+    const focusEnergy = movesById.get('focus-energy');
+    expect(focusEnergy?.highCritical).toBeUndefined();
+
+    const gridoDelDrago = movesById.get('grido-del-drago');
+    expect(gridoDelDrago?.highCritical).toBeUndefined();
+  });
+
+  it('never sets isLethal or highCritical on any Support move', () => {
+    const invalidSupportFlags = allMoves
+      .filter(
+        (move) =>
+          move.category === 'Support' &&
+          (move.isLethal === true || move.highCritical === true),
+      )
+      .map((move) => move.id);
+
+    expect(invalidSupportFlags).toEqual([]);
+  });
+
+  it('never maps Avvelena(re) Gravemente moves to regular poison status', () => {
+    const badlyPoisonedTextRe = /avvelen\w*\s+gravemente/i;
+    const downgradedPoison = allMoves
+      .filter((move) => badlyPoisonedTextRe.test(move.effectIt ?? ''))
+      .filter(
+        (move) =>
+          move.guaranteedStatus === 'poison' ||
+          (move.chanceEffects ?? []).some((ce) => ce.status === 'poison'),
+      )
+      .map((move) => move.id);
+
+    expect(downgradedPoison).toEqual([]);
+  });
+
+  it('never emits multi-stat or static statChanges on Aumenta casualmente moves', () => {
+    const randomStatRe = /aument\w*\s+casualmente/i;
+    const invalidRandomStatMoves = allMoves
+      .filter((move) => randomStatRe.test(move.effectIt ?? ''))
+      .filter((move) => (move.statChanges?.length ?? 0) > 0)
+      .map((move) => move.id);
+
+    expect(invalidRandomStatMoves).toEqual([]);
+  });
 });
