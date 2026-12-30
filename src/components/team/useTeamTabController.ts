@@ -1974,10 +1974,10 @@ export function useTeamTabController(data: GameData) {
     return seen.size;
   }, [data.movesMap, preEvolutionSpecies, selectedPokemonRank, selectedSpecies]);
 
-  const moveSearchIndex = useMemo(
-    () => buildMoveSearchIndex(data.moves),
-    [data.moves],
-  );
+  const moveSearchIndex = useMemo(() => {
+    void dataOverlayVersion;
+    return buildMoveSearchIndex(data.moves, enOverlay);
+  }, [data.moves, dataOverlayVersion, enOverlay]);
 
   const moveBaseEntries = useMemo(
     () =>

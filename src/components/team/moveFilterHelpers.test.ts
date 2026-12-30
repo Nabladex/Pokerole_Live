@@ -1,5 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { getLearnsetMoveTpCost } from '../../engine';
+import {
+  resetEnDataOverlayForTests,
+  setEnDataOverlayForTests,
+} from '../../i18n';
 import type { MoveData, PokemonSpecies, RankId } from '../../types';
 import {
   buildMoveBaseEntries,
@@ -50,6 +54,10 @@ function makeSpecies(
 }
 
 describe('moveFilterHelpers', () => {
+  afterEach(() => {
+    resetEnDataOverlayForTests();
+  });
+
   const tackle = makeMove({
     id: 'tackle',
     name: 'Tackle',
@@ -450,5 +458,101 @@ describe('moveFilterHelpers', () => {
         moveRankFilter: '',
       }).map((e) => e.move.id),
     ).toEqual(['flamethrower']);
+  });
+
+  it('indexes and matches English overlay move names and effects alongside Italian fields without crossing boundaries', () => {
+    setEnDataOverlayForTests({
+      moves: {
+        flamethrower: {
+          name: 'Flamethrower',
+          effect: 'Roll 1 Chance Die to inflict Burn 1 on the target.',
+        },
+        'solar-beam': {
+          name: 'Solar Beam',
+          description: 'Absorbs sunlight on the first turn, then fires a beam.',
+        },
+        tackle: {
+          name: 'Body Tackle',
+          effect: 'A straightforward physical strike.',
+        },
+      },
+    });
+
+    const searchIndex = buildMoveSearchIndex(allMoves);
+    const baseEntries = buildMoveBaseEntries({
+      movesModalOpen: true,
+      selectedPokemonRank: 'standard',
+      selectedSpecies: venusaur,
+      moveMode: 'all',
+      preEvolutionSpecies: [],
+      moves: allMoves,
+      movesMap,
+      speciesLearnsetRankMap,
+      searchIndex,
+    });
+
+    // Matches English overlay effect
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: '  INFLICT BURN 1 ',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }).map((e) => e.move.id),
+    ).toEqual(['flamethrower']);
+
+    // Matches English overlay description fallback when effect is absent
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: 'absorbs sunlight',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }).map((e) => e.move.id),
+    ).toEqual(['solar-beam']);
+
+    // Matches English overlay name override
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: 'body tackle',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }).map((e) => e.move.id),
+    ).toEqual(['tackle']);
+
+    // Still matches Italian name and Italian effect in the same index
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: 'ustione 1',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }).map((e) => e.move.id),
+    ).toEqual(['flamethrower']);
+
+    // Does NOT cross boundaries between EN name and EN effect or IT effect and EN effect
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: 'body tacklestraightforward',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }),
+    ).toEqual([]);
+    expect(
+      filterMoveBaseEntries(baseEntries, {
+        query: 'ustione 1.roll 1',
+        moveTypeFilter: '',
+        moveCategoryFilter: '',
+        moveMode: 'all',
+        moveRankFilter: '',
+      }),
+    ).toEqual([]);
   });
 });
