@@ -388,6 +388,7 @@ export interface MasterUiCtx {
   handleAddCombatantToTracker: TurnTrackerHook['handleAddCombatantToTracker'];
   handleRemoveCombatantFromTracker: TurnTrackerHook['handleRemoveCombatantFromTracker'];
   handleAdjustTrackerActions: TurnTrackerHook['handleAdjustTrackerActions'];
+  handleUpdateCombatantInitiative: TurnTrackerHook['handleUpdateCombatantInitiative'];
   handleDelayActiveTurn: TurnTrackerHook['handleDelayActiveTurn'];
   handleJumpToTurn: TurnTrackerHook['handleJumpToTurn'];
   incrementCombatantActions: TurnTrackerHook['incrementCombatantActions'];
@@ -510,6 +511,7 @@ export type ArenaTurnTrackerBarCtx = Pick<
   | 'handleAddCombatantToTracker'
   | 'handleRemoveCombatantFromTracker'
   | 'handleAdjustTrackerActions'
+  | 'handleUpdateCombatantInitiative'
   | 'handleDelayActiveTurn'
   | 'handleJumpToTurn'
   | 'handleCompleteTurn'

@@ -277,6 +277,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       handleRemoveCombatantFromTracker,
       handleJumpToTurn,
       handleAdjustTrackerActions,
+      handleUpdateCombatantInitiative,
       handleDelayActiveTurn,
       handleToggleFreeplayPause,
       handleToggleTrickRoom,
@@ -366,6 +367,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
     handleRemoveCombatantFromTracker,
     handleJumpToTurn,
     handleAdjustTrackerActions,
+    handleUpdateCombatantInitiative,
     handleDelayActiveTurn,
     handleToggleFreeplayPause,
     handleToggleTrickRoom,
@@ -411,6 +413,7 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
     handleRemoveCombatantFromTracker,
     handleJumpToTurn,
     handleAdjustTrackerActions,
+    handleUpdateCombatantInitiative,
     handleDelayActiveTurn,
     handleToggleFreeplayPause,
     handleToggleTrickRoom,
@@ -473,6 +476,10 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
         latestActionHandlersRef.current.handleAdjustTrackerActions(
           ...args,
         )) as typeof handleAdjustTrackerActions,
+      handleUpdateCombatantInitiative: ((...args) =>
+        latestActionHandlersRef.current.handleUpdateCombatantInitiative(
+          ...args,
+        )) as typeof handleUpdateCombatantInitiative,
       handleDelayActiveTurn: ((...args) =>
         latestActionHandlersRef.current.handleDelayActiveTurn(
           ...args,
@@ -883,6 +890,8 @@ export function MasterArenaShell({ data }: ArenaTabProps) {
       handleRemoveCombatantFromTracker:
         stableHandlers.handleRemoveCombatantFromTracker,
       handleAdjustTrackerActions: stableHandlers.handleAdjustTrackerActions,
+      handleUpdateCombatantInitiative:
+        stableHandlers.handleUpdateCombatantInitiative,
       handleDelayActiveTurn: stableHandlers.handleDelayActiveTurn,
       handleJumpToTurn: stableHandlers.handleJumpToTurn,
       handleCompleteTurn: stableHandlers.handleCompleteTurn,

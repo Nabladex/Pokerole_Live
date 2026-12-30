@@ -1846,5 +1846,554 @@ describe('Inline attack feedback and auto-open fight panel', () => {
       }
     });
     });
+
+    describe('inline card initiative editor and promoted Delay Turn quick-action', () => {
+      afterEach(() => {
+        resetLanguageStoreForTests();
+        resetEnMessagesForTests();
+        resetEnDataOverlayForTests();
+      });
+
+      it('updates a single combatant initiative via 1d6 die pick or manual total override while preserving turn state and respecting Trick Room/delayed order', () => {
+        for (const lang of ['it', 'en'] as const) {
+          setLanguage(lang);
+          setEnMessagesForTests(enMessages);
+
+          const applyTurnSelectionToArena = vi.fn();
+          const appendCombatLog = vi.fn();
+          const setRoomTurnTracker = vi.fn();
+          const pikachu = makePokemon('pk-1', 'pikachu', 'Pikachu');
+          const charmander = makePokemon('pk-2', 'charmander', 'Charmander');
+          const baseTracker: TurnTrackerState = {
+            active: true,
+            freeplayPaused: false,
+            round: 1,
+            activeTurnRefId: 'pk-2',
+            entries: [
+              {
+                refId: 'pk-2',
+                displayName: 'Charmander',
+                side: 'foes',
+                baseInitiative: 4,
+                initiativeDie: 5,
+                initiativeTotal: 9,
+                actionsUsed: 2,
+                turnCompleted: false,
+                delayed: false,
+              },
+              {
+                refId: 'pk-1',
+                displayName: 'Pikachu',
+                side: 'players',
+                baseInitiative: 5,
+                initiativeDie: 1,
+                initiativeTotal: 6,
+                actionsUsed: 1,
+                turnCompleted: true,
+                delayed: false,
+              },
+            ],
+          };
+
+          let api!: ReturnType<typeof useArenaTurnTracker>;
+          function Harness({
+            tracker,
+            isLive = false,
+            trickRoomActive = false,
+          }: {
+            tracker: TurnTrackerState;
+            isLive?: boolean;
+            trickRoomActive?: boolean;
+          }) {
+            api = useArenaTurnTracker({
+              data: mockData,
+              isLive,
+              roomPlayerId: null,
+              roomCombatants: [],
+              groupedRoomCombatants: [],
+              allLocalCombatants: [pikachu, charmander],
+              team: [pikachu],
+              wildRoster: [charmander],
+              trainer: {
+                name: 'Ash',
+                rank: 'starter',
+                dexterity: 2,
+                skills: { athletic: 1, alert: 1 },
+              } as unknown as Parameters<typeof useArenaTurnTracker>[0]['trainer'],
+              activeNpcRoster: [],
+              activeNpcTrainer: null,
+              activeArena: makeBaseArena(tracker),
+              activeWeather: 'none',
+              activeBattlefield: {
+                ...makeBaseBattlefield(),
+                trickRoomActive,
+              },
+              activeDefenseMode: 'videogame',
+              activeTurnTracker: tracker,
+              activeTurnEntry: tracker.entries[0] ?? null,
+              isTrackerAutoCounting: true,
+              attackerRefId: 'pk-2',
+              defenderRefId: 'pk-1',
+              attackerCombatant: null,
+              defenderCombatant: null,
+              localAttacker: charmander,
+              localDefender: pikachu,
+              combatantsById: { 'pk-1': pikachu, 'pk-2': charmander },
+              battleSides: resolveBattleSides({
+                attackerId: 'pk-2',
+                defenderId: 'pk-1',
+                battlefield: makeBaseBattlefield(),
+              }),
+              trickRoomActive,
+              patchBattlefield: vi.fn(),
+              resolveCombatantByRef: (id) =>
+                id === 'pk-1' ? pikachu : id === 'pk-2' ? charmander : null,
+              patchLiveBattle: vi.fn(),
+              logCombatEvent: vi.fn(),
+              onResetForNewBattle: vi.fn(),
+              onResetForTurnJump: vi.fn(),
+              setRoomTurnTracker,
+              applyTurnSelectionToArena,
+              appendCombatLog,
+              adjustRoomCombatantActions: vi.fn(),
+              setArenaTurnTracker: vi.fn(),
+              setArenaActionNumber: vi.fn(),
+              toggleArenaFreeplayPause: vi.fn(),
+              enqueueRoomEntryAbilityPrompts: vi.fn(),
+              enqueueEntryAbilityPrompts: vi.fn(),
+            });
+            return null;
+          }
+
+          const container = document.createElement('div');
+          const root = createRoot(container);
+          try {
+            act(() => {
+              root.render(createElement(Harness, { tracker: baseTracker }));
+            });
+
+            // 1. Physical d6 roll (die = 6 => 5 + 6 = 11) re-sorts Pikachu ahead of Charmander
+            act(() => {
+              api.handleUpdateCombatantInitiative('pk-1', { initiativeDie: 6 });
+            });
+            expect(applyTurnSelectionToArena).toHaveBeenCalledTimes(1);
+            const firstPayload = applyTurnSelectionToArena.mock.calls[0]?.[0] as {
+              tracker: TurnTrackerState;
+            };
+            expect(firstPayload.tracker.entries.map((e) => e.refId)).toEqual([
+              'pk-1',
+              'pk-2',
+            ]);
+            expect(firstPayload.tracker.activeTurnRefId).toBe('pk-2');
+            const updatedPika = firstPayload.tracker.entries[0];
+            expect(updatedPika?.initiativeDie).toBe(6);
+            expect(updatedPika?.initiativeTotal).toBe(11);
+            expect(updatedPika?.actionsUsed).toBe(1);
+            expect(updatedPika?.turnCompleted).toBe(true);
+            expect(appendCombatLog).toHaveBeenLastCalledWith(
+              'info',
+              lang === 'en'
+                ? "🎲 Pikachu's Initiative updated to 11 (5+6)."
+                : '🎲 Iniziativa di Pikachu aggiornata a 11 (5+6).',
+            );
+
+            // 2. Non-finite values are ignored
+            act(() => {
+              api.handleUpdateCombatantInitiative('pk-1', {
+                initiativeTotal: Number.NaN,
+              });
+            });
+            expect(applyTurnSelectionToArena).toHaveBeenCalledTimes(1);
+
+            // 3. Trick Room + delayed sorting + live Firestore sync via setRoomTurnTracker
+            const delayedTracker: TurnTrackerState = {
+              ...baseTracker,
+              entries: [
+                {
+                  ...baseTracker.entries[0]!,
+                  delayed: false,
+                },
+                {
+                  ...baseTracker.entries[1]!,
+                  turnCompleted: false,
+                  delayed: true,
+                },
+              ],
+            };
+            act(() => {
+              root.render(
+                createElement(Harness, {
+                  tracker: delayedTracker,
+                  isLive: true,
+                  trickRoomActive: true,
+                }),
+              );
+            });
+            act(() => {
+              api.handleUpdateCombatantInitiative('pk-1', {
+                initiativeTotal: -2,
+              });
+            });
+            expect(setRoomTurnTracker).toHaveBeenCalledTimes(1);
+            const livePayload = setRoomTurnTracker.mock.calls[0]?.[0] as {
+              tracker: TurnTrackerState;
+              logEntry?: { kind: string; text: string };
+            };
+            // Delayed Pikachu still sorts after non-delayed Charmander even under Trick Room
+            expect(livePayload.tracker.entries.map((e) => e.refId)).toEqual([
+              'pk-2',
+              'pk-1',
+            ]);
+            expect(livePayload.tracker.entries[1]?.initiativeTotal).toBe(-2);
+            expect(livePayload.tracker.entries[1]?.delayed).toBe(true);
+            expect(livePayload.logEntry?.text).toBe(
+              lang === 'en'
+                ? "🎲 Pikachu's Initiative manually set to -2."
+                : '🎲 Iniziativa di Pikachu impostata manualmente a -2.',
+            );
+          } finally {
+            act(() => {
+              root.unmount();
+            });
+          }
+        }
+      });
+
+      it('promotes Delay Turn during active_turn and lets Masters edit initiative inline on one card at a time without triggering jump-to-turn', () => {
+        setLanguage('it');
+        const handleDelayActiveTurn = vi.fn();
+        const handleJumpToTurn = vi.fn();
+        const handleUpdateCombatantInitiative = vi.fn();
+
+        const pikachu = makePokemon('pk-1', 'pikachu', 'Pikachu');
+        const charmander = makePokemon('pk-2', 'charmander', 'Charmander');
+        const entries: TurnTrackerState['entries'] = [
+          {
+            refId: 'pk-1',
+            displayName: 'Pikachu',
+            side: 'players',
+            baseInitiative: 3,
+            initiativeDie: 2,
+            initiativeTotal: 5,
+            actionsUsed: 0,
+            turnCompleted: false,
+            delayed: false,
+          },
+          {
+            refId: 'pk-2',
+            displayName: 'Charmander',
+            side: 'foes',
+            baseInitiative: 2,
+            initiativeDie: 1,
+            initiativeTotal: 3,
+            actionsUsed: 0,
+            turnCompleted: false,
+            delayed: false,
+          },
+        ];
+        const tracker: TurnTrackerState = {
+          active: true,
+          round: 1,
+          entries,
+          activeTurnRefId: 'pk-1',
+          freeplayPaused: false,
+        };
+
+        const ctx = {
+          data: mockData,
+          trainer: {
+            name: 'Ash',
+            rank: 'starter',
+            money: 1500,
+            badges: 0,
+            inventory: {},
+            megaCharges: 0,
+          },
+          normalizedTrainer: null,
+          roomPlayerId: null,
+          isLive: false,
+          activeDefenseMode: 'dodge',
+          activeArena: makeBaseArena(tracker),
+          activeBattlefield: makeBaseBattlefield(),
+          activeNpcRoster: [],
+          roomCombatants: [],
+          allLocalCombatants: [pikachu, charmander],
+          attacker: pikachu,
+          defender: charmander,
+          attackerRefId: 'pk-1',
+          defenderRefId: 'pk-2',
+          attackerSpecies: pikachuSpecies,
+          defenderSpecies: charmanderSpecies,
+          activeTurnTracker: tracker,
+          isTrackerAutoCounting: true,
+          sortedTurnEntries: entries,
+          activeTurnEntry: entries[0]!,
+          attackerTurnEntry: entries[0]!,
+          activeNpcTrainer: null,
+          roomPlayersList: [],
+          canAdvanceCurrentTurn: true,
+          scheduleBannerScroll: vi.fn(),
+          resolveTrainerEntryHp: vi.fn(() => null),
+          resolveCombatantByRef: (id: string | null) =>
+            id === 'pk-1' ? pikachu : id === 'pk-2' ? charmander : null,
+          handleStartBattleRollInitiatives: vi.fn(),
+          addCombatantRefId: '',
+          setAddCombatantRefId: vi.fn(),
+          switchLimitWarning: null,
+          setSwitchLimitWarning: vi.fn(),
+          hpByRefId: { 'pk-1': 6, 'pk-2': 6 },
+          nextTurnPreview: {
+            nextActiveRefId: 'pk-2',
+            shouldEndRound: false,
+          },
+          handleToggleTrickRoom: vi.fn(),
+          handleToggleFreeplayPause: vi.fn(),
+          handleAddCombatantToTracker: vi.fn(),
+          handleRemoveCombatantFromTracker: vi.fn(),
+          handleAdjustTrackerActions: vi.fn(),
+          handleUpdateCombatantInitiative,
+          handleDelayActiveTurn,
+          handleJumpToTurn,
+          handleCompleteTurn: vi.fn(),
+          handleConsumeBlockingStatusAndAdvance: vi.fn(),
+          handleEndRound: vi.fn(),
+          handleResolveHitOneTap: vi.fn(),
+          handleSelectSlotAsAttacker: vi.fn(),
+          setMasterArenaTab: vi.fn(),
+          resolveMasterOwnerLabel: vi.fn(() => null),
+          selectedMove: null,
+          resolveHitBusy: false,
+          masterTurnBanner: {
+            phase: 'active_turn',
+            tone: 'active',
+            actionRequiredByMe: true,
+            masterCanOverride: true,
+            headlineIt: 'È il turno di Pikachu (Round 1)',
+            subtextIt: '',
+            actorRefId: 'pk-1',
+            actorName: 'Pikachu',
+            ownerLabel: 'Tua Squadra',
+            actionsUsed: 0,
+            maxActions: 5,
+            actionPenaltyDice: 0,
+            nextActionRequiredSuccesses: 1,
+            needsAttackerSync: false,
+            isMyControlledActor: true,
+            primaryReactionPromptId: null,
+          },
+          masterBannerTone: {
+            container: '',
+            dot: '',
+            badge: '',
+          },
+          trickRoomActive: false,
+        } as unknown as ArenaTurnTrackerBarCtx;
+
+        const getNodeText = (node: Node): string => {
+          if (node.nodeType === 3) {
+            return (node as unknown as { nodeValue?: string }).nodeValue ?? '';
+          }
+          const ownText = (node as unknown as { textContent?: string })
+            .textContent;
+          if (typeof ownText === 'string' && ownText.length > 0) {
+            return ownText;
+          }
+          return Array.from(node.childNodes).map(getNodeText).join('');
+        };
+
+        const getReactProps = (el: Element): Record<string, unknown> => {
+          const key = Object.keys(el).find((k) =>
+            k.startsWith('__reactProps$'),
+          );
+          return key
+            ? ((el as unknown as Record<string, unknown>)[key] as Record<
+                string,
+                unknown
+              >)
+            : {};
+        };
+
+        const clickElement = (el: Element) => {
+          const onClick = getReactProps(el).onClick as
+            | ((ev: unknown) => void)
+            | undefined;
+          expect(typeof onClick).toBe('function');
+          onClick?.({});
+        };
+
+        const findElements = (
+          rootEl: Element,
+          predicate: (el: Element) => boolean,
+        ): Element[] => {
+          const out: Element[] = [];
+          const walk = (node: Node) => {
+            if (node.nodeType === 1) {
+              const el = node as Element;
+              if (predicate(el)) out.push(el);
+            }
+            for (const child of Array.from(node.childNodes)) {
+              walk(child);
+            }
+          };
+          walk(rootEl);
+          return out;
+        };
+
+        const container = document.createElement('div');
+        const root = createRoot(container);
+        try {
+          act(() => {
+            root.render(createElement(ArenaTurnTrackerBar, { ctx }));
+          });
+
+          // 1. Promoted Delay Turn button is outside <details> and fires handleDelayActiveTurn in 1 click
+          const delayButtons = findElements(
+            container,
+            (el) =>
+              el.tagName === 'BUTTON' &&
+              getNodeText(el).includes('Ritarda Turno'),
+          );
+          expect(delayButtons).toHaveLength(1);
+          const detailsEls = findElements(
+            container,
+            (el) => el.tagName === 'DETAILS',
+          );
+          expect(detailsEls).toHaveLength(1);
+          const delayInDetails = findElements(
+            detailsEls[0]!,
+            (el) =>
+              el.tagName === 'BUTTON' &&
+              getNodeText(el).includes('Ritarda Turno'),
+          );
+          expect(delayInDetails).toHaveLength(0);
+
+          act(() => {
+            clickElement(delayButtons[0]!);
+          });
+          expect(handleDelayActiveTurn).toHaveBeenCalledTimes(1);
+
+          // 2. Clicking Pikachu's Init pill opens inline editor without triggering handleJumpToTurn
+          const initButtons = findElements(
+            container,
+            (el) =>
+              el.tagName === 'BUTTON' && getNodeText(el).includes('Iniz.'),
+          );
+          expect(initButtons).toHaveLength(2);
+          act(() => {
+            clickElement(initButtons[0]!);
+          });
+          expect(handleJumpToTurn).not.toHaveBeenCalled();
+
+          const getOpenEditors = () =>
+            findElements(
+              container,
+              (el) =>
+                el.tagName === 'SECTION' &&
+                (el.getAttribute('aria-label') ?? '').includes(
+                  'Editor iniziativa',
+                ),
+            );
+          expect(getOpenEditors()).toHaveLength(1);
+
+          // 3. Clicking die "6" updates initiativeDie = 6
+          const die6Btn = findElements(
+            getOpenEditors()[0]!,
+            (el) => el.tagName === 'BUTTON' && getNodeText(el).trim() === '6',
+          )[0];
+          expect(die6Btn).toBeDefined();
+          act(() => {
+            clickElement(die6Btn!);
+          });
+          expect(handleUpdateCombatantInitiative).toHaveBeenLastCalledWith(
+            'pk-1',
+            { initiativeDie: 6 },
+          );
+
+          // 4. Clicking -1 and +1 steppers adjust initiativeTotal
+          const decBtn = findElements(
+            getOpenEditors()[0]!,
+            (el) =>
+              el.tagName === 'BUTTON' &&
+              (el.getAttribute('aria-label') ?? '').includes('(-1)'),
+          )[0];
+          const incBtn = findElements(
+            getOpenEditors()[0]!,
+            (el) =>
+              el.tagName === 'BUTTON' &&
+              (el.getAttribute('aria-label') ?? '').includes('(+1)'),
+          )[0];
+          act(() => {
+            clickElement(decBtn!);
+          });
+          expect(handleUpdateCombatantInitiative).toHaveBeenLastCalledWith(
+            'pk-1',
+            { initiativeTotal: 4 },
+          );
+          act(() => {
+            clickElement(incBtn!);
+          });
+          expect(handleUpdateCombatantInitiative).toHaveBeenLastCalledWith(
+            'pk-1',
+            { initiativeTotal: 6 },
+          );
+
+          // 4b. Numeric input commits arbitrary Master total override on Enter
+          const totalInput = findElements(
+            getOpenEditors()[0]!,
+            (el) => el.tagName === 'INPUT',
+          )[0];
+          expect(totalInput).toBeDefined();
+          act(() => {
+            const onKeyDown = getReactProps(totalInput!).onKeyDown as
+              | ((ev: unknown) => void)
+              | undefined;
+            onKeyDown?.({ key: 'Enter', currentTarget: { value: '14' } });
+          });
+          expect(handleUpdateCombatantInitiative).toHaveBeenLastCalledWith(
+            'pk-1',
+            { initiativeTotal: 14 },
+          );
+
+          // 5. Opening Charmander's Init pill collapses Pikachu's editor (at most 1 expanded)
+          act(() => {
+            clickElement(initButtons[1]!);
+          });
+          const editorsAfterSwitch = getOpenEditors();
+          expect(editorsAfterSwitch).toHaveLength(1);
+          expect(editorsAfterSwitch[0]?.getAttribute('aria-label')).toContain(
+            'Charmander',
+          );
+
+          // 6. Clicking Done ("Fatto") closes the editor
+          const doneBtn = findElements(
+            editorsAfterSwitch[0]!,
+            (el) =>
+              el.tagName === 'BUTTON' && getNodeText(el).includes('Fatto'),
+          )[0];
+          act(() => {
+            clickElement(doneBtn!);
+          });
+          expect(getOpenEditors()).toHaveLength(0);
+
+          // 7. Clicking Pikachu's name still triggers handleJumpToTurn
+          const pikaJumpBtn = findElements(
+            container,
+            (el) =>
+              el.tagName === 'BUTTON' &&
+              getNodeText(el).includes('Pikachu') &&
+              !getNodeText(el).includes('Iniz.'),
+          )[0];
+          expect(pikaJumpBtn).toBeDefined();
+          act(() => {
+            clickElement(pikaJumpBtn!);
+          });
+          expect(handleJumpToTurn).toHaveBeenCalledWith('pk-1');
+        } finally {
+          act(() => {
+            root.unmount();
+          });
+        }
+      });
+    });
   });
 });

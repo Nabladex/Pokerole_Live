@@ -760,6 +760,91 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
     }
   };
 
+  const handleUpdateCombatantInitiative = (
+    refId: string,
+    update: { initiativeDie?: number; initiativeTotal?: number },
+  ) => {
+    const existing = activeTurnTracker.entries.find((e) => e.refId === refId);
+    if (!existing) return;
+
+    if (
+      update.initiativeDie !== undefined &&
+      !Number.isFinite(update.initiativeDie)
+    ) {
+      return;
+    }
+    if (
+      update.initiativeTotal !== undefined &&
+      !Number.isFinite(update.initiativeTotal)
+    ) {
+      return;
+    }
+
+    const nextDie =
+      update.initiativeDie !== undefined
+        ? Math.trunc(update.initiativeDie)
+        : existing.initiativeDie;
+    const nextTotal =
+      update.initiativeTotal !== undefined
+        ? Math.trunc(update.initiativeTotal)
+        : update.initiativeDie !== undefined
+          ? existing.baseInitiative + nextDie
+          : existing.initiativeTotal;
+
+    if (
+      nextDie === existing.initiativeDie &&
+      nextTotal === existing.initiativeTotal
+    ) {
+      return;
+    }
+
+    const nextTracker = upsertCombatantInTracker(
+      activeTurnTracker,
+      {
+        refId: existing.refId,
+        ...(existing.ownerId !== undefined
+          ? { ownerId: existing.ownerId }
+          : {}),
+        displayName: existing.displayName,
+        side: existing.side,
+        baseInitiative: existing.baseInitiative,
+        initiativeDie: nextDie,
+        initiativeTotal: nextTotal,
+        ...(existing.entityKind !== undefined
+          ? { entityKind: existing.entityKind }
+          : {}),
+        ...(existing.trainerId !== undefined
+          ? { trainerId: existing.trainerId }
+          : {}),
+      },
+      {
+        trickRoomActive,
+        hpByRefId: buildHpByRefId(),
+      },
+    );
+
+    const isStandardFormula = nextTotal === existing.baseInitiative + nextDie;
+    const logText = isStandardFormula
+      ? t('masterArena.turnTracker.manualInitiativeDieLog', {
+          name: existing.displayName,
+          total: nextTotal,
+          base: existing.baseInitiative,
+          die: nextDie,
+        })
+      : t('masterArena.turnTracker.manualInitiativeTotalLog', {
+          name: existing.displayName,
+          total: nextTotal,
+        });
+
+    syncTurnTrackerUpdate({
+      tracker: nextTracker,
+      logEntry: {
+        kind: 'info',
+        text: logText,
+      },
+    });
+  };
+
   return {
     addCombatantRefId,
     setAddCombatantRefId,
@@ -776,6 +861,7 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
     handleRemoveCombatantFromTracker,
     handleJumpToTurn,
     handleAdjustTrackerActions,
+    handleUpdateCombatantInitiative,
     handleDelayActiveTurn,
     handleToggleFreeplayPause,
     handleToggleTrickRoom,
