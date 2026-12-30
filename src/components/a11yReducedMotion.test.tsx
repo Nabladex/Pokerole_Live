@@ -34,7 +34,7 @@ const ANIMATE_PULSE_ALLOWLIST: Record<string, number> = {
 };
 
 describe('WCAG 2.2 SC 2.2.2 & SC 2.3.3 — Bounded live indicators & reduced motion', () => {
-  it('blocks any unguarded animate-pulse, animate-ping, or animate-bounce across src/', () => {
+  it('blocks any unguarded animate-pulse, animate-ping, animate-bounce, or custom spinner animation classes across src/', () => {
     const violations: string[] = [];
     const pulseCountsByFile: Record<string, number> = {};
 
@@ -60,6 +60,15 @@ describe('WCAG 2.2 SC 2.2.2 & SC 2.3.3 — Bounded live indicators & reduced mot
 
         if (/\banimate-pulse\b/.test(line)) {
           pulseCountsByFile[relPath] = (pulseCountsByFile[relPath] ?? 0) + 1;
+        }
+
+        if (
+          /(?<!motion-safe:)\banimate-(?:spin-[\w-]+|\[[^\]]+\])/.test(line) &&
+          !/\bmotion-reduce:animate-none\b/.test(line)
+        ) {
+          violations.push(
+            `${relPath}:${lineNo} uses custom animation class that bypasses src/index.css reduced-motion rules without motion-reduce:animate-none`,
+          );
         }
       });
     }
@@ -102,9 +111,16 @@ describe('WCAG 2.2 SC 2.2.2 & SC 2.3.3 — Bounded live indicators & reduced mot
     expect(block).toContain('.animate-pulse');
     expect(block).toContain('.animate-ping');
     expect(block).toContain('.animate-bounce');
+    expect(block).toContain('.animate-spin');
     expect(block).toContain('.pr-pulse-once');
     expect(block).toContain('animation: none !important;');
     expect(block).toContain('transition-duration:');
+
+    const animationNoneRule = block.match(
+      /([^{}]+)\{\s*animation:\s*none\s*!important;\s*\}/,
+    );
+    expect(animationNoneRule).not.toBeNull();
+    expect(animationNoneRule![1]).toContain('.animate-spin');
   });
 
   it('StatusDotIndicator renders static by default, supports finite pulse, and preserves aria-hidden + sr-only label', () => {
