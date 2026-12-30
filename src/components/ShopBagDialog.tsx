@@ -8,11 +8,14 @@ import {
   formatFreeExpenseOutcomeMessage,
   formatHeldItemOutcomeMessage,
   formatSellOutcomeMessage,
+  formatStoneEvolveOutcomeMessage,
   formatTmOutcomeMessage,
+  formatUndoSaleMessage,
   formatVitaminOutcomeMessage,
   getLocalizedCraftingRecipeCopy,
   getLocalizedExpensePresetLabel,
   matchesShopBagSearch,
+  resolveBagStoneEvolutionOptions,
   resolveCraftingSkillKey,
 } from './shopBagHelpers';
 import {
@@ -50,6 +53,10 @@ import {
 } from '../engine';
 import { calculateBaseStats } from '../engine/baseStats';
 import {
+  getEvolutionReadiness,
+  type EvolutionReadinessResult,
+} from '../engine/leveling';
+import {
   MULTI_DOSE_POTION_UNITS,
   applyItemToPokemon,
   getOpenPotionUnits,
@@ -76,6 +83,7 @@ import type { GameData } from '../hooks/useGameData';
 import {
   applyVitaminOnPokemon,
   craftLocalRecipe,
+  evolveTeamPokemon,
 } from '../store/actions/progressionActions';
 import {
   applyTrainerItemToPokemon,
@@ -87,6 +95,7 @@ import type {
   ItemData,
   PhysicalAttributeKey,
   PokemonInstance,
+  PokemonSpecies,
   VitaminTarget,
 } from '../types';
 import {
@@ -221,6 +230,14 @@ function ItemCategoryBadgeIcon({
           className="shrink-0 text-[var(--pr-accent-violet)]"
         />
       );
+    case 'evolution':
+      return (
+        <Sparkles
+          size={size}
+          className="shrink-0 text-[var(--pr-accent-gold)]"
+          aria-hidden="true"
+        />
+      );
     default:
       return null;
   }
@@ -269,6 +286,7 @@ export function ShopBagDialog({
   const tradeRoomMoney = useRoomStore((s) => s.tradeRoomMoney);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
+  const evolveRoomPokemon = useRoomStore((s) => s.evolveRoomPokemon);
 
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
@@ -303,14 +321,36 @@ export function ShopBagDialog({
     openToken,
   );
   const [wasOpen, setWasOpen] = useState<boolean>(open);
+  const [notice, setNotice] = useState<{
+    ok: boolean;
+    text: string;
+    quickItemId?: string;
+    undoSale?: {
+      itemId: string;
+      itemName: string;
+      quantity: number;
+      payout: number;
+    };
+  } | null>(null);
+  const [pendingStoneEvolve, setPendingStoneEvolve] = useState<{
+    stoneItemId: string;
+    pokemonId: string;
+    targetSpeciesId: string;
+  } | null>(null);
+  const [evolveBusy, setEvolveBusy] = useState(false);
+
   if (open && !wasOpen) {
     setWasOpen(true);
     setTargetPokemonId(resolveDefaultTargetPokemonId());
     setShowFreeExpense(false);
     setShowQuickTransfer(false);
     setMasterConsumableOverride(false);
+    setNotice(null);
+    setPendingStoneEvolve(null);
   } else if (!open && wasOpen) {
     setWasOpen(false);
+    setNotice(null);
+    setPendingStoneEvolve(null);
   }
   if (open && openToken !== undefined && openToken !== lastOpenToken) {
     setLastOpenToken(openToken);
@@ -320,6 +360,8 @@ export function ShopBagDialog({
     setShowFreeExpense(false);
     setShowQuickTransfer(false);
     setMasterConsumableOverride(false);
+    setNotice(null);
+    setPendingStoneEvolve(null);
   }
   const defaultExpensePreset = FREE_EXPENSE_PRESETS[0];
   const [expenseReason, setExpenseReason] = useState<string>(() =>
@@ -354,11 +396,6 @@ export function ShopBagDialog({
     Record<string, string>
   >({});
   const [craftMasterOverride, setCraftMasterOverride] = useState(false);
-  const [notice, setNotice] = useState<{
-    ok: boolean;
-    text: string;
-    quickItemId?: string;
-  } | null>(null);
 
   const otherRoomPlayers = useMemo(() => {
     if (!isLive || !roomPlayers) return [];
@@ -447,6 +484,99 @@ export function ShopBagDialog({
         lang,
         t,
         enOverlay,
+      ),
+      ...(res.ok
+        ? {
+            undoSale: {
+              itemId: item.id,
+              itemName: getLocalizedItemName(item, lang, enOverlay),
+              quantity: Math.floor(qty),
+              payout: res.totalPrice,
+            },
+          }
+        : {}),
+    });
+  };
+
+  const handleUndoSale = () => {
+    const undo = notice?.undoSale;
+    if (!undo || trainer.money < undo.payout) return;
+    const restored = adjustInventory(trainer, undo.itemId, undo.quantity);
+    updateTrainer({
+      money: trainer.money - undo.payout,
+      inventory: restored.inventory,
+    });
+    setNotice({
+      ok: true,
+      text: formatUndoSaleMessage(
+        undo.itemName,
+        undo.quantity,
+        undo.payout,
+        lang,
+        t,
+      ),
+    });
+  };
+
+  const handleConfirmStoneEvolve = async (
+    item: ItemData,
+    targetSpecies: PokemonSpecies,
+  ) => {
+    if (!selectedPokemon || !data || evolveBusy) return;
+    const oldSpecies = data.speciesMap[selectedPokemon.speciesId];
+    if (!oldSpecies) return;
+    const stoneName = getLocalizedItemName(item, lang, enOverlay);
+    setPendingStoneEvolve(null);
+
+    if (isLive) {
+      setEvolveBusy(true);
+      try {
+        const res = await evolveRoomPokemon({
+          targetPlayerId: roomPlayerId,
+          pokemonId: selectedPokemon.instanceId,
+          oldSpecies,
+          newSpecies: targetSpecies,
+          defenseMode: activeDefenseMode,
+          tpCost: 0,
+          freeRetrain: false,
+          consumeHeldItem: false,
+          consumeInventoryItemId: item.id,
+        });
+        setNotice({
+          ok: res.ok,
+          text: formatStoneEvolveOutcomeMessage(
+            res,
+            selectedPokemon.nickname,
+            targetSpecies.name,
+            stoneName,
+            lang,
+            t,
+          ),
+        });
+      } finally {
+        setEvolveBusy(false);
+      }
+      return;
+    }
+
+    const res = evolveTeamPokemon({
+      pokemonId: selectedPokemon.instanceId,
+      oldSpecies,
+      newSpecies: targetSpecies,
+      tpCost: 0,
+      freeRetrain: false,
+      consumeHeldItem: false,
+      consumeInventoryItemId: item.id,
+    });
+    setNotice({
+      ok: res.ok,
+      text: formatStoneEvolveOutcomeMessage(
+        res,
+        selectedPokemon.nickname,
+        targetSpecies.name,
+        stoneName,
+        lang,
+        t,
       ),
     });
   };
@@ -873,11 +1003,29 @@ export function ShopBagDialog({
     return map;
   }, [team, data, activeDefenseMode]);
 
+  const teamEvolutionReadinessById = useMemo(() => {
+    const map: Record<string, EvolutionReadinessResult> = {};
+    if (!data || tab !== 'bag') return map;
+    const allowOverride = isMaster && masterConsumableOverride;
+    for (const pkmn of team) {
+      const sp = data.speciesMap[pkmn.speciesId];
+      if (!sp) continue;
+      map[pkmn.instanceId] = getEvolutionReadiness(
+        pkmn,
+        sp,
+        data.pokedex,
+        trainer,
+        {
+          itemsMap: data.itemsMap,
+          masterOverride: allowOverride,
+        },
+      );
+    }
+    return map;
+  }, [team, data, tab, trainer, isMaster, masterConsumableOverride]);
+
   const selectedSpecies =
     selectedPokemon && data ? data.speciesMap[selectedPokemon.speciesId] : null;
-  const selectedMaxHp = selectedPokemon
-    ? teamMaxHpById[selectedPokemon.instanceId]
-    : undefined;
   const selectedHeldItemData = selectedPokemon?.heldItem
     ? data?.itemsMap[selectedPokemon.heldItem]
     : undefined;
@@ -909,6 +1057,9 @@ export function ShopBagDialog({
       isEquippableHeldItem(quickNoticeItem) &&
       !isVitaminItem(quickNoticeItem) &&
       quickNoticeItem.category !== 'tm',
+  );
+  const canUndoSale = Boolean(
+    notice?.ok && notice.undoSale && trainer.money >= notice.undoSale.payout,
   );
   const canShowQuickTransfer = Boolean(
     isLive && otherRoomPlayers.length > 0 && effectiveTransferTarget,
@@ -1013,49 +1164,77 @@ export function ShopBagDialog({
         {((team.length > 0 && (tab === 'bag' || tab === 'shop')) || notice) && (
           <div className="space-y-1.5 border-t border-[var(--pr-border)] bg-[var(--pr-surface)] px-3 py-2 text-xs text-[var(--pr-text)] sm:px-4">
             {team.length > 0 && (tab === 'bag' || tab === 'shop') && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <label
-                  htmlFor="bag-target-pkmn"
-                  className="sr-only"
-                >
+              <div className="space-y-1.5">
+                <span className="sr-only">
                   {t('shopBag.target.selectLabel')}
-                </label>
-                <select
-                  id="bag-target-pkmn"
-                  value={selectedPokemon?.instanceId ?? ''}
-                  onChange={(e) => setTargetPokemonId(e.target.value)}
-                  className="pr-input min-w-0 max-w-[13rem] py-1 pl-2 pr-6 text-xs font-semibold"
-                >
+                </span>
+                <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1">
                   {team.map((p) => {
+                    const isSelected = p.instanceId === selectedPokemon?.instanceId;
                     const maxHp = teamMaxHpById[p.instanceId];
-                    const hpLabel =
-                      maxHp !== undefined
-                        ? t('shopBag.target.hpWithMax', {
-                            current: p.currentHp,
-                            max: maxHp,
-                          })
-                        : t('shopBag.target.hpOnly', {
-                            current: p.currentHp,
-                          });
+                    const isFainted = p.currentHp <= 0;
+                    const isInjured =
+                      maxHp !== undefined ? p.currentHp < maxHp : isFainted;
+                    const isCritical =
+                      isFainted ||
+                      (maxHp !== undefined &&
+                        maxHp > 0 &&
+                        p.currentHp <= Math.ceil(maxHp / 2));
+                    const hpToneClass = isCritical
+                      ? 'text-[var(--pr-accent-crimson-text)]'
+                      : isInjured
+                        ? 'text-[var(--pr-accent-gold-text)]'
+                        : 'text-[var(--pr-text-muted)]';
                     return (
-                      <option key={p.instanceId} value={p.instanceId}>
-                        {p.nickname} ({hpLabel})
-                      </option>
+                      <button
+                        key={p.instanceId}
+                        type="button"
+                        aria-pressed={isSelected}
+                        data-party-chip-id={p.instanceId}
+                        onClick={() => {
+                          setTargetPokemonId(p.instanceId);
+                          setPendingStoneEvolve(null);
+                        }}
+                        className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-1 text-xs transition-colors ${
+                          isSelected
+                            ? 'border-2 border-[var(--pr-accent-crimson)] bg-[var(--pr-surface)] font-bold text-[var(--pr-text)] shadow-sm'
+                            : isFainted
+                              ? 'border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-surface-alt)] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                              : isInjured
+                                ? 'border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-surface-alt)] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                                : 'border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                        }`}
+                      >
+                        <span className="max-w-[7.5rem] truncate">
+                          {p.nickname}
+                        </span>
+                        <span
+                          className={`font-mono-num inline-flex items-center gap-0.5 text-[11px] font-bold ${hpToneClass}`}
+                        >
+                          <HpHeartIcon size={11} className="shrink-0" />
+                          <span>
+                            {p.currentHp}/{maxHp ?? p.currentHp}
+                          </span>
+                        </span>
+                        {(p.statuses ?? []).map((st, idx) => (
+                          <span
+                            key={`${st.id}-${idx}`}
+                            title={getLocalizedStatusLabel(st.id, lang)}
+                            className="inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)]"
+                          >
+                            <StatusIcon
+                              status={st.id}
+                              size={10}
+                              className="shrink-0"
+                            />
+                          </span>
+                        ))}
+                      </button>
                     );
                   })}
-                </select>
+                </div>
                 {selectedPokemon && (
-                  <>
-                    <span className="font-mono-num inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-text)]">
-                      <HpHeartIcon
-                        size={11}
-                        className="shrink-0 text-[var(--pr-accent-crimson-text)]"
-                      />
-                      <span>
-                        {selectedPokemon.currentHp}/
-                        {selectedMaxHp ?? selectedPokemon.currentHp}
-                      </span>
-                    </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {(selectedPokemon.statuses ?? []).map((st, idx) => (
                       <span
                         key={`${st.id}-${idx}`}
@@ -1087,7 +1266,7 @@ export function ShopBagDialog({
                         {t('shopBag.target.noHeldItem')}
                       </span>
                     )}
-                  </>
+                  </div>
                 )}
               </div>
             )}
@@ -1103,6 +1282,15 @@ export function ShopBagDialog({
               >
                 <span className="min-w-0 flex-1">{notice.text}</span>
                 <div className="flex shrink-0 items-center gap-1.5">
+                  {canUndoSale && (
+                    <button
+                      type="button"
+                      onClick={handleUndoSale}
+                      className="pr-btn-compact rounded-md border border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-surface)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
+                    >
+                      {t('shopBag.notice.undo')}
+                    </button>
+                  )}
                   {quickNoticeCanConsume && quickNoticeItem && (
                     <button
                       type="button"
@@ -1553,6 +1741,15 @@ export function ShopBagDialog({
                     !isVit &&
                     item.category !== 'tm';
                   const canConsume = isConsumableItem(item);
+                  const stoneMatches =
+                    item.category === 'evolution' && qty > 0
+                      ? resolveBagStoneEvolutionOptions(
+                          item.id,
+                          team,
+                          selectedPokemon?.instanceId,
+                          teamEvolutionReadinessById,
+                        )
+                      : null;
                   const localizedItemName = getLocalizedItemName(
                     item,
                     lang,
@@ -1748,20 +1945,153 @@ export function ShopBagDialog({
                             {t('shopBag.bag.equipButton')}
                           </button>
                         )}
+                        {selectedPokemon &&
+                          stoneMatches &&
+                          stoneMatches.selectedTargets.map((targetSpecies) => {
+                            const isConfirming =
+                              pendingStoneEvolve?.stoneItemId === item.id &&
+                              pendingStoneEvolve.pokemonId ===
+                                selectedPokemon.instanceId &&
+                              pendingStoneEvolve.targetSpeciesId ===
+                                targetSpecies.id;
+                            if (isConfirming) {
+                              return (
+                                <div
+                                  key={`${item.id}-confirm-${targetSpecies.id}`}
+                                  className="flex w-full flex-wrap items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-violet-text)]"
+                                >
+                                  <span className="min-w-0 flex-1">
+                                    {t('shopBag.bag.evolveConfirmPrompt', {
+                                      pokemon: selectedPokemon.nickname,
+                                      species: targetSpecies.name,
+                                      stone: localizedItemName,
+                                    })}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={evolveBusy}
+                                    onClick={() =>
+                                      void handleConfirmStoneEvolve(
+                                        item,
+                                        targetSpecies,
+                                      )
+                                    }
+                                    className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--pr-accent-violet)] px-2.5 py-1 text-xs font-bold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                                  >
+                                    {t('shopBag.bag.evolveConfirmButton')}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={evolveBusy}
+                                    onClick={() => setPendingStoneEvolve(null)}
+                                    className="pr-btn-secondary min-h-8 px-2.5 py-1 text-xs"
+                                  >
+                                    {t('shopBag.bag.evolveCancelButton')}
+                                  </button>
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                key={`${item.id}-evolve-${targetSpecies.id}`}
+                                type="button"
+                                disabled={evolveBusy}
+                                onClick={() =>
+                                  setPendingStoneEvolve({
+                                    stoneItemId: item.id,
+                                    pokemonId: selectedPokemon.instanceId,
+                                    targetSpeciesId: targetSpecies.id,
+                                  })
+                                }
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[var(--pr-accent-violet)] px-3 py-1.5 text-xs font-bold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Sparkles
+                                  className="h-3.5 w-3.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {t('shopBag.bag.evolveButton', {
+                                    species: targetSpecies.name,
+                                  })}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        {stoneMatches &&
+                          stoneMatches.selectedTargets.length === 0 &&
+                          stoneMatches.otherEligible.map(
+                            ({ pokemon: eligiblePkmn, targetSpecies }) => (
+                              <button
+                                key={`${item.id}-switch-${eligiblePkmn.instanceId}`}
+                                type="button"
+                                onClick={() => {
+                                  setTargetPokemonId(eligiblePkmn.instanceId);
+                                  setPendingStoneEvolve(null);
+                                }}
+                                className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20"
+                              >
+                                <Sparkles
+                                  className="h-3 w-3 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {t('shopBag.bag.evolveSwitchChip', {
+                                    pokemon: eligiblePkmn.nickname,
+                                    species: targetSpecies.name,
+                                  })}
+                                </span>
+                              </button>
+                            ),
+                          )}
                         {sellPrice > 0 && qty > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleSell(item, 1)}
-                            className="pr-btn-secondary px-2.5 py-1.5 text-xs"
-                          >
-                            {t('shopBag.bag.sellButton', {
-                              price: formatLocalizedNumber(
-                                sellPrice,
-                                undefined,
-                                lang,
-                              ),
-                            })}
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleSell(item, 1)}
+                              className="pr-btn-secondary min-h-8 px-2.5 py-1.5 text-xs"
+                            >
+                              {t('shopBag.bag.sellButton', {
+                                price: formatLocalizedNumber(
+                                  sellPrice,
+                                  undefined,
+                                  lang,
+                                ),
+                              })}
+                            </button>
+                            {qty >= 5 && (
+                              <button
+                                type="button"
+                                title={t('shopBag.bag.sellFiveTitle', {
+                                  price: formatLocalizedNumber(
+                                    sellPrice * 5,
+                                    undefined,
+                                    lang,
+                                  ),
+                                })}
+                                onClick={() => handleSell(item, 5)}
+                                className="pr-btn-secondary min-h-8 px-2.5 py-1.5 text-xs"
+                              >
+                                ×5
+                              </button>
+                            )}
+                            {qty >= 2 && (
+                              <button
+                                type="button"
+                                title={t('shopBag.bag.sellAllTitle', {
+                                  qty,
+                                  price: formatLocalizedNumber(
+                                    sellPrice * qty,
+                                    undefined,
+                                    lang,
+                                  ),
+                                })}
+                                onClick={() => handleSell(item, qty)}
+                                className="pr-btn-secondary min-h-8 px-2.5 py-1.5 text-xs"
+                              >
+                                {t('shopBag.bag.sellAllButton')}
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     </div>

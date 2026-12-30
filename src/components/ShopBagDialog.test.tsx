@@ -56,16 +56,11 @@ function createDefaultTrainer() {
   return normalizeTrainer({});
 }
 
-function getSelectedOptionValue(html: string, selectId: string): string | null {
-  const selectRe = new RegExp(
-    `<select[^>]*id="${selectId}"[^>]*>([\\s\\S]*?)<\\/select>`,
+function isPartyChipSelected(html: string, pokemonId: string): boolean {
+  const re = new RegExp(
+    `<button[^>]*aria-pressed="true"[^>]*data-party-chip-id="${pokemonId}"|<button[^>]*data-party-chip-id="${pokemonId}"[^>]*aria-pressed="true"`,
   );
-  const selectMatch = html.match(selectRe);
-  if (!selectMatch) return null;
-  const optionMatch = selectMatch[1].match(
-    /<option[^>]*value="([^"]+)"[^>]*selected(?:="")?[^>]*>/,
-  );
-  return optionMatch ? optionMatch[1] : null;
+  return re.test(html);
 }
 
 const SPECIES_PIKACHU: PokemonSpecies = {
@@ -91,6 +86,26 @@ const SPECIES_PIKACHU: PokemonSpecies = {
   learnset: [],
 };
 
+const SPECIES_RAICHU: PokemonSpecies = {
+  ...SPECIES_PIKACHU,
+  id: 'raichu',
+  dexNumber: 26,
+  name: 'Raichu',
+  baseHp: 5,
+  evolutiveStage: 'Final',
+  evolutionInfoIt: '',
+};
+
+const SPECIES_BULBASAUR: PokemonSpecies = {
+  ...SPECIES_PIKACHU,
+  id: 'bulbasaur',
+  dexNumber: 1,
+  name: 'Bulbasaur',
+  types: ['Grass', 'Poison'],
+  evolutiveStage: 'First',
+  evolutionInfoIt: 'Medio',
+};
+
 const ITEMS: ItemData[] = [
   {
     id: 'pozione',
@@ -99,6 +114,20 @@ const ITEMS: ItemData[] = [
     price: 300,
     effectIt: 'Cura 2 PS a un Pokémon.',
     healHp: 2,
+  },
+  {
+    id: 'poke-ball',
+    nameIt: 'Poké Ball',
+    category: 'pokeball',
+    price: 200,
+    effectIt: 'Sigillo 4 dadi.',
+  },
+  {
+    id: 'pietratuono',
+    nameIt: 'Pietratuono',
+    category: 'evolution',
+    price: 5000,
+    effectIt: 'Fa evolvere alcuni Pokémon di tipo Elettro.',
   },
   {
     id: 'avanzi',
@@ -144,8 +173,12 @@ const ITEMS: ItemData[] = [
 ];
 
 const MOCK_DATA = {
-  pokedex: [SPECIES_PIKACHU],
-  speciesMap: { pikachu: SPECIES_PIKACHU },
+  pokedex: [SPECIES_PIKACHU, SPECIES_RAICHU, SPECIES_BULBASAUR],
+  speciesMap: {
+    pikachu: SPECIES_PIKACHU,
+    raichu: SPECIES_RAICHU,
+    bulbasaur: SPECIES_BULBASAUR,
+  },
   moves: [],
   movesMap: {},
   abilities: [{ id: 'static', nameIt: 'Statico', effectIt: 'Può paralizzare.' }],
@@ -268,8 +301,10 @@ describe('ShopBagDialog streamlined UX and sticky target bar', () => {
       }),
     );
 
-    // Preselects selectedTeamId instead of team[0]
-    expect(getSelectedOptionValue(html, 'bag-target-pkmn')).toBe('pkmn-2');
+    // Preselects selectedTeamId instead of team[0] via inline party chips (no native select)
+    expect(html).not.toContain('id="bag-target-pkmn"');
+    expect(isPartyChipSelected(html, 'pkmn-2')).toBe(true);
+    expect(isPartyChipSelected(html, 'pkmn-1')).toBe(false);
     // Shows currentHp/maxHp, active status chip, held item, and Rimuovi button
     expect(html).toContain(`3/${maxHp2}`);
     expect(html).toContain(STATUS_LABELS_IT.paralysis);
@@ -966,6 +1001,348 @@ describe('ShopBagDialog TM Master override', () => {
 
     expect(useGameStore.getState().team[0].knownMoveIds).not.toContain(
       'fulmine',
+    );
+  });
+});
+
+describe('ShopBagDialog party strip, bulk sell with undo, and direct stone evolution', () => {
+  let dom: ReturnType<typeof createShopBagDomHarness> | null = null;
+
+  beforeEach(() => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('it');
+    useGameStore.setState(initialGameState, true);
+    useRoomStore.setState({
+      status: 'disconnected',
+      roomCode: null,
+      role: null,
+      playerId: 'player-1',
+      roomDoc: null,
+      isOnline: true,
+      hasHydratedRemoteSelf: false,
+      errorMessage: null,
+    });
+    dom = createShopBagDomHarness();
+  });
+
+  afterEach(() => {
+    dom?.unmount();
+    dom = null;
+    resetEnDataOverlayForTests();
+    resetEnMessagesForTests();
+    resetLanguageStoreForTests();
+  });
+
+  it('switches party target via 1-tap chips and heals multiple injured Pokémon consecutively', async () => {
+    const p1 = makePokemon('pkmn-1', 'Sparky', {
+      currentHp: 2,
+      statuses: [{ id: 'paralysis', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const p2 = makePokemon('pkmn-2', 'Bulbasaur', {
+      speciesId: 'bulbasaur',
+      currentHp: 3,
+      statuses: [{ id: 'poison', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+
+    useGameStore.setState({
+      team: [p1, p2],
+      selectedTeamId: 'pkmn-1',
+      trainer: {
+        ...createDefaultTrainer(),
+        inventory: { baccarancia: 3 },
+      },
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    const chips = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.hasAttribute('data-party-chip-id'),
+    );
+    expect(chips).toHaveLength(2);
+    expect(chips[0]?.getAttribute('aria-pressed')).toBe('true');
+    expect(chips[1]?.getAttribute('aria-pressed')).toBe('false');
+
+    // Heal Sparky (1 tap on Usa)
+    const findUseBtn = () =>
+      findShopBagElements(
+        dom!.container,
+        (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Usa',
+      )[0];
+    await act(async () => {
+      const onClick = getShopBagReactProps(findUseBtn()!).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+    expect(useGameStore.getState().team[0]?.currentHp).toBe(3);
+
+    // Switch to Bulbasaur via 1 tap on chip, then heal Bulbasaur
+    act(() => {
+      const onClick = getShopBagReactProps(chips[1]!).onClick as () => void;
+      onClick();
+    });
+    const updatedChips = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.hasAttribute('data-party-chip-id'),
+    );
+    expect(updatedChips[1]?.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      const onClick = getShopBagReactProps(findUseBtn()!).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+    expect(useGameStore.getState().team[1]?.currentHp).toBe(4);
+    expect(useGameStore.getState().trainer.inventory?.baccarancia).toBe(1);
+  });
+
+  it('supports ×5 and Sell All bulk sales and restores exact stock and money on Undo', () => {
+    const p1 = makePokemon('pkmn-1', 'Sparky');
+    useGameStore.setState({
+      team: [p1],
+      selectedTeamId: 'pkmn-1',
+      trainer: {
+        ...createDefaultTrainer(),
+        money: 1000,
+        inventory: { 'poke-ball': 10, baccarancia: 2, pietratuono: 1 },
+      },
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    // Poké Ball (qty 10) has ×5 and Vendi tutti; Baccarancia (qty 2) has Vendi tutti; Pietratuono (qty 1) has neither
+    const sellFiveBtns = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === '×5',
+    );
+    const sellAllBtns = findShopBagElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.trim() === 'Vendi tutti',
+    );
+    expect(sellFiveBtns).toHaveLength(1);
+    expect(sellAllBtns).toHaveLength(2);
+
+    // Click ×5 on Poké Ball (price 200 -> 50% = 100 each -> +500)
+    act(() => {
+      const onClick = getShopBagReactProps(sellFiveBtns[0]!).onClick as () => void;
+      onClick();
+    });
+    expect(useGameStore.getState().trainer.inventory?.['poke-ball']).toBe(5);
+    expect(useGameStore.getState().trainer.money).toBe(1500);
+
+    // Sticky notice shows Annulla (Undo) button
+    const undoBtn = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Annulla',
+    )[0];
+    expect(undoBtn).toBeDefined();
+
+    // Click Undo -> restores 10 Poké Balls and 1000 Pokédollars
+    act(() => {
+      const onClick = getShopBagReactProps(undoBtn!).onClick as () => void;
+      onClick();
+    });
+    expect(useGameStore.getState().trainer.inventory?.['poke-ball']).toBe(10);
+    expect(useGameStore.getState().trainer.money).toBe(1000);
+    expect(dom!.container.textContent).toContain('Vendita annullata');
+
+    // Click Sell All on Poké Ball -> sells all 10 for +1000
+    const sellAllAfterUndo = findShopBagElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.trim() === 'Vendi tutti',
+    )[0];
+    act(() => {
+      const onClick = getShopBagReactProps(sellAllAfterUndo!).onClick as () => void;
+      onClick();
+    });
+    expect(useGameStore.getState().trainer.inventory?.['poke-ball']).toBeUndefined();
+    expect(useGameStore.getState().trainer.money).toBe(2000);
+
+    // If trainer funds drop below payout (1000), Undo button disappears
+    act(() => {
+      useGameStore.getState().updateTrainer({ money: 400 });
+    });
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+    const undoWhenBroke = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Annulla',
+    );
+    expect(undoWhenBroke).toHaveLength(0);
+  });
+
+  it('switches to eligible party member and executes inline-confirmed Evolution Stone evolution', async () => {
+    const bulba = makePokemon('pkmn-1', 'Bulbasaur', { speciesId: 'bulbasaur' });
+    const sparky = makePokemon('pkmn-2', 'Sparky', { speciesId: 'pikachu' });
+
+    useGameStore.setState({
+      team: [bulba, sparky],
+      selectedTeamId: 'pkmn-1',
+      trainer: {
+        ...createDefaultTrainer(),
+        inventory: { pietratuono: 1 },
+      },
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    // Bulbasaur cannot use Thunder Stone -> shows 1-tap switch chip for Sparky
+    const switchChip = findShopBagElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' &&
+        el.textContent.includes('Per Sparky → Raichu'),
+    )[0];
+    expect(switchChip).toBeDefined();
+
+    // Click switch chip -> selects Sparky and shows Evolve -> Raichu button
+    act(() => {
+      const onClick = getShopBagReactProps(switchChip!).onClick as () => void;
+      onClick();
+    });
+
+    const evolveBtn = findShopBagElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.includes('Evolvi → Raichu'),
+    )[0];
+    expect(evolveBtn).toBeDefined();
+
+    // First tap opens inline confirmation without evolving yet
+    act(() => {
+      const onClick = getShopBagReactProps(evolveBtn!).onClick as () => void;
+      onClick();
+    });
+    expect(useGameStore.getState().team[1]?.speciesId).toBe('pikachu');
+    expect(useGameStore.getState().trainer.inventory?.pietratuono).toBe(1);
+
+    const confirmBtn = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Conferma',
+    )[0];
+    expect(confirmBtn).toBeDefined();
+
+    // Confirm evolves Sparky into Raichu and consumes Thunder Stone
+    await act(async () => {
+      const onClick = getShopBagReactProps(confirmBtn!).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+
+    expect(useGameStore.getState().team[1]?.speciesId).toBe('raichu');
+    expect(useGameStore.getState().trainer.inventory?.pietratuono).toBeUndefined();
+    expect(dom!.container.textContent).toContain('Raichu');
+  });
+
+  it('invokes evolveRoomPokemon in live room sessions with tpCost 0 and consumeInventoryItemId', async () => {
+    const sparky = makePokemon('pkmn-1', 'Sparky', { speciesId: 'pikachu' });
+    const evolveRoomSpy = vi.fn().mockResolvedValue({
+      ok: true,
+      messageIt: 'Sparky si è evoluto in Raichu!',
+    });
+
+    useGameStore.setState({
+      team: [sparky],
+      selectedTeamId: 'pkmn-1',
+      trainer: {
+        ...createDefaultTrainer(),
+        inventory: { pietratuono: 1 },
+      },
+    });
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'ROOM1',
+      role: 'player',
+      playerId: 'player-1',
+      roomDoc: {
+        roomCode: 'ROOM1',
+        defenseMode: 'videogame',
+        players: {},
+      } as unknown as ReturnType<typeof useRoomStore.getState>['roomDoc'],
+      evolveRoomPokemon: evolveRoomSpy,
+    });
+
+    dom!.render(
+      createElement(ShopBagDialog, {
+        open: true,
+        onClose: () => {},
+        data: MOCK_DATA,
+        initialTab: 'bag',
+        openToken: 1,
+      }),
+    );
+
+    const evolveBtn = findShopBagElements(
+      dom!.container,
+      (el) =>
+        el.tagName === 'BUTTON' && el.textContent.includes('Evolvi → Raichu'),
+    )[0];
+    expect(evolveBtn).toBeDefined();
+    act(() => {
+      const onClick = getShopBagReactProps(evolveBtn!).onClick as () => void;
+      onClick();
+    });
+
+    const confirmBtn = findShopBagElements(
+      dom!.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Conferma',
+    )[0];
+    expect(confirmBtn).toBeDefined();
+    await act(async () => {
+      const onClick = getShopBagReactProps(confirmBtn!).onClick as () =>
+        | void
+        | Promise<void>;
+      await onClick();
+    });
+
+    expect(evolveRoomSpy).toHaveBeenCalledTimes(1);
+    expect(evolveRoomSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetPlayerId: 'player-1',
+        pokemonId: 'pkmn-1',
+        oldSpecies: SPECIES_PIKACHU,
+        newSpecies: SPECIES_RAICHU,
+        tpCost: 0,
+        freeRetrain: false,
+        consumeHeldItem: false,
+        consumeInventoryItemId: 'pietratuono',
+      }),
     );
   });
 });
