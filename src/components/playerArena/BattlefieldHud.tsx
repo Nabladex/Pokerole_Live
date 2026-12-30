@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { History } from 'lucide-react';
 import {
   getGigamaxFormsForSpecies,
@@ -13,9 +14,7 @@ import {
   getLocalizedStatModifierShortLabel,
   getLocalizedStatusLabel,
   getLocalizedStatusShortLabel,
-  getLocalizedTerrainLabel,
   getLocalizedTypeLabel,
-  getLocalizedWeatherLabel,
   useI18n,
   type AppLanguage,
 } from '../../i18n';
@@ -48,6 +47,10 @@ import {
   getReactionChipMeta,
 } from './helpers';
 import type { PlayerArenaCtx } from './usePlayerArenaController';
+import {
+  PlayerBattlefieldConditionBar,
+  PlayerBattlefieldConditionsSheet,
+} from './PlayerBattlefieldConditionsSheet';
 
 function resolveTrackedMoveName(
   data: HudCardProps['data'],
@@ -481,6 +484,7 @@ export function BattlefieldFieldSection({
   ctx: PlayerArenaCtx;
 }) {
   const { t, lang } = useI18n();
+  const [conditionsSheetOpen, setConditionsSheetOpen] = useState(false);
   const {
     allSpecies,
     isEnemyDetailsHiddenForRef,
@@ -495,52 +499,39 @@ export function BattlefieldFieldSection({
     activeRedirections,
   } = ctx;
 
+  const trickRoomActive = Boolean(
+    p.trickRoomActive ?? p.battlefield.trickRoomActive,
+  );
+  const openConditionsSheet = () => setConditionsSheetOpen(true);
+  const closeConditionsSheet = () => setConditionsSheetOpen(false);
+
   return (
     <>
       {/* Fascia alta: il Campo */}
-      {((p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
-        (p.battlefield.defenderTailwindRounds ?? 0) > 0) && (
-        <div
-          role="group"
-          aria-label={t('playerArena.field.activeEffectsAria')}
-          className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-[var(--pr-accent-teal)]/40 bg-[var(--pr-chip-teal-bg)] px-3 py-1.5 text-[11px] font-bold text-[var(--pr-accent-teal-text)]"
-        >
-          {(p.battlefield.attackerTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
-              {t('playerArena.field.tailwindAttackerPrefix')}
-              <span className="font-mono-num">
-                {p.battlefield.attackerTailwindRounds}
-              </span>{' '}
-              {t('playerArena.field.roundsUnit')}
-            </span>
-          )}
-          {(p.battlefield.defenderTailwindRounds ?? 0) > 0 && (
-            <span className="rounded-md border border-[var(--pr-accent-teal)]/50 bg-[var(--pr-surface)] px-2 py-0.5">
-              {t('playerArena.field.tailwindDefenderPrefix')}
-              <span className="font-mono-num">
-                {p.battlefield.defenderTailwindRounds}
-              </span>{' '}
-              {t('playerArena.field.roundsUnit')}
-            </span>
-          )}
-        </div>
-      )}
       {isMultiBattle ? (
         <section
           aria-label={t('playerArena.field.sectionAria')}
-          className="pr-card-editorial bg-[var(--pr-bg-elevated)]"
+          className="pr-card-editorial overflow-hidden bg-[var(--pr-bg-elevated)]"
         >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--pr-border)] px-3 py-2 text-[11px]">
+            <span className="font-display font-extrabold uppercase tracking-wider text-[var(--pr-text)]">
+              {p.battleSides?.format === 'horde'
+                ? t('playerArena.field.hordeTitle')
+                : t('playerArena.field.doublesTitle')}
+            </span>
+            <span className="text-[var(--pr-text-muted)]">
+              {t('playerArena.field.multiTargetHint')}
+            </span>
+          </div>
+
+          <PlayerBattlefieldConditionBar
+            battlefield={p.battlefield}
+            activeWeather={p.activeWeather}
+            trickRoomActive={trickRoomActive}
+            onOpenSheet={openConditionsSheet}
+          />
+
           <div className="space-y-3 p-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span className="font-display font-extrabold uppercase tracking-wider text-[var(--pr-text)]">
-                {p.battleSides?.format === 'horde'
-                  ? t('playerArena.field.hordeTitle')
-                  : t('playerArena.field.doublesTitle')}
-              </span>
-              <span className="text-[var(--pr-text-muted)]">
-                {t('playerArena.field.multiTargetHint')}
-              </span>
-            </div>
 
             {/* Fila superiore — Avversari / Orda */}
             <div className="space-y-1.5">
@@ -1043,54 +1034,12 @@ export function BattlefieldFieldSection({
             </span>
           </div>
 
-          {(() => {
-            const hasWeather = p.activeWeather !== 'none';
-            const hasTerrain = Boolean(
-              p.battlefield.terrain && p.battlefield.terrain !== 'none',
-            );
-            const hasTailwind =
-              (p.battlefield.attackerTailwindRounds ?? 0) > 0 ||
-              (p.battlefield.defenderTailwindRounds ?? 0) > 0;
-            const trickRoomActive = Boolean(
-              p.trickRoomActive ?? p.battlefield.trickRoomActive,
-            );
-            if (!hasWeather && !hasTerrain && !trickRoomActive && !hasTailwind) {
-              return null;
-            }
-            const weatherLabel = getLocalizedWeatherLabel(p.activeWeather, lang);
-            const terrainLabel = getLocalizedTerrainLabel(
-              p.battlefield.terrain ?? 'none',
-              lang,
-            );
-            return (
-              <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--pr-border)] bg-[var(--pr-surface-alt)]/60 px-3 py-1.5 text-[11px]">
-                {hasWeather && (
-                  <span className="rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-0.5 font-bold text-[var(--pr-text)]">
-                    {t('playerArena.field.weatherChip', {
-                      weather: weatherLabel,
-                    })}
-                  </span>
-                )}
-                {hasTerrain && (
-                  <span className="rounded-md border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-emerald-text)]">
-                    {t('playerArena.field.terrainChip', {
-                      terrain: terrainLabel,
-                    })}
-                  </span>
-                )}
-                {trickRoomActive && (
-                  <span className="rounded-md border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-violet-text)]">
-                    {t('playerArena.field.trickRoomChip')}
-                  </span>
-                )}
-                {hasTailwind && (
-                  <span className="rounded-md border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2 py-0.5 font-bold text-[var(--pr-accent-teal-text)]">
-                    {t('playerArena.field.tailwindChip')}
-                  </span>
-                )}
-              </div>
-            );
-          })()}
+          <PlayerBattlefieldConditionBar
+            battlefield={p.battlefield}
+            activeWeather={p.activeWeather}
+            trickRoomActive={trickRoomActive}
+            onOpenSheet={openConditionsSheet}
+          />
 
           <div className="grid gap-2.5 p-2.5 sm:grid-cols-[1fr_auto_1fr] sm:items-stretch sm:p-3">
             <HudCard
@@ -1169,6 +1118,15 @@ export function BattlefieldFieldSection({
           </div>
         </section>
       )}
+      <PlayerBattlefieldConditionsSheet
+        battlefield={p.battlefield}
+        activeWeather={p.activeWeather}
+        trickRoomActive={trickRoomActive}
+        open={conditionsSheetOpen}
+        onClose={closeConditionsSheet}
+        allyOwnerLabel={isMultiBattle ? undefined : attackerOwnerBadge.label}
+        foeOwnerLabel={isMultiBattle ? undefined : defenderOwnerBadge.label}
+      />
     </>
   );
 }
