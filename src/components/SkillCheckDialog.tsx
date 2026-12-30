@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   BellRing,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Flag,
   Plus,
   Sparkles,
@@ -72,12 +74,17 @@ import {
   POKEMON_SKILL_SET,
   TRAINER_ATTR_LIST,
   TRAINER_SKILL_SET,
+  buildSkillCheckPokemonRoster,
   computeOpposedSidePoolPreview,
   computePrefillTokenUpdate,
   computeStandardPoolPreview,
   getPokemonAttributeRating,
+  groupRosterPokemonOptions,
   resolvePrefillSelection,
+  rollCustomPoolSkillCheck,
   type OpposedSideState,
+  type StandardActorKind,
+  type StandardSkillCheckResult,
   type TrainerAttrKey,
 } from './skillCheckHelpers';
 import {
@@ -132,11 +139,19 @@ function formatStatusLabels(
     .join(', ');
 }
 
-interface RosterPokemonOption {
-  key: string;
-  label: string;
-  pokemon: PokemonInstance;
-  isLocalOwned: boolean;
+interface StandardHistoryEntry {
+  id: string;
+  result: StandardSkillCheckResult;
+  hasSkill: boolean;
+  isSecret: boolean;
+  revealed: boolean;
+}
+
+interface OpposedHistoryEntry {
+  id: string;
+  result: OpposedSkillCheckResult;
+  isSecret: boolean;
+  revealed: boolean;
 }
 
 const TRAINER_SKILL_GROUP_KEYS = [
@@ -202,10 +217,12 @@ export function SkillCheckDialog({
     handleClose,
   } = useModalDialog({ open, onClose: onCloseProp });
   const titleId = useId();
+  const secretToggleLabelId = useId();
 
   const rawTrainer = useGameStore((s) => s.trainer);
   const team = useGameStore((s) => s.team);
   const wildRoster = useGameStore((s) => s.wildRoster);
+  const npcRoster = useGameStore((s) => s.npcRoster);
   const defenseMode = useGameStore((s) => s.defenseMode);
   const localExtendedCheck = useGameStore((s) => s.extendedCheck);
   const updateTrainer = useGameStore((s) => s.updateTrainer);
@@ -220,6 +237,7 @@ export function SkillCheckDialog({
   const roomDefenseMode = useRoomStore((s) => s.roomDoc?.defenseMode);
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const roomWildRoster = useRoomStore((s) => s.roomDoc?.wildRoster);
+  const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const applyRoomMedicineTreatment = useRoomStore(
@@ -247,46 +265,68 @@ export function SkillCheckDialog({
     [trainer, activeDefenseMode],
   );
 
-  const opposedPokemonOptions = useMemo<RosterPokemonOption[]>(() => {
-    if (isLive) {
-      return buildRoomCombatants(
-        { players: roomPlayers ?? {}, wildRoster: roomWildRoster ?? [] },
+  const unifiedPokemonOptions = useMemo(
+    () =>
+      buildSkillCheckPokemonRoster({
+        isLive,
+        isMasterOrLocal,
+        roomPlayers,
+        roomWildRoster,
+        roomNpcRoster,
         roomPlayerId,
-      ).map((c) => ({
-        key: c.refId,
-        label: `${c.pokemon.nickname} (${c.ownerName})`,
-        pokemon: c.pokemon,
-        isLocalOwned: c.isLocalOwner,
-      }));
-    }
-    const localTeamOpts: RosterPokemonOption[] = team.map((p) => ({
-      key: `team:${p.instanceId}`,
-      label: `${p.nickname} (${t('skillCheck.roster.team')})`,
-      pokemon: p,
-      isLocalOwned: true,
-    }));
-    const localWildOpts: RosterPokemonOption[] = wildRoster.map((w) => ({
-      key: `wild:${w.instanceId}`,
-      label: `${w.nickname} (${t('skillCheck.roster.wild')})`,
-      pokemon: w,
-      isLocalOwned: false,
-    }));
-    return [...localTeamOpts, ...localWildOpts];
-  }, [isLive, roomPlayers, roomWildRoster, roomPlayerId, team, wildRoster, t]);
+        localTeam: team,
+        localWildRoster: wildRoster,
+        localNpcRoster: npcRoster,
+        labels: {
+          team: t('skillCheck.roster.team'),
+          wild: t('skillCheck.roster.wild'),
+          npcFallback: t('skillCheck.roster.npcFallback'),
+        },
+      }),
+    [
+      isLive,
+      isMasterOrLocal,
+      roomPlayers,
+      roomWildRoster,
+      roomNpcRoster,
+      roomPlayerId,
+      team,
+      wildRoster,
+      npcRoster,
+      t,
+    ],
+  );
+  const groupedPokemonOptions = useMemo(
+    () => groupRosterPokemonOptions(unifiedPokemonOptions),
+    [unifiedPokemonOptions],
+  );
+  const opposedPokemonOptions = unifiedPokemonOptions;
 
   const [dialogView, setDialogView] = useState<'skill' | 'medicine'>(
     initialMode === 'medicine' ? 'medicine' : 'skill',
   );
   const [checkMode, setCheckMode] = useState<'standard' | 'opposed'>('standard');
-  const [actorKind, setActorKind] = useState<'trainer' | 'pokemon'>(() =>
-    prefillActorKind === 'pokemon' && team.length > 0 ? 'pokemon' : 'trainer',
+  const [actorKind, setActorKind] = useState<StandardActorKind>(() =>
+    prefillActorKind === 'pokemon' && unifiedPokemonOptions.length > 0
+      ? 'pokemon'
+      : 'trainer',
   );
   const [selectedPokemonId, setSelectedPokemonId] = useState<string>(() => {
-    if (prefillPokemonId && team.some((p) => p.instanceId === prefillPokemonId)) {
+    if (
+      prefillPokemonId &&
+      unifiedPokemonOptions.some((o) => o.pokemon.instanceId === prefillPokemonId)
+    ) {
       return prefillPokemonId;
     }
-    return team[0]?.instanceId ?? '';
+    return unifiedPokemonOptions[0]?.pokemon.instanceId ?? '';
   });
+  const [customPoolLabel, setCustomPoolLabel] = useState<string>('');
+  const [customPoolDice, setCustomPoolDice] = useState<number>(4);
+  const [customPoolDiceDraft, setCustomPoolDiceDraft] = useState<string>('4');
+  const [customPoolBonus, setCustomPoolBonus] = useState<number>(0);
+  const [customPoolBonusDraft, setCustomPoolBonusDraft] = useState<string>('0');
+  const [secretRoll, setSecretRoll] = useState<boolean>(false);
+  const revealedRollIdsRef = useRef<Set<string>>(new Set());
   const [trainerAttr, setTrainerAttr] = useState<TrainerAttrKey>(
     () => resolvePrefillSelection(prefillAttribute, prefillSkill).trainerAttr,
   );
@@ -306,9 +346,7 @@ export function SkillCheckDialog({
   const [contextLabel, setContextLabel] = useState<string>('');
   const [spendWill, setSpendWill] = useState<boolean>(false);
   const [ignoredPainSuccesses, setIgnoredPainSuccesses] = useState<number>(0);
-  const [history, setHistory] = useState<
-    Array<{ result: SkillCheckResult; hasSkill: boolean }>
-  >([]);
+  const [history, setHistory] = useState<StandardHistoryEntry[]>([]);
   const [submitting, setSubmitting] = useState<boolean>(false);
   const submittingRef = useRef<boolean>(false);
 
@@ -349,10 +387,15 @@ export function SkillCheckDialog({
     }
     if (next.actorKind) {
       setActorKind(
-        next.actorKind === 'pokemon' && team.length > 0 ? 'pokemon' : 'trainer',
+        next.actorKind === 'pokemon' && unifiedPokemonOptions.length > 0
+          ? 'pokemon'
+          : 'trainer',
       );
     }
-    if (next.pokemonId && team.some((p) => p.instanceId === next.pokemonId)) {
+    if (
+      next.pokemonId &&
+      unifiedPokemonOptions.some((o) => o.pokemon.instanceId === next.pokemonId)
+    ) {
       setSelectedPokemonId(next.pokemonId);
     }
     if (next.dialogView === 'medicine') {
@@ -421,14 +464,24 @@ export function SkillCheckDialog({
     customBonusSuccessesDraft: '0',
   }));
 
-  const [opposedHistory, setOpposedHistory] = useState<
-    OpposedSkillCheckResult[]
-  >([]);
-
-  const selectedPokemon = useMemo(
-    () => team.find((p) => p.instanceId === selectedPokemonId) ?? team[0] ?? null,
-    [team, selectedPokemonId],
+  const [opposedHistory, setOpposedHistory] = useState<OpposedHistoryEntry[]>(
+    [],
   );
+
+  const effectiveActorKind: StandardActorKind =
+    !isMasterOrLocal && actorKind === 'custom' ? 'trainer' : actorKind;
+  const effectiveSecretRoll = isMasterOrLocal && secretRoll;
+
+  const selectedPokemonOption = useMemo(
+    () =>
+      unifiedPokemonOptions.find(
+        (o) => o.pokemon.instanceId === selectedPokemonId,
+      ) ??
+      unifiedPokemonOptions[0] ??
+      null,
+    [unifiedPokemonOptions, selectedPokemonId],
+  );
+  const selectedPokemon = selectedPokemonOption?.pokemon ?? null;
 
   const selectedPokemonDerived = useMemo(() => {
     if (!selectedPokemon || !data) return null;
@@ -437,12 +490,18 @@ export function SkillCheckDialog({
     return calculateDerivedStats(selectedPokemon, sp, activeDefenseMode);
   }, [selectedPokemon, data, activeDefenseMode]);
 
-  const activeAttr = actorKind === 'trainer' ? trainerAttr : pokemonAttr;
-  const isPainImmuneAttr = activeAttr === 'vitality' || activeAttr === 'will';
+  const activeAttr =
+    effectiveActorKind === 'trainer' ? trainerAttr : pokemonAttr;
+  const isPainImmuneAttr =
+    effectiveActorKind === 'custom' ||
+    activeAttr === 'vitality' ||
+    activeAttr === 'will';
   const activePainPenalty =
-    actorKind === 'trainer'
-      ? trainerDerived.pain.penalty
-      : (selectedPokemonDerived?.pain.penalty ?? 0);
+    effectiveActorKind === 'custom'
+      ? 0
+      : effectiveActorKind === 'trainer'
+        ? trainerDerived.pain.penalty
+        : (selectedPokemonDerived?.pain.penalty ?? 0);
   const maxIgnorablePain = isPainImmuneAttr
     ? 0
     : Math.min(3, activePainPenalty);
@@ -454,10 +513,15 @@ export function SkillCheckDialog({
     ? 0
     : Math.max(0, activePainPenalty - effectiveIgnoredPain);
   const activeCurWill =
-    actorKind === 'trainer'
-      ? (trainer.currentWill ?? trainerDerived.maxWill)
-      : (selectedPokemon?.currentWill ?? 0);
-  const plannedWillCost = (spendWill ? 1 : 0) + effectiveIgnoredPain;
+    effectiveActorKind === 'custom'
+      ? 0
+      : effectiveActorKind === 'trainer'
+        ? (trainer.currentWill ?? trainerDerived.maxWill)
+        : (selectedPokemon?.currentWill ?? 0);
+  const plannedWillCost =
+    effectiveActorKind === 'custom'
+      ? 0
+      : (spendWill ? 1 : 0) + effectiveIgnoredPain;
   const hasInsufficientWill =
     plannedWillCost > 0 && activeCurWill < plannedWillCost;
 
@@ -481,7 +545,7 @@ export function SkillCheckDialog({
       masterRequest.skill ?? preset?.skill;
     const mod = Math.max(-5, Math.min(5, Math.trunc(masterRequest.modifier ?? 0)));
     const effectiveSubject: 'trainer' | 'pokemon' =
-      masterRequest.subject === 'pokemon' && team.length > 0
+      masterRequest.subject === 'pokemon' && unifiedPokemonOptions.length > 0
         ? 'pokemon'
         : 'trainer';
     const nextTrainerAttr = toTrainerAttr(resolvedAttr);
@@ -495,12 +559,14 @@ export function SkillCheckDialog({
         : 'none';
 
     setActorKind(effectiveSubject);
-    const firstTeamPokemon = team[0];
-    if (effectiveSubject === 'pokemon' && firstTeamPokemon) {
+    const firstRosterPokemon =
+      unifiedPokemonOptions.find((o) => o.isLocalOwned)?.pokemon ??
+      unifiedPokemonOptions[0]?.pokemon;
+    if (effectiveSubject === 'pokemon' && firstRosterPokemon) {
       setSelectedPokemonId((prev) =>
-        team.some((p) => p.instanceId === prev)
+        unifiedPokemonOptions.some((o) => o.pokemon.instanceId === prev)
           ? prev
-          : firstTeamPokemon.instanceId,
+          : firstRosterPokemon.instanceId,
       );
     }
     setTrainerAttr(nextTrainerAttr);
@@ -549,16 +615,67 @@ export function SkillCheckDialog({
     }
   }
 
+  const publishCheckSummary = (summaryText: string) => {
+    if (isLive) {
+      void appendRoomLog('check', summaryText);
+    } else {
+      appendCombatLog('check', summaryText);
+    }
+  };
+
+  const handleRevealStandardRoll = (rollId: string) => {
+    if (revealedRollIdsRef.current.has(rollId)) return;
+    const entry = history.find((item) => item.id === rollId);
+    if (!entry || !entry.isSecret || entry.revealed) return;
+    revealedRollIdsRef.current.add(rollId);
+    publishCheckSummary(entry.result.summaryText);
+    setHistory((prev) =>
+      prev.map((item) =>
+        item.id === rollId ? { ...item, revealed: true } : item,
+      ),
+    );
+  };
+
+  const handleRevealOpposedRoll = (rollId: string) => {
+    if (revealedRollIdsRef.current.has(rollId)) return;
+    const entry = opposedHistory.find((item) => item.id === rollId);
+    if (!entry || !entry.isSecret || entry.revealed) return;
+    revealedRollIdsRef.current.add(rollId);
+    publishCheckSummary(entry.result.summaryText);
+    setOpposedHistory((prev) =>
+      prev.map((item) =>
+        item.id === rollId ? { ...item, revealed: true } : item,
+      ),
+    );
+  };
+
   const handleRoll = async () => {
     if (submittingRef.current) return;
-    let result: SkillCheckResult | null = null;
+    let result: StandardSkillCheckResult | null = null;
     const appliedIgnoredPain = Math.max(
       0,
       Math.min(ignoredPainSuccesses, maxIgnorablePain),
     );
     const willCost = (spendWill ? 1 : 0) + appliedIgnoredPain;
 
-    if (actorKind === 'trainer') {
+    if (effectiveActorKind === 'custom') {
+      result = rollCustomPoolSkillCheck({
+        label: customPoolLabel,
+        dicePool: customPoolDice,
+        bonusSuccesses: customPoolBonus,
+        requiredSuccesses: difficulty,
+        contextLabel: contextLabel.trim() || undefined,
+        labels: {
+          defaultActor: t('skillCheck.customPool.defaultLabel'),
+          succShort: t('skillCheck.succShort'),
+          succeeded: t('skillCheck.outcome.succeeded'),
+          failed: t('skillCheck.outcome.failed'),
+          critSucceeded: t('skillCheck.outcome.critSucceeded'),
+          critFailed: t('skillCheck.outcome.critFailed'),
+          formatSummary: (p) => t('skillCheck.customPool.summaryText', p),
+        },
+      });
+    } else if (effectiveActorKind === 'trainer') {
       const isExtra = trainerSkill.startsWith('extra:');
       const extraSkillId = isExtra ? trainerSkill.slice(6) : undefined;
       const stdSkill = !isExtra
@@ -582,7 +699,7 @@ export function SkillCheckDialog({
       if (willCost > 0 && canPayWill) {
         updateTrainer({ currentWill: Math.max(0, curWill - willCost) });
       }
-    } else if (selectedPokemon && data) {
+    } else if (selectedPokemon && selectedPokemonOption && data) {
       const sp = data.speciesMap[selectedPokemon.speciesId];
       if (!sp) return;
       const canPayWill = willCost === 0 || selectedPokemon.currentWill >= willCost;
@@ -600,7 +717,7 @@ export function SkillCheckDialog({
         contextLabel: contextLabel.trim() || undefined,
       });
 
-      if (willCost > 0 && canPayWill) {
+      if (selectedPokemonOption.isLocallyEditable && willCost > 0 && canPayWill) {
         updatePokemon(selectedPokemon.instanceId, (p) => ({
           ...p,
           currentWill: Math.max(0, p.currentWill - willCost),
@@ -610,24 +727,35 @@ export function SkillCheckDialog({
 
     if (!result) return;
     const hasSkill =
-      actorKind === 'trainer'
+      effectiveActorKind === 'trainer'
         ? trainerSkill !== 'none'
-        : pokemonSkill !== 'none';
+        : effectiveActorKind === 'pokemon'
+          ? pokemonSkill !== 'none'
+          : false;
     const rollId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setHistory((prev) => [{ result: result!, hasSkill }, ...prev.slice(0, 9)]);
+    setHistory((prev) => [
+      {
+        id: rollId,
+        result: result!,
+        hasSkill,
+        isSecret: effectiveSecretRoll,
+        revealed: false,
+      },
+      ...prev.slice(0, 9),
+    ]);
     setLatestRollId(rollId);
     setExtendedFeedback(null);
     setSpendWill(false);
     setIgnoredPainSuccesses(0);
 
-    if (isLive) {
-      void appendRoomLog('check', result.summaryText);
-    } else {
-      appendCombatLog('check', result.summaryText);
+    if (!effectiveSecretRoll) {
+      publishCheckSummary(result.summaryText);
     }
 
     const shouldSubmitExtended = Boolean(
-      attachToExtended && activeExtendedCheck?.status === 'active',
+      !effectiveSecretRoll &&
+        attachToExtended &&
+        activeExtendedCheck?.status === 'active',
     );
     const shouldCompleteMaster = Boolean(
       masterRequest && masterRequestPending && onCompleteMasterRequest,
@@ -717,7 +845,7 @@ export function SkillCheckDialog({
 
   const handleSubmitExtendedContribution = async (
     rollId: string,
-    result: SkillCheckResult,
+    result: StandardSkillCheckResult,
   ) => {
     if (submittingRef.current) return;
     if (!activeExtendedCheck || activeExtendedCheck.status !== 'active') return;
@@ -891,7 +1019,7 @@ export function SkillCheckDialog({
   const standardPoolPreview = useMemo(
     () =>
       computeStandardPoolPreview({
-        actorKind,
+        actorKind: effectiveActorKind,
         trainer,
         trainerDerived,
         trainerAttr,
@@ -905,9 +1033,10 @@ export function SkillCheckDialog({
         pokemonAttr,
         pokemonSkill,
         extraDice,
+        customPool: customPoolDice,
       }),
     [
-      actorKind,
+      effectiveActorKind,
       trainer,
       trainerDerived,
       trainerAttr,
@@ -918,6 +1047,7 @@ export function SkillCheckDialog({
       pokemonAttr,
       pokemonSkill,
       extraDice,
+      customPoolDice,
     ],
   );
 
@@ -1095,7 +1225,8 @@ export function SkillCheckDialog({
       const curPkmnWill =
         willBudget?.pokemonWillById.get(opt.pokemon.instanceId) ??
         opt.pokemon.currentWill;
-      const canPayWill = side.spendWill && opt.isLocalOwned && curPkmnWill >= 1;
+      const canPayWill =
+        side.spendWill && opt.isLocallyEditable && curPkmnWill >= 1;
       const r = rollPokemonSkillCheck({
         pokemon: { ...opt.pokemon, currentWill: curPkmnWill },
         species: sp,
@@ -1280,14 +1411,21 @@ export function SkillCheckDialog({
     }
 
     if (!result) return;
-    setOpposedHistory((prev) => [result!, ...prev.slice(0, 9)]);
+    const opposedRollId = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setOpposedHistory((prev) => [
+      {
+        id: opposedRollId,
+        result: result!,
+        isSecret: effectiveSecretRoll,
+        revealed: false,
+      },
+      ...prev.slice(0, 9),
+    ]);
     setSideA((s) => ({ ...s, spendWill: false }));
     setSideB((s) => ({ ...s, spendWill: false }));
 
-    if (isLive) {
-      void appendRoomLog('check', result.summaryText);
-    } else {
-      appendCombatLog('check', result.summaryText);
+    if (!effectiveSecretRoll) {
+      publishCheckSummary(result.summaryText);
     }
 
     if (masterRequest && masterRequestPending && onCompleteMasterRequest) {
@@ -1510,10 +1648,14 @@ export function SkillCheckDialog({
                 }
                 className="pr-input py-1.5 text-xs"
               >
-                {opposedPokemonOptions.map((o) => (
-                  <option key={o.key} value={o.key}>
-                    {o.label}
-                  </option>
+                {groupedPokemonOptions.map((group) => (
+                  <optgroup key={group.groupKey} label={group.groupLabel}>
+                    {group.options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
             </div>
@@ -1728,7 +1870,7 @@ export function SkillCheckDialog({
                 className="pr-input font-mono-num w-14 px-1.5 py-0.5 text-xs"
               />
             </label>
-            {(side.source === 'trainer' || activeOpt?.isLocalOwned) && (
+            {(side.source === 'trainer' || activeOpt?.isLocallyEditable) && (
               <CheckboxField
                 inline
                 gap="1.5"
@@ -1751,11 +1893,50 @@ export function SkillCheckDialog({
   const latestEntry = history[0] ?? null;
   const latest = latestEntry?.result ?? null;
   const latestHasSkill = latestEntry?.hasSkill ?? false;
-  const latestOpposed = opposedHistory[0] ?? null;
+  const latestOpposedEntry = opposedHistory[0] ?? null;
+  const latestOpposed = latestOpposedEntry?.result ?? null;
   const activeStdAttrIsSocial =
-    actorKind === 'trainer'
+    effectiveActorKind === 'trainer'
       ? ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(trainerAttr)
-      : ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(pokemonAttr);
+      : effectiveActorKind === 'pokemon'
+        ? ['tough', 'cool', 'beauty', 'cute', 'clever'].includes(pokemonAttr)
+        : false;
+
+  const renderSecretRollToggle = () => {
+    if (!isMasterOrLocal) return null;
+    return (
+      <div className="flex items-center justify-between gap-3 rounded-xl border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2 text-[var(--pr-accent-violet-text)]">
+          <EyeOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span
+            id={secretToggleLabelId}
+            className="truncate text-xs font-semibold"
+          >
+            {t('skillCheck.secret.toggleLabel')}
+          </span>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={effectiveSecretRoll}
+          aria-labelledby={secretToggleLabelId}
+          onClick={() => setSecretRoll((prev) => !prev)}
+          className={`relative inline-flex min-h-6 h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors ${
+            effectiveSecretRoll
+              ? 'bg-[var(--pr-accent-violet)]'
+              : 'bg-[var(--pr-border-strong)]'
+          }`}
+        >
+          <span
+            aria-hidden="true"
+            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+              effectiveSecretRoll ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+    );
+  };
 
   return (
     <dialog
@@ -2106,13 +2287,17 @@ export function SkillCheckDialog({
         {checkMode === 'standard' ? (
           <>
             {/* Actor switcher */}
-            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1">
+            <div
+              className={`grid gap-1.5 rounded-xl border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] p-1 ${
+                isMasterOrLocal ? 'grid-cols-3' : 'grid-cols-2'
+              }`}
+            >
               <button
                 type="button"
-                aria-pressed={actorKind === 'trainer'}
+                aria-pressed={effectiveActorKind === 'trainer'}
                 onClick={() => setActorKind('trainer')}
-                className={`min-h-9 rounded-lg text-xs font-bold transition-colors ${
-                  actorKind === 'trainer'
+                className={`min-h-9 truncate rounded-lg px-2 text-xs font-bold transition-colors ${
+                  effectiveActorKind === 'trainer'
                     ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
@@ -2121,21 +2306,37 @@ export function SkillCheckDialog({
               </button>
               <button
                 type="button"
-                disabled={team.length === 0}
-                aria-pressed={actorKind === 'pokemon'}
+                disabled={unifiedPokemonOptions.length === 0}
+                aria-pressed={effectiveActorKind === 'pokemon'}
                 onClick={() => setActorKind('pokemon')}
-                className={`min-h-9 rounded-lg text-xs font-bold transition-colors disabled:opacity-40 ${
-                  actorKind === 'pokemon'
+                className={`min-h-9 truncate rounded-lg px-2 text-xs font-bold transition-colors disabled:opacity-40 ${
+                  effectiveActorKind === 'pokemon'
                     ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
                     : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
                 }`}
               >
-                {t('skillCheck.actor.pokemon', { count: team.length })}
+                {t('skillCheck.actor.pokemon', {
+                  count: unifiedPokemonOptions.length,
+                })}
               </button>
+              {isMasterOrLocal && (
+                <button
+                  type="button"
+                  aria-pressed={effectiveActorKind === 'custom'}
+                  onClick={() => setActorKind('custom')}
+                  className={`min-h-9 truncate rounded-lg px-2 text-xs font-bold transition-colors ${
+                    effectiveActorKind === 'custom'
+                      ? 'bg-[var(--pr-accent-crimson)] text-[var(--pr-on-crimson)] shadow-sm'
+                      : 'text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                  }`}
+                >
+                  {t('skillCheck.actor.customPool')}
+                </button>
+              )}
             </div>
 
             {/* Presets for Trainer & Pokémon */}
-            {actorKind === 'trainer' ? (
+            {effectiveActorKind === 'trainer' && (
               <div className="flex flex-wrap gap-1.5">
                 {TRAINER_PRESETS.map((preset) => {
                   const presetLabel = t(preset.labelKey);
@@ -2157,7 +2358,8 @@ export function SkillCheckDialog({
                   );
                 })}
               </div>
-            ) : (
+            )}
+            {effectiveActorKind === 'pokemon' && (
               <div className="flex flex-wrap gap-1.5">
                 {POKEMON_PRESETS.map((preset) => {
                   const presetLabel = t(preset.labelKey);
@@ -2183,157 +2385,276 @@ export function SkillCheckDialog({
 
             {/* Selectors */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {actorKind === 'pokemon' && (
-                <div className="sm:col-span-2">
-                  <label
-                    htmlFor="check-pkmn"
-                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
-                  >
-                    {t('skillCheck.pokemonSelectorLabel')}
-                  </label>
-                  <select
-                    id="check-pkmn"
-                    value={selectedPokemon?.instanceId ?? ''}
-                    onChange={(e) => setSelectedPokemonId(e.target.value)}
-                    className="pr-input"
-                  >
-                    {team.map((p) => (
-                      <option key={p.instanceId} value={p.instanceId}>
-                        {t('skillCheck.pokemonOptionWill', {
-                          name: p.nickname,
-                          will: p.currentWill,
-                        })}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label
-                  htmlFor="check-attr"
-                  className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]"
-                >
-                  {activeStdAttrIsSocial && (
-                    <ContestCategoryIcon
-                      category={actorKind === 'trainer' ? trainerAttr : pokemonAttr}
-                      size={14}
-                      className="text-[var(--pr-accent-teal)]"
+              {effectiveActorKind === 'custom' ? (
+                <>
+                  <div className="sm:col-span-2">
+                    <label
+                      htmlFor="check-custom-label"
+                      className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                    >
+                      {t('skillCheck.customPool.labelField')}
+                    </label>
+                    <input
+                      id="check-custom-label"
+                      type="text"
+                      value={customPoolLabel}
+                      onChange={(e) => setCustomPoolLabel(e.target.value)}
+                      placeholder={t('skillCheck.customPool.labelPlaceholder')}
+                      className="pr-input"
                     />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="check-custom-pool"
+                      className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                    >
+                      {t('skillCheck.customPool.diceLabel')}
+                    </label>
+                    <input
+                      id="check-custom-pool"
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={customPoolDiceDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setCustomPoolDiceDraft(raw);
+                        if (raw.trim() !== '') {
+                          setCustomPoolDice(
+                            clampInt(raw, 1, 20, customPoolDice),
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        const next = clampInt(customPoolDiceDraft, 1, 20, 4);
+                        setCustomPoolDice(next);
+                        setCustomPoolDiceDraft(String(next));
+                      }}
+                      className="pr-input font-mono-num font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="check-custom-bonus"
+                      className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                    >
+                      {t('skillCheck.customPool.bonusLabel')}
+                    </label>
+                    <input
+                      id="check-custom-bonus"
+                      type="number"
+                      min={-5}
+                      max={5}
+                      value={customPoolBonusDraft}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setCustomPoolBonusDraft(raw);
+                        if (raw.trim() !== '' && raw.trim() !== '-') {
+                          setCustomPoolBonus(
+                            clampInt(raw, -5, 5, customPoolBonus),
+                          );
+                        }
+                      }}
+                      onBlur={() => {
+                        const next = clampInt(customPoolBonusDraft, -5, 5, 0);
+                        setCustomPoolBonus(next);
+                        setCustomPoolBonusDraft(String(next));
+                      }}
+                      className="pr-input font-mono-num font-bold"
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  {effectiveActorKind === 'pokemon' && (
+                    <div className="sm:col-span-2">
+                      <label
+                        htmlFor="check-pkmn"
+                        className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                      >
+                        {t('skillCheck.pokemonSelectorLabel')}
+                      </label>
+                      <select
+                        id="check-pkmn"
+                        value={selectedPokemon?.instanceId ?? ''}
+                        onChange={(e) => setSelectedPokemonId(e.target.value)}
+                        className="pr-input"
+                      >
+                        {groupedPokemonOptions.map((group) => (
+                          <optgroup
+                            key={group.groupKey}
+                            label={group.groupLabel}
+                          >
+                            {group.options.map((o) => {
+                              const baseOptionLabel = t(
+                                'skillCheck.pokemonOptionWill',
+                                {
+                                  name: o.pokemon.nickname,
+                                  will: o.pokemon.currentWill,
+                                },
+                              );
+                              const displayOptionLabel =
+                                o.source === 'team'
+                                  ? baseOptionLabel
+                                  : `${o.groupLabel} · ${baseOptionLabel}`;
+                              return (
+                                <option
+                                  key={o.key}
+                                  value={o.pokemon.instanceId}
+                                >
+                                  {displayOptionLabel}
+                                </option>
+                              );
+                            })}
+                          </optgroup>
+                        ))}
+                      </select>
+                    </div>
                   )}
-                  <span>{t('skillCheck.attributeTraitLabel')}</span>
-                </label>
-                {actorKind === 'trainer' ? (
-                  <select
-                    id="check-attr"
-                    value={trainerAttr}
-                    onChange={(e) =>
-                      setTrainerAttr(e.target.value as TrainerAttrKey)
-                    }
-                    className="pr-input"
-                  >
-                    {TRAINER_ATTR_LIST.map((k) => {
-                      const val =
-                        k === 'will'
-                          ? trainerDerived.maxWill
-                          : k === 'strength' ||
-                              k === 'dexterity' ||
-                              k === 'vitality' ||
-                              k === 'insight'
-                            ? trainer[k]
-                            : (trainer.socialAttributes?.[k] ?? 1);
-                      return (
-                        <option key={k} value={k}>
-                          {getLocalizedAttributeLabel(k, lang)} ({val})
-                        </option>
-                      );
-                    })}
-                  </select>
-                ) : (
-                  <select
-                    id="check-attr"
-                    value={pokemonAttr}
-                    onChange={(e) =>
-                      setPokemonAttr(e.target.value as AttributeOrTraitKey)
-                    }
-                    className="pr-input"
-                  >
-                    {POKEMON_ATTR_LIST.map((item) => {
-                      const val = getPokemonAttributeRating(
-                        selectedPokemon,
-                        item.key,
-                        selectedPokemonDerived,
-                      );
-                      return (
-                        <option key={item.key} value={item.key}>
-                          {getLocalizedAttributeLabel(item.key, lang)} ({val})
-                        </option>
-                      );
-                    })}
-                  </select>
-                )}
-              </div>
 
-              <div>
-                <label
-                  htmlFor="check-skill"
-                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
-                >
-                  {t('skillCheck.skillLabel')}
-                </label>
-                {actorKind === 'trainer' ? (
-                  <select
-                    id="check-skill"
-                    value={trainerSkill}
-                    onChange={(e) => setTrainerSkill(e.target.value)}
-                    className="pr-input"
-                  >
-                    <option value="none">{t('skillCheck.noSkillOption')}</option>
-                    {TRAINER_SKILL_GROUPS.map((g, groupIdx) => {
-                      const groupKey = TRAINER_SKILL_GROUP_KEYS[groupIdx];
-                      const groupTitle = groupKey
-                        ? t(`trainer.skillGroup.${groupKey}`)
-                        : g.title;
-                      return (
-                        <optgroup key={g.title} label={groupTitle}>
-                          {g.items.map((it) => (
-                            <option key={it.key} value={it.key}>
-                              {getLocalizedSkillLabel(it.key, lang)} ({trainer.skills?.[it.key] ?? 0})
+                  <div>
+                    <label
+                      htmlFor="check-attr"
+                      className="mb-1 flex items-center gap-1.5 text-xs font-semibold text-[var(--pr-text-muted)]"
+                    >
+                      {activeStdAttrIsSocial && (
+                        <ContestCategoryIcon
+                          category={
+                            effectiveActorKind === 'trainer'
+                              ? trainerAttr
+                              : pokemonAttr
+                          }
+                          size={14}
+                          className="text-[var(--pr-accent-teal)]"
+                        />
+                      )}
+                      <span>{t('skillCheck.attributeTraitLabel')}</span>
+                    </label>
+                    {effectiveActorKind === 'trainer' ? (
+                      <select
+                        id="check-attr"
+                        value={trainerAttr}
+                        onChange={(e) =>
+                          setTrainerAttr(e.target.value as TrainerAttrKey)
+                        }
+                        className="pr-input"
+                      >
+                        {TRAINER_ATTR_LIST.map((k) => {
+                          const val =
+                            k === 'will'
+                              ? trainerDerived.maxWill
+                              : k === 'strength' ||
+                                  k === 'dexterity' ||
+                                  k === 'vitality' ||
+                                  k === 'insight'
+                                ? trainer[k]
+                                : (trainer.socialAttributes?.[k] ?? 1);
+                          return (
+                            <option key={k} value={k}>
+                              {getLocalizedAttributeLabel(k, lang)} ({val})
                             </option>
-                          ))}
-                        </optgroup>
-                      );
-                    })}
-                    {(trainer.extraSkills ?? []).length > 0 && (
-                      <optgroup label={t('skillCheck.extraSkillsGroup')}>
-                        {(trainer.extraSkills ?? []).map((ex) => (
-                          <option key={ex.id} value={`extra:${ex.id}`}>
-                            {ex.name} ({ex.value})
+                          );
+                        })}
+                      </select>
+                    ) : (
+                      <select
+                        id="check-attr"
+                        value={pokemonAttr}
+                        onChange={(e) =>
+                          setPokemonAttr(e.target.value as AttributeOrTraitKey)
+                        }
+                        className="pr-input"
+                      >
+                        {POKEMON_ATTR_LIST.map((item) => {
+                          const val = getPokemonAttributeRating(
+                            selectedPokemon,
+                            item.key,
+                            selectedPokemonDerived,
+                          );
+                          return (
+                            <option key={item.key} value={item.key}>
+                              {getLocalizedAttributeLabel(item.key, lang)} ({val})
+                            </option>
+                          );
+                        })}
+                      </select>
+                    )}
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="check-skill"
+                      className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                    >
+                      {t('skillCheck.skillLabel')}
+                    </label>
+                    {effectiveActorKind === 'trainer' ? (
+                      <select
+                        id="check-skill"
+                        value={trainerSkill}
+                        onChange={(e) => setTrainerSkill(e.target.value)}
+                        className="pr-input"
+                      >
+                        <option value="none">
+                          {t('skillCheck.noSkillOption')}
+                        </option>
+                        {TRAINER_SKILL_GROUPS.map((g, groupIdx) => {
+                          const groupKey = TRAINER_SKILL_GROUP_KEYS[groupIdx];
+                          const groupTitle = groupKey
+                            ? t(`trainer.skillGroup.${groupKey}`)
+                            : g.title;
+                          return (
+                            <optgroup key={g.title} label={groupTitle}>
+                              {g.items.map((it) => (
+                                <option key={it.key} value={it.key}>
+                                  {getLocalizedSkillLabel(it.key, lang)} (
+                                  {trainer.skills?.[it.key] ?? 0})
+                                </option>
+                              ))}
+                            </optgroup>
+                          );
+                        })}
+                        {(trainer.extraSkills ?? []).length > 0 && (
+                          <optgroup label={t('skillCheck.extraSkillsGroup')}>
+                            {(trainer.extraSkills ?? []).map((ex) => (
+                              <option key={ex.id} value={`extra:${ex.id}`}>
+                                {ex.name} ({ex.value})
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+                    ) : (
+                      <select
+                        id="check-skill"
+                        value={pokemonSkill}
+                        onChange={(e) =>
+                          setPokemonSkill(
+                            e.target.value as PokemonSkillKey | 'none',
+                          )
+                        }
+                        className="pr-input"
+                      >
+                        <option value="none">
+                          {t('skillCheck.noSkillOption')}
+                        </option>
+                        {POKEMON_SKILL_LIST.map((it) => (
+                          <option key={it.key} value={it.key}>
+                            {getLocalizedSkillLabel(it.key, lang)} (
+                            {selectedPokemon?.skills[it.key] ?? 0})
                           </option>
                         ))}
-                      </optgroup>
+                      </select>
                     )}
-                  </select>
-                ) : (
-                  <select
-                    id="check-skill"
-                    value={pokemonSkill}
-                    onChange={(e) =>
-                      setPokemonSkill(e.target.value as PokemonSkillKey | 'none')
-                    }
-                    className="pr-input"
-                  >
-                    <option value="none">{t('skillCheck.noSkillOption')}</option>
-                    {POKEMON_SKILL_LIST.map((it) => (
-                      <option key={it.key} value={it.key}>
-                        {getLocalizedSkillLabel(it.key, lang)} ({selectedPokemon?.skills[it.key] ?? 0})
-                      </option>
-                    ))}
-                  </select>
-                )}
-              </div>
+                  </div>
+                </>
+              )}
 
-              <div>
+              <div
+                className={
+                  effectiveActorKind === 'custom' ? 'sm:col-span-2' : undefined
+                }
+              >
                 <label
                   htmlFor="check-diff"
                   className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
@@ -2362,34 +2683,36 @@ export function SkillCheckDialog({
                 />
               </div>
 
-              <div>
-                <label
-                  htmlFor="check-mod"
-                  className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
-                >
-                  {t('skillCheck.extraDiceLabel')}
-                </label>
-                <input
-                  id="check-mod"
-                  type="number"
-                  min={-5}
-                  max={5}
-                  value={extraDiceDraft}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setExtraDiceDraft(raw);
-                    if (raw.trim() !== '' && raw.trim() !== '-') {
-                      setExtraDice(clampInt(raw, -5, 5, extraDice));
-                    }
-                  }}
-                  onBlur={() => {
-                    const next = clampInt(extraDiceDraft, -5, 5, 0);
-                    setExtraDice(next);
-                    setExtraDiceDraft(String(next));
-                  }}
-                  className="pr-input font-mono-num font-bold"
-                />
-              </div>
+              {effectiveActorKind !== 'custom' && (
+                <div>
+                  <label
+                    htmlFor="check-mod"
+                    className="mb-1 block text-xs font-semibold text-[var(--pr-text-muted)]"
+                  >
+                    {t('skillCheck.extraDiceLabel')}
+                  </label>
+                  <input
+                    id="check-mod"
+                    type="number"
+                    min={-5}
+                    max={5}
+                    value={extraDiceDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setExtraDiceDraft(raw);
+                      if (raw.trim() !== '' && raw.trim() !== '-') {
+                        setExtraDice(clampInt(raw, -5, 5, extraDice));
+                      }
+                    }}
+                    onBlur={() => {
+                      const next = clampInt(extraDiceDraft, -5, 5, 0);
+                      setExtraDice(next);
+                      setExtraDiceDraft(String(next));
+                    }}
+                    className="pr-input font-mono-num font-bold"
+                  />
+                </div>
+              )}
 
               <div className="sm:col-span-2">
                 <label
@@ -2410,95 +2733,104 @@ export function SkillCheckDialog({
             </div>
 
             {/* Will Point options */}
-            <div className="pr-panel-inset space-y-2.5 px-3.5 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <CheckboxField
-                  inline
-                  gap="1.5"
-                  inputSize="md"
-                  checked={spendWill}
-                  onChange={(e) => setSpendWill(e.target.checked)}
-                  accentClassName="accent-[var(--pr-accent-sky)]"
-                  className="font-medium text-[var(--pr-text)]"
-                >
-                  <WillShieldIcon
-                    size={14}
-                    className="text-[var(--pr-accent-sky)]"
-                  />
-                  <span>{t('skillCheck.spendWillLabel')}</span>
-                </CheckboxField>
+            {effectiveActorKind !== 'custom' && (
+              <div className="pr-panel-inset space-y-2.5 px-3.5 py-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <CheckboxField
+                    inline
+                    gap="1.5"
+                    inputSize="md"
+                    checked={spendWill}
+                    onChange={(e) => setSpendWill(e.target.checked)}
+                    accentClassName="accent-[var(--pr-accent-sky)]"
+                    className="font-medium text-[var(--pr-text)]"
+                  >
+                    <WillShieldIcon
+                      size={14}
+                      className="text-[var(--pr-accent-sky)]"
+                    />
+                    <span>{t('skillCheck.spendWillLabel')}</span>
+                  </CheckboxField>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <label
-                    htmlFor="check-ignore-pain"
-                    className="inline-flex items-center gap-1.5 font-medium text-[var(--pr-text)]"
-                  >
-                    <span>{t('skillCheck.endurePainLabel')}</span>
-                    {activePainPenalty > 0 && !isPainImmuneAttr && (
-                      <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
-                        −{activePainPenalty}
-                      </span>
-                    )}
-                  </label>
-                  <select
-                    id="check-ignore-pain"
-                    value={effectiveIgnoredPain}
-                    disabled={maxIgnorablePain === 0}
-                    onChange={(e) =>
-                      setIgnoredPainSuccesses(
-                        clampInt(e.target.value, 0, maxIgnorablePain, 0),
-                      )
-                    }
-                    className="pr-input min-h-8 w-auto py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {maxIgnorablePain === 0 ? (
-                      <option value={0}>
-                        {isPainImmuneAttr
-                          ? t('skillCheck.endurePainImmune', {
-                              attr: getLocalizedAttributeLabel(activeAttr, lang),
-                            })
-                          : t('skillCheck.endurePainNone')}
-                      </option>
-                    ) : (
-                      <>
-                        <option value={0}>{t('skillCheck.endurePainZero')}</option>
-                        {Array.from(
-                          { length: maxIgnorablePain },
-                          (_, i) => i + 1,
-                        ).map((n) => (
-                          <option key={n} value={n}>
-                            {n === activePainPenalty
-                              ? t('skillCheck.endurePainFull', { cost: n })
-                              : t('skillCheck.endurePainPartial', {
-                                  cost: n,
-                                  remaining: activePainPenalty - n,
-                                })}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label
+                      htmlFor="check-ignore-pain"
+                      className="inline-flex items-center gap-1.5 font-medium text-[var(--pr-text)]"
+                    >
+                      <span>{t('skillCheck.endurePainLabel')}</span>
+                      {activePainPenalty > 0 && !isPainImmuneAttr && (
+                        <span className="font-mono-num rounded border border-[var(--pr-accent-crimson)]/45 bg-[var(--pr-chip-crimson-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-crimson-text)]">
+                          −{activePainPenalty}
+                        </span>
+                      )}
+                    </label>
+                    <select
+                      id="check-ignore-pain"
+                      value={effectiveIgnoredPain}
+                      disabled={maxIgnorablePain === 0}
+                      onChange={(e) =>
+                        setIgnoredPainSuccesses(
+                          clampInt(e.target.value, 0, maxIgnorablePain, 0),
+                        )
+                      }
+                      className="pr-input min-h-8 w-auto py-1 text-xs disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {maxIgnorablePain === 0 ? (
+                        <option value={0}>
+                          {isPainImmuneAttr
+                            ? t('skillCheck.endurePainImmune', {
+                                attr: getLocalizedAttributeLabel(
+                                  activeAttr,
+                                  lang,
+                                ),
+                              })
+                            : t('skillCheck.endurePainNone')}
+                        </option>
+                      ) : (
+                        <>
+                          <option value={0}>
+                            {t('skillCheck.endurePainZero')}
                           </option>
-                        ))}
-                      </>
-                    )}
-                  </select>
+                          {Array.from(
+                            { length: maxIgnorablePain },
+                            (_, i) => i + 1,
+                          ).map((n) => (
+                            <option key={n} value={n}>
+                              {n === activePainPenalty
+                                ? t('skillCheck.endurePainFull', { cost: n })
+                                : t('skillCheck.endurePainPartial', {
+                                    cost: n,
+                                    remaining: activePainPenalty - n,
+                                  })}
+                            </option>
+                          ))}
+                        </>
+                      )}
+                    </select>
+                  </div>
                 </div>
-              </div>
 
-              {hasInsufficientWill && (
-                <div
-                  role="status"
-                  className="flex items-start gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]"
-                >
-                  <AlertTriangle
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
-                    aria-hidden="true"
-                  />
-                  <span>
-                    {t('skillCheck.insufficientWill', {
-                      available: activeCurWill,
-                      required: plannedWillCost,
-                    })}
-                  </span>
-                </div>
-              )}
-            </div>
+                {hasInsufficientWill && (
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 py-2 text-[11px] text-[var(--pr-text)]"
+                  >
+                    <AlertTriangle
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--pr-accent-gold)]"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {t('skillCheck.insufficientWill', {
+                        available: activeCurWill,
+                        required: plannedWillCost,
+                      })}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {renderSecretRollToggle()}
 
             <button
               type="button"
@@ -2506,13 +2838,25 @@ export function SkillCheckDialog({
               onClick={() => void handleRoll()}
               className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
             >
-              <D6SuccessIcon size={17} />
+              {effectiveSecretRoll ? (
+                <EyeOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <D6SuccessIcon size={17} />
+              )}
               <span>
                 {submitting
                   ? t('skillCheck.sending')
-                  : isLive
-                    ? t('skillCheck.rollButtonLive', { pool: standardPoolPreview })
-                    : t('skillCheck.rollButton', { pool: standardPoolPreview })}
+                  : effectiveSecretRoll
+                    ? t('skillCheck.secret.rollButton', {
+                        pool: standardPoolPreview,
+                      })
+                    : isLive
+                      ? t('skillCheck.rollButtonLive', {
+                          pool: standardPoolPreview,
+                        })
+                      : t('skillCheck.rollButton', {
+                          pool: standardPoolPreview,
+                        })}
               </span>
               {!submitting && netPainPenalty > 0 && (
                 <span className="font-mono-num rounded-md border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold text-white">
@@ -2521,19 +2865,29 @@ export function SkillCheckDialog({
               )}
             </button>
 
-            {latest && (
+            {latest && latestEntry && (
               <div
                 className={`pr-card-editorial space-y-2.5 p-4 ${
-                  latest.succeeded
-                    ? 'border-[var(--pr-accent-emerald)]/55'
-                    : 'border-[var(--pr-accent-crimson)]/55'
+                  latestEntry.isSecret
+                    ? 'border-[var(--pr-accent-violet)]/55'
+                    : latest.succeeded
+                      ? 'border-[var(--pr-accent-emerald)]/55'
+                      : 'border-[var(--pr-accent-crimson)]/55'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-display font-bold text-[var(--pr-text)]">
-                    {latest.actorName} — {latest.attributeLabel}
-                    {latestHasSkill ? ` + ${latest.skillLabel}` : ''}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-display font-bold text-[var(--pr-text)]">
+                      {latest.actorName} — {latest.attributeLabel}
+                      {latestHasSkill ? ` + ${latest.skillLabel}` : ''}
+                    </span>
+                    {latestEntry.isSecret && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
+                        <EyeOff className="h-3 w-3" aria-hidden="true" />
+                        <span>{t('skillCheck.secret.badge')}</span>
+                      </span>
+                    )}
+                  </div>
                   <span
                     className={`font-mono-num inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-bold ${
                       latest.succeeded
@@ -2555,48 +2909,72 @@ export function SkillCheckDialog({
                 <p className="text-xs text-[var(--pr-text-muted)]">
                   {latest.summaryText}
                 </p>
-                {activeExtendedCheck?.status === 'active' && latestRollId && (
+                {latestEntry.isSecret && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2">
-                    {latestRollId in submittedRollIds ? (
+                    {latestEntry.revealed ? (
                       <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
                         <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {t('skillCheck.extended.contributionSent', {
-                            count: submittedRollIds[latestRollId] ?? 0,
-                          })}
-                        </span>
+                        <span>{t('skillCheck.secret.revealedBadge')}</span>
                       </span>
                     ) : (
                       <button
                         type="button"
-                        disabled={submitting}
-                        onClick={() =>
-                          void handleSubmitExtendedContribution(
-                            latestRollId,
-                            latest,
-                          )
-                        }
-                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-[11px] font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
+                        onClick={() => handleRevealStandardRoll(latestEntry.id)}
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-3 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20"
                       >
-                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>
-                          {submitting
-                            ? t('skillCheck.extended.sendingShort')
-                            : t('skillCheck.extended.sendBtn', {
-                                count: latest.netSuccesses,
-                              })}
-                        </span>
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('skillCheck.secret.revealButton')}</span>
                       </button>
                     )}
-                    <StatusMessage
-                      as="span"
-                      variant="status"
-                      className="text-[11px] font-semibold text-[var(--pr-accent-emerald)]"
-                    >
-                      {extendedFeedback}
-                    </StatusMessage>
                   </div>
                 )}
+                {activeExtendedCheck?.status === 'active' &&
+                  latestRollId &&
+                  !latestEntry.isSecret && (
+                    <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2">
+                      {latestRollId in submittedRollIds ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            {t('skillCheck.extended.contributionSent', {
+                              count: submittedRollIds[latestRollId] ?? 0,
+                            })}
+                          </span>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() =>
+                            void handleSubmitExtendedContribution(
+                              latestRollId,
+                              latest,
+                            )
+                          }
+                          className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-[11px] font-extrabold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
+                        >
+                          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>
+                            {submitting
+                              ? t('skillCheck.extended.sendingShort')
+                              : t('skillCheck.extended.sendBtn', {
+                                  count: latest.netSuccesses,
+                                })}
+                          </span>
+                        </button>
+                      )}
+                      <StatusMessage
+                        as="span"
+                        variant="status"
+                        className="text-[11px] font-semibold text-[var(--pr-accent-emerald)]"
+                      >
+                        {extendedFeedback}
+                      </StatusMessage>
+                    </div>
+                  )}
               </div>
             )}
 
@@ -2606,12 +2984,27 @@ export function SkillCheckDialog({
                   {t('skillCheck.recentChecks')}
                 </h3>
                 <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
-                  {history.slice(1, 5).map((h, idx) => (
+                  {history.slice(1, 5).map((h) => (
                     <li
-                      key={idx}
-                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
                     >
-                      {h.result.summaryText}
+                      <span className="min-w-0 flex-1">{h.result.summaryText}</span>
+                      {h.isSecret &&
+                        (h.revealed ? (
+                          <span className="shrink-0 rounded border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
+                            {t('skillCheck.secret.revealedBadge')}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleRevealStandardRoll(h.id)}
+                            className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
+                          >
+                            <Eye className="h-3 w-3" aria-hidden="true" />
+                            <span>{t('skillCheck.secret.revealButton')}</span>
+                          </button>
+                        ))}
                     </li>
                   ))}
                 </ul>
@@ -2654,19 +3047,27 @@ export function SkillCheckDialog({
               />
             </div>
 
+            {renderSecretRollToggle()}
+
             <button
               type="button"
               disabled={submitting}
               onClick={() => void handleOpposedRoll()}
               className="pr-btn-primary min-h-11 w-full rounded-xl px-4 py-2.5 text-sm font-bold disabled:opacity-50"
             >
-              <Swords className="h-4 w-4" aria-hidden="true" />
+              {effectiveSecretRoll ? (
+                <EyeOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <Swords className="h-4 w-4" aria-hidden="true" />
+              )}
               <span>
                 {submitting
                   ? t('skillCheck.sending')
-                  : isLive
-                    ? t('skillCheck.opposed.rollButtonLive')
-                    : t('skillCheck.opposed.rollButton')}
+                  : effectiveSecretRoll
+                    ? t('skillCheck.secret.opposedRollButton')
+                    : isLive
+                      ? t('skillCheck.opposed.rollButtonLive')
+                      : t('skillCheck.opposed.rollButton')}
               </span>
               {!submitting && (
                 <span className="font-mono-num rounded-md border border-white/30 bg-black/25 px-1.5 py-0.5 text-[11px] font-bold text-white">
@@ -2675,21 +3076,31 @@ export function SkillCheckDialog({
               )}
             </button>
 
-            {latestOpposed && (
+            {latestOpposed && latestOpposedEntry && (
               <div
                 role="status"
                 aria-live="polite"
                 className={`pr-card-editorial space-y-3 p-4 ${
-                  latestOpposed.winner === 'tie'
-                    ? 'border-[var(--pr-accent-gold)]/55'
-                    : 'border-[var(--pr-accent-emerald)]/55'
+                  latestOpposedEntry.isSecret
+                    ? 'border-[var(--pr-accent-violet)]/55'
+                    : latestOpposed.winner === 'tie'
+                      ? 'border-[var(--pr-accent-gold)]/55'
+                      : 'border-[var(--pr-accent-emerald)]/55'
                 }`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-display font-bold text-[var(--pr-text)]">
-                    {latestOpposed.contenderA.name} vs{' '}
-                    {latestOpposed.contenderB.name}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-display font-bold text-[var(--pr-text)]">
+                      {latestOpposed.contenderA.name} vs{' '}
+                      {latestOpposed.contenderB.name}
+                    </span>
+                    {latestOpposedEntry.isSecret && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)]">
+                        <EyeOff className="h-3 w-3" aria-hidden="true" />
+                        <span>{t('skillCheck.secret.badge')}</span>
+                      </span>
+                    )}
+                  </div>
                   <span
                     className={`rounded-md border px-2.5 py-0.5 font-extrabold ${
                       latestOpposed.winner === 'tie'
@@ -2734,6 +3145,28 @@ export function SkillCheckDialog({
                 <p className="text-xs text-[var(--pr-text-muted)]">
                   {latestOpposed.summaryText}
                 </p>
+
+                {latestOpposedEntry.isSecret && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-[var(--pr-border)] pt-2">
+                    {latestOpposedEntry.revealed ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--pr-accent-emerald-text)]">
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('skillCheck.secret.revealedBadge')}</span>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleRevealOpposedRoll(latestOpposedEntry.id)
+                        }
+                        className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-violet)]/55 bg-[var(--pr-chip-violet-bg)] px-3 py-1 text-[11px] font-bold text-[var(--pr-accent-violet-text)] transition-colors hover:bg-[var(--pr-accent-violet)]/20"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{t('skillCheck.secret.revealButton')}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2743,12 +3176,29 @@ export function SkillCheckDialog({
                   {t('skillCheck.opposed.recentContests')}
                 </h3>
                 <ul className="space-y-1 text-xs text-[var(--pr-text-muted)]">
-                  {opposedHistory.slice(1, 5).map((h, idx) => (
+                  {opposedHistory.slice(1, 5).map((h) => (
                     <li
-                      key={idx}
-                      className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
+                      key={h.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-inset)] px-2.5 py-1.5"
                     >
-                      {h.summaryText}
+                      <span className="min-w-0 flex-1">
+                        {h.result.summaryText}
+                      </span>
+                      {h.isSecret &&
+                        (h.revealed ? (
+                          <span className="shrink-0 rounded border border-[var(--pr-accent-emerald)]/45 bg-[var(--pr-chip-emerald-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-emerald-text)]">
+                            {t('skillCheck.secret.revealedBadge')}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleRevealOpposedRoll(h.id)}
+                            className="inline-flex min-h-6 shrink-0 items-center gap-1 rounded border border-[var(--pr-accent-violet)]/50 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-accent-violet-text)] hover:bg-[var(--pr-accent-violet)]/20"
+                          >
+                            <Eye className="h-3 w-3" aria-hidden="true" />
+                            <span>{t('skillCheck.secret.revealButton')}</span>
+                          </button>
+                        ))}
                     </li>
                   ))}
                 </ul>
