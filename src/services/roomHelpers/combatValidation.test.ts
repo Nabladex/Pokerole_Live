@@ -267,13 +267,23 @@ describe('combatValidation.ts direct unit tests', () => {
   });
 
   describe('isPokemonOwnedByPlayerInRoomDoc', () => {
-    it('matches prefixed playerId:instanceId and bare instanceId on own team only', () => {
+    it('matches prefixed playerId:instanceId and bare instanceId on own team, and rejects bare instanceId when requirePrefix is true', () => {
       const room = makeActiveRoom();
       expect(
         isPokemonOwnedByPlayerInRoomDoc(room, 'player-1', 'player-1:p1-mon-a'),
       ).toBe(true);
       expect(
         isPokemonOwnedByPlayerInRoomDoc(room, 'player-1', 'p1-mon-b'),
+      ).toBe(true);
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'player-1', 'p1-mon-b', {
+          requirePrefix: true,
+        }),
+      ).toBe(false);
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'player-1', 'player-1:p1-mon-b', {
+          requirePrefix: true,
+        }),
       ).toBe(true);
       expect(
         isPokemonOwnedByPlayerInRoomDoc(room, 'player-1', 'player-2:p2-mon-a'),

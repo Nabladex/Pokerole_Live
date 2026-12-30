@@ -614,6 +614,7 @@ export function isPokemonOwnedByPlayerInRoomDoc(
   roomDoc: RoomDocument | null | undefined,
   playerId: string | null | undefined,
   refId: string | null | undefined,
+  options?: { requirePrefix?: boolean },
 ): boolean {
   if (!refId || !playerId) return false;
   const ownTeam = roomDoc?.players?.[playerId]?.team ?? [];
@@ -623,7 +624,7 @@ export function isPokemonOwnedByPlayerInRoomDoc(
       Boolean(instanceId) && ownTeam.some((p) => p.instanceId === instanceId)
     );
   }
-  if (!refId.includes(':')) {
+  if (!options?.requirePrefix && !refId.includes(':')) {
     return ownTeam.some((p) => p.instanceId === refId);
   }
   return false;

@@ -9,8 +9,12 @@ import {
   applyBatonPassSwitchInArena,
   applyCombatHitResolutionInRoomDoc,
   applyCombatantSwitchInRoomDoc,
+  applyEndRoundCommitInRoomDoc,
   applyMultiKoReplacementsInArena,
+  applyMultiTargetCombatHitInRoomDoc,
   completeBattleWithRewardsInRoomDoc,
+  deployMultiKoReplacementsInRoomDoc,
+  deployNpcReplacementInRoomDoc,
   resolveCombatHitResolutionState,
   resolveEndRoundCommitState,
 } from './combat';
@@ -775,6 +779,204 @@ describe('roomHelpers/combat', () => {
           strength: { buff: 3, debuff: 0 },
         },
       });
+    });
+  });
+
+  describe('owner-scoped sync isolation with colliding instanceIds', () => {
+    function makeCollidingCombatRoom() {
+      const attackerMon = makeTestPokemon('shared-1', 'AliceMon', {
+        currentHp: 8,
+        flinched: true,
+      });
+      const attackerBench = makeTestPokemon('shared-2', 'AliceBench', {
+        currentHp: 8,
+      });
+      const victimMon = makeTestPokemon('shared-1', 'BobVictim', {
+        currentHp: 10,
+      });
+      const victimBench = makeTestPokemon('shared-2', 'BobBench', {
+        currentHp: 10,
+      });
+      const wildMon = makeTestPokemon('shared-1', 'WildBoss', {
+        currentHp: 12,
+        isWild: true,
+      });
+      const npcMon = makeTestPokemon('shared-2', 'NpcAce', {
+        currentHp: 14,
+        isWild: true,
+      });
+      const doc = makeTestRoomDoc();
+      doc.players = {
+        plr_alice: {
+          ...doc.players.plr_alice,
+          team: [attackerMon, attackerBench],
+        },
+        plr_bob: {
+          playerId: 'plr_bob',
+          trainerName: 'Bob',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [victimMon, victimBench],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init-bob',
+        },
+      };
+      doc.wildRoster = [wildMon];
+      doc.npcRoster = [
+        {
+          id: 'npc-1',
+          name: 'Rocket',
+          title: 'Capo',
+          rank: 'starter',
+          team: [{ ...wildMon }, npcMon],
+        },
+      ];
+      doc.arena = {
+        ...createEmptyArenaState(),
+        battleStatus: 'active',
+        attackerId: 'plr_alice:shared-1',
+        defenderId: 'wild:shared-1',
+        battlefield: {
+          terrain: 'none',
+          attackerHazards: [],
+          defenderHazards: [],
+          attackerScreens: [],
+          defenderScreens: [],
+          allySideIds: ['plr_alice:shared-1'],
+          foeSideIds: ['wild:shared-1'],
+        },
+      };
+      return {
+        doc,
+        attackerMon,
+        attackerBench,
+        victimMon,
+        victimBench,
+        wildMon,
+        npcMon,
+      };
+    }
+
+    it('isolates colliding instanceIds in applyCombatHitResolutionInRoomDoc', () => {
+      const { doc, attackerMon, wildMon } = makeCollidingCombatRoom();
+      const res = applyCombatHitResolutionInRoomDoc(doc, {
+        attackerPokemon: { ...attackerMon, currentHp: 6 },
+        defenderPokemon: { ...wildMon, currentHp: 5 },
+      });
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      const aliceTeam = res.firestoreFields[
+        'players.plr_alice.team'
+      ] as typeof doc.players.plr_alice.team;
+      expect(aliceTeam[0].currentHp).toBe(6);
+      const nextWild = res.firestoreFields.wildRoster as typeof doc.wildRoster;
+      expect(nextWild[0].currentHp).toBe(5);
+      const nextNpc = res.firestoreFields.npcRoster as NonNullable<
+        typeof doc.npcRoster
+      >;
+      expect(nextNpc[0].team[0].currentHp).toBe(5);
+    });
+
+    it('isolates colliding instanceIds in applyCombatantSwitchInRoomDoc', () => {
+      const { doc, attackerBench } = makeCollidingCombatRoom();
+      const res = applyCombatantSwitchInRoomDoc(doc, {
+        side: 'attacker',
+        outgoingRefId: 'plr_alice:shared-1',
+        nextRefId: 'plr_alice:shared-2',
+        updatedIncomingPokemon: { ...attackerBench, currentHp: 7 },
+      });
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      expect(res.firestoreFields.wildRoster).toBeUndefined();
+      expect(res.firestoreFields.npcRoster).toBeUndefined();
+      const aliceTeam = res.firestoreFields[
+        'players.plr_alice.team'
+      ] as typeof doc.players.plr_alice.team;
+      expect(aliceTeam[0].flinched).toBe(false);
+      expect(aliceTeam[1].currentHp).toBe(7);
+    });
+
+    it('isolates colliding instanceIds in deployNpcReplacementInRoomDoc', () => {
+      const { doc, npcMon } = makeCollidingCombatRoom();
+      const res = deployNpcReplacementInRoomDoc(doc, {
+        npcTrainerId: 'npc-1',
+        nextPokemonId: 'shared-2',
+        slot: 'defender',
+        replacedCombatantRefId: 'wild:shared-1',
+        updatedNextPokemon: { ...npcMon, currentHp: 11 },
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok || !res.firestoreFields) return;
+      expect(res.firestoreFields['players.plr_alice.team']).toBeUndefined();
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      const nextNpc = res.firestoreFields.npcRoster as NonNullable<
+        typeof doc.npcRoster
+      >;
+      expect(nextNpc[0].team[1].currentHp).toBe(11);
+    });
+
+    it('isolates colliding instanceIds in applyEndRoundCommitInRoomDoc', () => {
+      const { doc, attackerMon } = makeCollidingCombatRoom();
+      const res = applyEndRoundCommitInRoomDoc(doc, {
+        nextRound: 2,
+        updatedPokemons: [{ ...attackerMon, currentHp: 4 }],
+      });
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      expect(res.firestoreFields.wildRoster).toBeUndefined();
+      expect(res.firestoreFields.npcRoster).toBeUndefined();
+      const aliceTeam = res.firestoreFields[
+        'players.plr_alice.team'
+      ] as typeof doc.players.plr_alice.team;
+      expect(aliceTeam[0].currentHp).toBe(4);
+    });
+
+    it('isolates colliding instanceIds in applyMultiTargetCombatHitInRoomDoc', () => {
+      const { doc, attackerMon, wildMon } = makeCollidingCombatRoom();
+      const res = applyMultiTargetCombatHitInRoomDoc(doc, {
+        attackerRefId: 'plr_alice:shared-1',
+        updatedAttacker: { ...attackerMon, currentHp: 7 },
+        targetResolutions: [
+          {
+            targetRefId: 'wild:shared-1',
+            damageDealt: 8,
+            koTriggered: false,
+            updatedPokemon: { ...wildMon, currentHp: 4 },
+          },
+        ],
+        logEntries: [],
+      });
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      const aliceTeam = res.firestoreFields[
+        'players.plr_alice.team'
+      ] as typeof doc.players.plr_alice.team;
+      expect(aliceTeam[0].currentHp).toBe(7);
+      const nextWild = res.firestoreFields.wildRoster as typeof doc.wildRoster;
+      expect(nextWild[0].currentHp).toBe(4);
+    });
+
+    it('isolates colliding instanceIds in deployMultiKoReplacementsInRoomDoc', () => {
+      const { doc, attackerMon, attackerBench } = makeCollidingCombatRoom();
+      const res = deployMultiKoReplacementsInRoomDoc(doc, {
+        replacements: [
+          {
+            side: 'ally',
+            replacedRefId: 'plr_alice:shared-1',
+            replacementRefId: 'plr_alice:shared-2',
+            replacementDisplayName: 'AliceBench',
+            replacementBaseInitiative: 4,
+            replacementOwnerId: 'plr_alice',
+            outgoingPokemon: attackerMon,
+            updatedReplacementPokemon: { ...attackerBench, currentHp: 6 },
+          },
+        ],
+      });
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      expect(res.firestoreFields.wildRoster).toBeUndefined();
+      expect(res.firestoreFields.npcRoster).toBeUndefined();
+      const aliceTeam = res.firestoreFields[
+        'players.plr_alice.team'
+      ] as typeof doc.players.plr_alice.team;
+      expect(aliceTeam[0].flinched).toBe(false);
+      expect(aliceTeam[1].currentHp).toBe(6);
     });
   });
 });

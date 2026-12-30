@@ -243,8 +243,10 @@ import {
   sanitizePlayerMultiKoReplacementsPayload,
   sanitizePlayerMultiTargetCombatHitPayload,
   sanitizePositiveInt,
+  scopedSyncEntryFromRefId,
   stripUndefined,
   syncPokemonsAcrossRoomDoc,
+  type ScopedPokemonSyncEntry,
   validateAndApplyPlayerTokenMutation,
   validatePlayerLiveBattlePatchIntent,
   type ApplyEntryAbilityOptions,
@@ -1166,9 +1168,21 @@ export async function patchRoomPokemonTransaction(
       );
       if (!res) return;
 
+      const scopedEntry: ScopedPokemonSyncEntry =
+        res.target === 'player'
+          ? {
+              ownerKind: 'player',
+              playerId: res.playerId,
+              pokemon: res.updatedPokemon,
+            }
+          : {
+              ownerKind: 'wild_or_npc',
+              pokemon: res.updatedPokemon,
+            };
+
       const syncRes = syncPokemonsAcrossRoomDoc(
         roomDoc,
-        [res.updatedPokemon],
+        [scopedEntry],
         nextPatchId,
         now,
       );
@@ -1184,7 +1198,7 @@ export async function patchRoomPokemonTransaction(
     txOptions,
     {
       ...(ownerId ? { playerIds: [ownerId] } : {}),
-      ...(isBareRef ? { allPlayers: true } : {}),
+      ...(isBareRef && !txOptions?.intentGuard ? { allPlayers: true } : {}),
     },
   );
 }
@@ -3071,36 +3085,96 @@ export async function applyRoomBatonPassSwitchTransaction(
     roomCode,
     () => null,
     (_tx, _ref, doc, commitIntent, applyUpdate) => {
-      const findPoke = (id: string): PokemonInstance | undefined => {
-        for (const p of Object.values(doc.players)) {
+      const findScopedPoke = (
+        id: string,
+        preferredRefId?: string | null,
+      ): { pokemon: PokemonInstance; scope: ScopedPokemonSyncEntry } | undefined => {
+        const preferredOwnerId = extractPlayerIdFromRefId(preferredRefId);
+        if (preferredOwnerId) {
+          const team = doc.players[preferredOwnerId]?.team ?? [];
+          const hit = team.find((x) => x.instanceId === id);
+          if (hit) {
+            return {
+              pokemon: hit,
+              scope: { ownerKind: 'player', playerId: preferredOwnerId, pokemon: hit },
+            };
+          }
+        }
+        if (
+          typeof preferredRefId === 'string' &&
+          (preferredRefId.startsWith('wild:') || preferredRefId.startsWith('npc:'))
+        ) {
+          const w = doc.wildRoster.find((x) => x.instanceId === id);
+          if (w) {
+            return { pokemon: w, scope: { ownerKind: 'wild_or_npc', pokemon: w } };
+          }
+          for (const npc of doc.npcRoster ?? []) {
+            const hit = npc.team.find((x) => x.instanceId === id);
+            if (hit) {
+              return { pokemon: hit, scope: { ownerKind: 'wild_or_npc', pokemon: hit } };
+            }
+          }
+        }
+        for (const [pid, p] of Object.entries(doc.players)) {
           const hit = p.team.find((x) => x.instanceId === id);
-          if (hit) return hit;
+          if (hit) {
+            return {
+              pokemon: hit,
+              scope: { ownerKind: 'player', playerId: pid, pokemon: hit },
+            };
+          }
         }
         const w = doc.wildRoster.find((x) => x.instanceId === id);
-        if (w) return w;
+        if (w) {
+          return { pokemon: w, scope: { ownerKind: 'wild_or_npc', pokemon: w } };
+        }
         for (const npc of doc.npcRoster ?? []) {
           const hit = npc.team.find((x) => x.instanceId === id);
-          if (hit) return hit;
+          if (hit) {
+            return { pokemon: hit, scope: { ownerKind: 'wild_or_npc', pokemon: hit } };
+          }
         }
         return undefined;
       };
-      const outgoing = findPoke(payload.outgoingPokemonId);
-      const incoming = findPoke(payload.incomingPokemonId);
-      if (!outgoing || !incoming) return null;
+      const outgoingRefId =
+        payload.side === 'attacker' ? doc.arena.attackerId : doc.arena.defenderId;
+      const outgoingFound = findScopedPoke(payload.outgoingPokemonId, outgoingRefId);
+      const incomingFound = findScopedPoke(
+        payload.incomingPokemonId,
+        payload.incomingRefId,
+      );
+      if (!outgoingFound || !incomingFound) return null;
 
       const now = Date.now();
       const res = applyBatonPassSwitchInArena({
         arena: doc.arena,
         side: payload.side,
-        outgoingPokemon: outgoing,
-        incomingPokemon: incoming,
+        outgoingPokemon: outgoingFound.pokemon,
+        incomingPokemon: incomingFound.pokemon,
         incomingRefId: payload.incomingRefId,
         batonPassPayload: payload.batonPassPayload,
         now,
       });
+      const outgoingSyncEntry: ScopedPokemonSyncEntry =
+        outgoingFound.scope.ownerKind === 'player'
+          ? {
+              ownerKind: 'player',
+              playerId: outgoingFound.scope.playerId,
+              pokemon: res.updatedOutgoing,
+            }
+          : { ownerKind: 'wild_or_npc', pokemon: res.updatedOutgoing };
+      const incomingSyncEntry: ScopedPokemonSyncEntry =
+        scopedSyncEntryFromRefId(payload.incomingRefId, res.updatedIncoming) ??
+        (incomingFound.scope.ownerKind === 'player'
+          ? {
+              ownerKind: 'player',
+              playerId: incomingFound.scope.playerId,
+              pokemon: res.updatedIncoming,
+            }
+          : { ownerKind: 'wild_or_npc', pokemon: res.updatedIncoming });
       const syncRes = syncPokemonsAcrossRoomDoc(
         doc,
-        [res.updatedOutgoing, res.updatedIncoming],
+        [outgoingSyncEntry, incomingSyncEntry],
         nextPatchId,
         now,
       );
@@ -4258,9 +4332,20 @@ export async function patchRoomMapTokenWithSheetTransaction(
           reason: 'Pokémon non trovato nella stanza.',
         };
       }
+      const scopedEntry: ScopedPokemonSyncEntry =
+        res.target === 'player'
+          ? {
+              ownerKind: 'player',
+              playerId: res.playerId,
+              pokemon: res.updatedPokemon,
+            }
+          : {
+              ownerKind: 'wild_or_npc',
+              pokemon: res.updatedPokemon,
+            };
       const syncRes = syncPokemonsAcrossRoomDoc(
         doc,
-        [res.updatedPokemon],
+        [scopedEntry],
         patchId,
         now,
       );
@@ -7675,6 +7760,11 @@ export async function validateAndApplyRoomIntent(
         if (!refId || !patch) {
           return reject('Patch Pokémon non valida.');
         }
+        if (isBareUnprefixedRefId(refId)) {
+          return reject(
+            'refId Pokémon non valido: prefisso proprietario richiesto.',
+          );
+        }
         const targetInstanceId = extractTrailingRefInstanceId(refId);
         if (
           Object.prototype.hasOwnProperty.call(patch, 'instanceId') &&
@@ -7712,6 +7802,7 @@ export async function validateAndApplyRoomIntent(
               txRoomDoc,
               intent.playerId,
               refId,
+              { requirePrefix: true },
             );
             const isActiveBattleTarget =
               isBattleActiveInRoomDoc(txRoomDoc) &&

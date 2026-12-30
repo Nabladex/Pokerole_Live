@@ -952,13 +952,18 @@ describe('Shared arena intent validation policy & Master retry queue', () => {
       ).toBe(false);
       expect(isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', null)).toBe(false);
 
-      // Accept real team members (both prefixed and bare instanceId)
+      // Accept real team members (both prefixed and bare instanceId), rejecting bare when requirePrefix is set
       expect(
         isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'plr_bob:mon_bob_1'),
       ).toBe(true);
       expect(isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'mon_bob_1')).toBe(
         true,
       );
+      expect(
+        isPokemonOwnedByPlayerInRoomDoc(room, 'plr_bob', 'mon_bob_1', {
+          requirePrefix: true,
+        }),
+      ).toBe(false);
       expect(
         isOwnedPokemonInRoomDoc(room, 'plr_bob', 'plr_bob:mon_bob_1'),
       ).toBe(true);

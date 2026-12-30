@@ -54,7 +54,11 @@ export {
   normalizeManualNewDayReport,
   normalizeLiveBattleState,
   applyPokemonPatchInRoomDoc,
+  getScopedSyncEntryKey,
+  resolveScopedSyncEntryInRoomDoc,
+  scopedSyncEntryFromRefId,
   syncPokemonsAcrossRoomDoc,
+  type ScopedPokemonSyncEntry,
 } from './normalize';
 export { normalizeRoomDocument } from './normalizeRoomDocument';
 export {
