@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   type QuickNpcCategory,
   type QuickNpcProfile,
@@ -744,3 +745,5 @@ export function ToolkitGeneratorsPanel({
     </>
   );
 }
+
+export const MemoToolkitGeneratorsPanel = memo(ToolkitGeneratorsPanel);

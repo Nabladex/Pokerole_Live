@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react';
+import { memo, useId, useMemo, useState } from 'react';
 import {
   RANK_CONFIGS,
   RANK_ORDER,
@@ -48,7 +48,7 @@ export type WildManualPanelProps = Pick<
   handleRerollPreviewMoves?: MasterTabCtx['handleRerollPreviewMoves'];
 };
 
-export function WildManualPanel({
+export const WildManualPanel = memo(function WildManualPanel({
   activeDefenseMode,
   archetype,
   data,
@@ -844,4 +844,4 @@ export function WildManualPanel({
       </div>
     </>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useState } from 'react';
+import { memo, useDeferredValue, useMemo, useState } from 'react';
 import {
   formatLocalizedDate,
   formatLocalizedNumber,
@@ -61,7 +61,7 @@ export type SceneJournalPanelProps = Pick<
   | 'setPinnedDraft'
 >;
 
-export function SceneJournalPanel({
+export const SceneJournalPanel = memo(function SceneJournalPanel({
   activeCampaignJournal,
   effectivePinnedSummary,
   handleAddJournalEntry,
@@ -644,4 +644,4 @@ export function SceneJournalPanel({
       </section>
     </>
   );
-}
+});

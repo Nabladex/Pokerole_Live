@@ -12,10 +12,17 @@ import { D6SuccessIcon, GymBadgeIcon, PokeballIcon, RankIcon } from './icons';
 import { BellRing, ChevronDown } from 'lucide-react';
 import { MasterStickyHeader } from './master/MasterStickyHeader';
 import {
+  useMasterPanelProps,
+  type LivePlayersGiftBridgeProps,
+  type LivePlayersRosterBridgeProps,
+  type LiveTradeSectionBridgeProps,
+} from './master/useMasterPanelProps';
+import {
   useMasterParticipantDerivations,
   useMasterTabController,
   type MasterTabCtx,
 } from './master/useMasterTabController';
+import type { RoomPlayerEntry } from '../services/roomHelpers';
 import type { MasterTabProps } from './master/types';
 import { TabList } from './ui/TabList';
 import { TabPanel } from './ui/TabPanel';
@@ -56,7 +63,7 @@ const WildSavedPanel = lazy(() =>
 
 const loadNpcRosterPanel = () => import('./master/NpcRosterPanel');
 const NpcRosterPanel = lazy(() =>
-  loadNpcRosterPanel().then((m) => ({ default: m.NpcRosterPanel })),
+  loadNpcRosterPanel().then((m) => ({ default: m.MemoNpcRosterPanel })),
 );
 const loadNpcEditorPanel = () => import('./master/NpcEditorPanel');
 const NpcEditorPanel = lazy(() =>
@@ -71,7 +78,7 @@ const loadToolkitGeneratorsPanel = () =>
   import('./master/ToolkitGeneratorsPanel');
 const ToolkitGeneratorsPanel = lazy(() =>
   loadToolkitGeneratorsPanel().then((m) => ({
-    default: m.ToolkitGeneratorsPanel,
+    default: m.MemoToolkitGeneratorsPanel,
   })),
 );
 const loadToolkitBackupPanel = () => import('./master/ToolkitBackupPanel');
@@ -81,7 +88,7 @@ const ToolkitBackupPanel = lazy(() =>
 
 const loadPlayersRosterPanel = () => import('./master/PlayersRosterPanel');
 const PlayersRosterPanel = lazy(() =>
-  loadPlayersRosterPanel().then((m) => ({ default: m.PlayersRosterPanel })),
+  loadPlayersRosterPanel().then((m) => ({ default: m.MemoPlayersRosterPanel })),
 );
 const loadPlayersGiftPanel = () => import('./master/PlayersGiftPanel');
 const PlayersGiftPanel = lazy(() =>
@@ -160,25 +167,29 @@ function prefetchPlayersTabs() {
   void loadLiveTradeSection();
 }
 
+const EMPTY_STRING_ARRAY: string[] = [];
+const EMPTY_ROOM_PARTICIPANTS: RoomPlayerEntry[] = [];
+
 const LivePlayersRosterPanel = memo(function LivePlayersRosterPanel({
-  ctrl,
+  panelProps,
 }: {
-  ctrl: MasterTabCtx;
+  panelProps: LivePlayersRosterBridgeProps;
 }) {
+  const { team, ...rosterProps } = panelProps;
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const { roomParticipants, livingParticipantPokemonCount } =
     useMasterParticipantDerivations({
-      roomPlayers: ctrl.isLive ? roomPlayers : undefined,
-      isLive: ctrl.isLive,
-      team: ctrl.team,
+      roomPlayers: rosterProps.isLive ? roomPlayers : undefined,
+      isLive: rosterProps.isLive,
+      team,
       selectedRewardPlayerIds: null,
       tickSelectedPlayerIds: null,
-      reqTargetIds: [],
+      reqTargetIds: EMPTY_STRING_ARRAY,
       awardTargetId: 'all',
     });
   return (
     <PlayersRosterPanel
-      {...ctrl}
+      {...rosterProps}
       roomParticipants={roomParticipants}
       livingParticipantPokemonCount={livingParticipantPokemonCount}
     />
@@ -186,36 +197,37 @@ const LivePlayersRosterPanel = memo(function LivePlayersRosterPanel({
 });
 
 const LivePlayersGiftPanel = memo(function LivePlayersGiftPanel({
-  ctrl,
+  panelProps,
 }: {
-  ctrl: MasterTabCtx;
+  panelProps: LivePlayersGiftBridgeProps;
 }) {
+  const { giftTargetPlayerId, ...giftProps } = panelProps;
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
   const { roomParticipants } = useMasterParticipantDerivations({
-    roomPlayers: ctrl.isLive ? roomPlayers : undefined,
-    isLive: ctrl.isLive,
-    team: ctrl.team,
+    roomPlayers: giftProps.isLive ? roomPlayers : undefined,
+    isLive: giftProps.isLive,
+    team: giftProps.team,
     selectedRewardPlayerIds: null,
     tickSelectedPlayerIds: null,
-    reqTargetIds: [],
+    reqTargetIds: EMPTY_STRING_ARRAY,
     awardTargetId: 'all',
   });
-  const liveGiftCandidates = ctrl.isLive ? roomParticipants : [];
-  const resolvedGiftTargetPlayer = ctrl.isLive
-    ? (liveGiftCandidates.find(
-        (p) => p.playerId === ctrl.giftTargetPlayerId,
-      ) ??
+  const liveGiftCandidates = giftProps.isLive
+    ? roomParticipants
+    : EMPTY_ROOM_PARTICIPANTS;
+  const resolvedGiftTargetPlayer = giftProps.isLive
+    ? (liveGiftCandidates.find((p) => p.playerId === giftTargetPlayerId) ??
       liveGiftCandidates.find((p) => p.role !== 'master') ??
       liveGiftCandidates[0] ??
       null)
     : null;
-  const giftTargetTeamLength = ctrl.isLive
+  const giftTargetTeamLength = giftProps.isLive
     ? (resolvedGiftTargetPlayer?.team ?? []).length
-    : ctrl.team.length;
+    : giftProps.team.length;
   const giftWillGoToPc = giftTargetTeamLength >= 6;
   return (
     <PlayersGiftPanel
-      {...ctrl}
+      {...giftProps}
       liveGiftCandidates={liveGiftCandidates}
       resolvedGiftTargetPlayer={resolvedGiftTargetPlayer}
       giftTargetTeamLength={giftTargetTeamLength}
@@ -225,12 +237,12 @@ const LivePlayersGiftPanel = memo(function LivePlayersGiftPanel({
 });
 
 const LiveTradeSectionBridge = memo(function LiveTradeSectionBridge({
-  ctrl,
+  panelProps,
 }: {
-  ctrl: MasterTabCtx;
+  panelProps: LiveTradeSectionBridgeProps;
 }) {
   const roomPlayers = useRoomStore((s) => s.roomDoc?.players);
-  return <LiveTradeSection {...ctrl} roomPlayers={roomPlayers} />;
+  return <LiveTradeSection {...panelProps} roomPlayers={roomPlayers} />;
 });
 
 const MASTER_TAB_BASE_CLASS =
@@ -242,6 +254,7 @@ export function MasterTab({ data }: MasterTabProps) {
   const { lang, t } = useI18n();
   const italianFallbackLangProps = useItalianFallbackLangProps();
   const ctrl = useMasterTabController(data);
+  const panelProps = useMasterPanelProps(ctrl);
   const {
     setAccordionRef,
     activeDefenseMode,
@@ -287,7 +300,7 @@ export function MasterTab({ data }: MasterTabProps) {
         aria-hidden="true"
         className="pr-sketch-backdrop pr-sketch-backdrop-right"
       />
-      <MasterStickyHeader {...ctrl} />
+      <MasterStickyHeader {...panelProps.stickyHeader} />
 
 
       {/* ===================================================================== */}
@@ -403,7 +416,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <SceneClockPanel {...ctrl} />
+                <SceneClockPanel {...panelProps.sceneClock} />
               </Suspense>
             </TabPanel>
 
@@ -414,7 +427,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <SceneExtendedPanel {...ctrl} />
+                <SceneExtendedPanel {...panelProps.sceneExtended} />
               </Suspense>
             </TabPanel>
 
@@ -425,7 +438,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <SceneJournalPanel {...ctrl} />
+                <SceneJournalPanel {...panelProps.sceneJournal} />
               </Suspense>
             </TabPanel>
           </div>
@@ -532,7 +545,7 @@ export function MasterTab({ data }: MasterTabProps) {
               {...italianFallbackLangProps}
             >
               <Suspense fallback={panelFallback}>
-                <WildManualPanel {...ctrl} />
+                <WildManualPanel {...panelProps.wildManual} />
               </Suspense>
             </TabPanel>
 
@@ -544,7 +557,7 @@ export function MasterTab({ data }: MasterTabProps) {
               {...italianFallbackLangProps}
             >
               <Suspense fallback={panelFallback}>
-                <WildHabitatPanel {...ctrl} />
+                <WildHabitatPanel {...panelProps.wildHabitat} />
               </Suspense>
             </TabPanel>
 
@@ -556,7 +569,7 @@ export function MasterTab({ data }: MasterTabProps) {
               {...italianFallbackLangProps}
             >
               <Suspense fallback={panelFallback}>
-                <WildSavedPanel {...ctrl} />
+                <WildSavedPanel {...panelProps.wildSaved} />
               </Suspense>
             </TabPanel>
           </div>
@@ -664,7 +677,7 @@ export function MasterTab({ data }: MasterTabProps) {
               {...italianFallbackLangProps}
             >
               <Suspense fallback={panelFallback}>
-                <NpcRosterPanel {...ctrl} />
+                <NpcRosterPanel {...panelProps.npcRoster} />
               </Suspense>
             </TabPanel>
 
@@ -675,7 +688,7 @@ export function MasterTab({ data }: MasterTabProps) {
               {...italianFallbackLangProps}
             >
               <Suspense fallback={panelFallback}>
-                <NpcEditorPanel {...ctrl} />
+                <NpcEditorPanel {...panelProps.npcEditor} />
               </Suspense>
             </TabPanel>
           </div>
@@ -785,7 +798,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <ToolkitRequestsPanel {...ctrl} />
+                <ToolkitRequestsPanel {...panelProps.toolkitRequests} />
               </Suspense>
             </TabPanel>
 
@@ -796,7 +809,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <ToolkitGeneratorsPanel {...ctrl} />
+                <ToolkitGeneratorsPanel {...panelProps.toolkitGenerators} />
               </Suspense>
             </TabPanel>
 
@@ -807,7 +820,7 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <ToolkitBackupPanel {...ctrl} />
+                <ToolkitBackupPanel {...panelProps.toolkitBackup} />
               </Suspense>
             </TabPanel>
           </div>
@@ -918,7 +931,9 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <LivePlayersRosterPanel ctrl={ctrl} />
+                <LivePlayersRosterPanel
+                  panelProps={panelProps.livePlayersRoster}
+                />
               </Suspense>
             </TabPanel>
 
@@ -928,7 +943,7 @@ export function MasterTab({ data }: MasterTabProps) {
               activeTab={playersSubTab}
             >
               <Suspense fallback={panelFallback}>
-                <LivePlayersGiftPanel ctrl={ctrl} />
+                <LivePlayersGiftPanel panelProps={panelProps.livePlayersGift} />
               </Suspense>
             </TabPanel>
 
@@ -939,8 +954,8 @@ export function MasterTab({ data }: MasterTabProps) {
               className="space-y-4"
             >
               <Suspense fallback={panelFallback}>
-                <PlayersRewardsPanel {...ctrl} />
-                <LiveTradeSectionBridge ctrl={ctrl} />
+                <PlayersRewardsPanel {...panelProps.playersRewards} />
+                <LiveTradeSectionBridge panelProps={panelProps.liveTrade} />
               </Suspense>
             </TabPanel>
           </div>

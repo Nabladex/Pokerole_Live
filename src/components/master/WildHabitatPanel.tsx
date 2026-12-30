@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   HABITAT_CONFIGS,
   type HabitatId,
@@ -50,7 +51,7 @@ export type WildHabitatPanelProps = Pick<
   | 'speciesId'
 >;
 
-export function WildHabitatPanel({
+export const WildHabitatPanel = memo(function WildHabitatPanel({
   activeDefenseMode,
   data,
   deployMultiFormationToArena,
@@ -366,4 +367,4 @@ export function WildHabitatPanel({
         </section>
     </>
   );
-}
+});

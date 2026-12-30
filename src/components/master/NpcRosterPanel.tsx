@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { calculateDerivedStats } from '../../engine';
 import type { NpcTrainer } from '../../types';
 import { RankBadge } from '../RankBadge';
@@ -375,3 +376,5 @@ export function NpcRosterPanel({
     </section>
   );
 }
+
+export const MemoNpcRosterPanel = memo(NpcRosterPanel);

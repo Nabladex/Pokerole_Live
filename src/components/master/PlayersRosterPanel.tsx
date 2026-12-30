@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   calculateDerivedStats,
   evaluateTrainerRankPromotion,
@@ -842,3 +843,5 @@ export function PlayersRosterPanel({
     </>
   );
 }
+
+export const MemoPlayersRosterPanel = memo(PlayersRosterPanel);

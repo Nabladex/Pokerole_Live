@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { RANK_CONFIGS, RANK_ORDER } from '../../engine';
 import { MAX_NPC_NOTES_LENGTH } from '../../services/roomHelpers/normalize';
 import { useRoomStore } from '../../store/useRoomStore';
@@ -50,7 +50,7 @@ export type NpcEditorPanelProps = Pick<
   | 'setNpcTitle'
 >;
 
-export function NpcEditorPanel({
+export const NpcEditorPanel = memo(function NpcEditorPanel({
   data,
   editingNpcId,
   handleAddNpcInlinePokemon,
@@ -540,4 +540,4 @@ export function NpcEditorPanel({
                 </div>
     </section>
   );
-}
+});
