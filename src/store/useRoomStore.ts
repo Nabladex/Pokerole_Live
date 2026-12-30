@@ -778,6 +778,9 @@ export interface RoomStoreState {
     hotspotId: string,
   ) => Promise<boolean>;
   advanceRoomMapTurn: () => Promise<boolean>;
+  stepRoomMapTurnBackward: () => Promise<boolean>;
+  setRoomActiveMapTurn: (tokenId: string | null) => Promise<boolean>;
+  resetRoomMapTurns: () => Promise<boolean>;
   moveRoomMapToken: (
     mapId: string,
     tokenId: string,
@@ -797,7 +800,12 @@ export interface RoomStoreState {
     sheetMutation: LinkedMapSheetMutation,
   ) => Promise<{ ok: boolean; reason?: string }>;
   upsertRoomMapToken: (mapId: string, token: MapToken) => Promise<boolean>;
+  upsertRoomMapTokensBatch: (
+    mapId: string,
+    tokens: readonly MapToken[],
+  ) => Promise<boolean>;
   removeRoomMapToken: (mapId: string, tokenId: string) => Promise<boolean>;
+  clearRoomMapTokens: (mapId: string) => Promise<boolean>;
   sendRoomMapPing: (
     mapId: string,
     x: number,
@@ -1610,6 +1618,9 @@ export const useRoomStore = create<RoomStoreState>()(
         upsertRoomMapHotspot: delegateAsync('upsertRoomMapHotspot', false),
         removeRoomMapHotspot: delegateAsync('removeRoomMapHotspot', false),
         advanceRoomMapTurn: delegateAsync('advanceRoomMapTurn', false),
+        stepRoomMapTurnBackward: delegateAsync('stepRoomMapTurnBackward', false),
+        setRoomActiveMapTurn: delegateAsync('setRoomActiveMapTurn', false),
+        resetRoomMapTurns: delegateAsync('resetRoomMapTurns', false),
         moveRoomMapToken: delegateAsync('moveRoomMapToken', false),
         patchRoomMapToken: delegateAsync('patchRoomMapToken', false),
         patchRoomMapTokenWithSheet: delegateAsync('patchRoomMapTokenWithSheet', {
@@ -1617,7 +1628,12 @@ export const useRoomStore = create<RoomStoreState>()(
           reason: LIVE_ROOM_RUNTIME_LOAD_ERROR,
         }),
         upsertRoomMapToken: delegateAsync('upsertRoomMapToken', false),
+        upsertRoomMapTokensBatch: delegateAsync(
+          'upsertRoomMapTokensBatch',
+          false,
+        ),
         removeRoomMapToken: delegateAsync('removeRoomMapToken', false),
+        clearRoomMapTokens: delegateAsync('clearRoomMapTokens', false),
         sendRoomMapPing: delegateAsync('sendRoomMapPing', false),
         setRoomActiveContest: delegateAsync('setRoomActiveContest', {
           ok: false,

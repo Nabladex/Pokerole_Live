@@ -33,13 +33,19 @@ import {
 import { createMasterActionRequest } from '../services/roomHelpers/requests';
 import {
   MapAuthorizationError,
+  applyClearMapTokens,
   applyGuardedPlayerPingMutation,
   applyMapPing,
   applyMoveMapToken,
   applyPatchMapToken,
+  applyResetMapTurns,
+  applySetActiveMapTurn,
+  applyStepMapTurnBackward,
   applyUpsertMapToken,
+  applyUpsertMapTokensBatch,
   normalizeRoomMapState,
   validateAndApplyPlayerTokenMutation,
+  type MapMutationActor,
 } from '../services/roomHelpers/map';
 import { exportLiveRoomSnapshotJson } from '../services/roomHelpers/snapshot';
 import type { CaughtPokemonDestination } from '../services/roomHelpers/players';
@@ -2354,6 +2360,71 @@ async function runMasterMapAction(
               }
             },
           },
+        );
+        if (!isStillValidSession()) return false;
+        if (res && get().errorMessage) {
+          set({ errorMessage: null });
+        }
+        return res !== null;
+      } catch (err) {
+        if (!isStillValidSession()) return false;
+        set({
+          errorMessage:
+            err instanceof MapAuthorizationError
+              ? err.message
+              : formatFirestoreError(err),
+        });
+        return false;
+      }
+    },
+    () => false,
+  );
+}
+
+async function runMasterMapMutation(
+  get: () => RoomStoreState,
+  set: (partial: Partial<RoomStoreState>) => void,
+  mutator: (
+    prev: RoomMapState,
+    now: number,
+    actor: MapMutationActor,
+  ) => RoomMapState,
+): Promise<boolean> {
+  const initialState = get();
+  const roomCode = initialState.roomCode;
+  if (!roomCode || initialState.role !== 'master' || isRestoringRoomSnapshot) {
+    return false;
+  }
+  const expectedSeq = connectionSeq;
+  const expectedEpoch = masterRoomWriteEpoch;
+
+  const isStillValidSession = (): boolean => {
+    if (
+      isRestoringRoomSnapshot ||
+      connectionSeq !== expectedSeq ||
+      masterRoomWriteEpoch !== expectedEpoch
+    ) {
+      return false;
+    }
+    const latestState = get();
+    return latestState.roomCode === roomCode && latestState.role === 'master';
+  };
+
+  return enqueueMasterRoomWrite(
+    async () => {
+      if (!isStillValidSession()) return false;
+      const currentState = get();
+      try {
+        const res = await (
+          await loadRoomMasterService()
+        ).mutateRoomMapStateTransaction(
+          roomCode,
+          (prev) =>
+            mutator(prev, Date.now(), {
+              role: 'master',
+              playerId: currentState.playerId,
+            }),
+          { publicOnly: false },
         );
         if (!isStillValidSession()) return false;
         if (res && get().errorMessage) {
@@ -7325,6 +7396,39 @@ export function createLiveRoomRuntimeActions(
         return runMasterMapAction(get, set, { kind: 'advance_turn' });
       },
 
+      stepRoomMapTurnBackward: async () => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapMutation(get, set, (prev, now, actor) =>
+          applyStepMapTurnBackward(prev, now, actor),
+        );
+      },
+
+      setRoomActiveMapTurn: async (tokenId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapMutation(get, set, (prev, now, actor) =>
+          applySetActiveMapTurn(prev, tokenId, now, actor),
+        );
+      },
+
+      resetRoomMapTurns: async () => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapMutation(get, set, (prev, now, actor) =>
+          applyResetMapTurns(prev, now, actor),
+        );
+      },
+
       moveRoomMapToken: async (mapId, tokenId, x, y, options) => {
         const state = get();
         if (!state.roomCode) return false;
@@ -7739,6 +7843,18 @@ export function createLiveRoomRuntimeActions(
         }
       },
 
+      upsertRoomMapTokensBatch: async (mapId, tokens) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        if (tokens.length === 0) return true;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapMutation(get, set, (prev, now, actor) =>
+          applyUpsertMapTokensBatch(prev, mapId, tokens, now, actor),
+        );
+      },
+
       removeRoomMapToken: async (mapId, tokenId) => {
         const state = get();
         if (!state.roomCode) return false;
@@ -7785,6 +7901,17 @@ export function createLiveRoomRuntimeActions(
           });
           return false;
         }
+      },
+
+      clearRoomMapTokens: async (mapId) => {
+        const state = get();
+        if (!state.roomCode) return false;
+        if (!requireMasterRole(state, set)) return false;
+        const flushRes = await flushPendingLocalSync(get, set);
+        if (!flushRes.ok) return false;
+        return runMasterMapMutation(get, set, (prev, now, actor) =>
+          applyClearMapTokens(prev, mapId, now, actor),
+        );
       },
 
       sendRoomMapPing: async (mapId, x, y, senderName, color = '#D99B26') => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyAdvanceMapTurn,
+  applyClearMapTokens,
   applyGuardedPlayerPingMutation,
   applyMapPing,
   applyMasterUpdatePlayerTrainerInRoomDoc,
@@ -10,7 +11,10 @@ import {
   applyRemoveMapHotspot,
   applyRemoveMapScene,
   applyRemoveMapToken,
+  applyResetMapTurns,
   applySetActiveMap,
+  applySetActiveMapTurn,
+  applyStepMapTurnBackward,
   applyPatchFogCells,
   applySetFogCells,
   applySetFogEnabled,
@@ -19,6 +23,7 @@ import {
   applyUpsertMapHotspot,
   applyUpsertMapScene,
   applyUpsertMapToken,
+  applyUpsertMapTokensBatch,
   cellKey,
   clampGridCols,
   clampGridRows,
@@ -29,6 +34,7 @@ import {
   createEmptyCampaignJournal,
   createEmptyLiveBattle,
   exportLiveRoomSnapshotJson,
+  findSpreadTokenPosition,
   formatCoordLabel,
   generateMapEntityId,
   getSortedInitiativeTokens,
@@ -2183,5 +2189,228 @@ describe('roomHelpers/map', () => {
       round: 99999,
     });
     expect(normalizedMap.round).toBe(MAX_COMBAT_ROUND);
+  });
+
+  it('spreads spawned tokens onto distinct opposing-side cells with zero overlap', () => {
+    const state = createDefaultRoomMapState(500);
+    const tactical = state.maps.find((m) => m.id === 'map_bosco_smeraldo')!;
+    const spawnedAllies: MapToken[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const pos = findSpreadTokenPosition(
+        { ...tactical, tokens: spawnedAllies },
+        'ally',
+      );
+      expect(pos.x).toBeLessThan(50);
+      spawnedAllies.push({
+        id: `tok_ally_${i}`,
+        kind: 'pokemon',
+        name: `Ally ${i}`,
+        affiliation: 'ally',
+        x: pos.x,
+        y: pos.y,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 10,
+        statuses: [],
+      });
+    }
+    const allyCoords = new Set(spawnedAllies.map((t) => `${t.x},${t.y}`));
+    expect(allyCoords.size).toBe(5);
+
+    const wildPositions: Array<{ x: number; y: number }> = [];
+    for (let i = 0; i < 3; i += 1) {
+      const pos = findSpreadTokenPosition(
+        { ...tactical, tokens: spawnedAllies },
+        'wild',
+        wildPositions,
+      );
+      expect(pos.x).toBeGreaterThan(50);
+      wildPositions.push(pos);
+    }
+    const allCoords = new Set([
+      ...spawnedAllies.map((t) => `${t.x},${t.y}`),
+      ...wildPositions.map((p) => `${p.x},${p.y}`),
+    ]);
+    expect(allCoords.size).toBe(8);
+  });
+
+  it('supports atomic batch token upsert and clear-all with Master authorization', () => {
+    let state = createDefaultRoomMapState(600);
+    const mapId = state.activeMapId;
+    const masterActor: MapMutationActor = { role: 'master', playerId: 'm1' };
+    const playerActor: MapMutationActor = { role: 'player', playerId: 'p1' };
+
+    const batch: MapToken[] = [
+      {
+        id: 'tok_b1',
+        kind: 'trainer',
+        name: 'Red',
+        affiliation: 'ally',
+        linkedTrainerPlayerId: 'p1',
+        x: 20,
+        y: 50,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 8,
+        statuses: [],
+      },
+      {
+        id: 'tok_b2',
+        kind: 'pokemon',
+        name: 'Pikachu',
+        affiliation: 'ally',
+        linkedPokemonRefId: 'p1:pk1',
+        x: 28,
+        y: 50,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 12,
+        statuses: [],
+      },
+    ];
+
+    expect(() =>
+      applyUpsertMapTokensBatch(state, mapId, batch, 601, playerActor),
+    ).toThrow(MapAuthorizationError);
+
+    state = applyUpsertMapTokensBatch(state, mapId, batch, 602, masterActor);
+    const sceneAfterBatch = state.maps.find((m) => m.id === mapId)!;
+    expect(sceneAfterBatch.tokens.map((t) => t.id)).toEqual(['tok_b1', 'tok_b2']);
+
+    state = applySetActiveMapTurn(state, 'tok_b2', 603, masterActor);
+    expect(state.activeTurnTokenId).toBe('tok_b2');
+
+    expect(() =>
+      applyClearMapTokens(state, mapId, 604, playerActor),
+    ).toThrow(MapAuthorizationError);
+
+    state = applyClearMapTokens(state, mapId, 605, masterActor);
+    expect(state.maps.find((m) => m.id === mapId)!.tokens).toEqual([]);
+    expect(state.activeTurnTokenId).toBeNull();
+  });
+
+  it('supports backward turn stepping, direct turn jump, reset round, and hidden-token privacy', () => {
+    let state = createDefaultRoomMapState(700);
+    const mapId = state.activeMapId;
+    const masterActor: MapMutationActor = { role: 'master', playerId: 'm1' };
+    const playerActor: MapMutationActor = { role: 'player', playerId: 'p1' };
+
+    state = applyUpsertMapTokensBatch(
+      state,
+      mapId,
+      [
+        {
+          id: 'tok_fast',
+          kind: 'pokemon',
+          name: 'Pikachu',
+          affiliation: 'ally',
+          x: 25,
+          y: 50,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 14,
+          statuses: [],
+        },
+        {
+          id: 'tok_mid',
+          kind: 'pokemon',
+          name: 'Gengar',
+          affiliation: 'enemy',
+          x: 75,
+          y: 50,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 11,
+          hiddenFromPlayers: true,
+          statuses: [],
+        },
+        {
+          id: 'tok_slow',
+          kind: 'pokemon',
+          name: 'Bulbasaur',
+          affiliation: 'ally',
+          x: 25,
+          y: 62,
+          size: 1,
+          currentHp: 6,
+          maxHp: 6,
+          movementCells: 4,
+          initiative: 8,
+          statuses: [],
+        },
+      ],
+      701,
+      masterActor,
+    );
+
+    // Advance into round 2
+    state = applyAdvanceMapTurn(state, 702, masterActor); // tok_fast, r1
+    state = applyAdvanceMapTurn(state, 703, masterActor); // tok_mid, r1
+    state = applyAdvanceMapTurn(state, 704, masterActor); // tok_slow, r1
+    state = applyAdvanceMapTurn(state, 705, masterActor); // tok_fast, r2
+    expect(state.activeTurnTokenId).toBe('tok_fast');
+    expect(state.round).toBe(2);
+
+    // Step backward across round boundary -> tok_slow, r1
+    state = applyStepMapTurnBackward(state, 706, masterActor);
+    expect(state.activeTurnTokenId).toBe('tok_slow');
+    expect(state.round).toBe(1);
+
+    // Step backward within round 1 -> tok_mid, r1
+    state = applyStepMapTurnBackward(state, 707, masterActor);
+    expect(state.activeTurnTokenId).toBe('tok_mid');
+    expect(state.round).toBe(1);
+
+    // Hidden token privacy preserved for players
+    const activeScene = state.maps.find((m) => m.id === mapId)!;
+    const hiddenTok = activeScene.tokens.find((t) => t.id === 'tok_mid')!;
+    expect(resolveActiveTurnDisplay(hiddenTok, activeScene, false)).toEqual({
+      visible: false,
+      label: '??? (Nascosto)',
+      isMasked: true,
+    });
+    expect(resolveActiveTurnDisplay(hiddenTok, activeScene, true)).toEqual({
+      visible: true,
+      label: 'Gengar',
+      isMasked: false,
+    });
+
+    // Wrapping past first token in round 1 floors round at 1
+    state = applyStepMapTurnBackward(state, 708, masterActor); // tok_fast, r1
+    state = applyStepMapTurnBackward(state, 709, masterActor); // tok_slow, r1 (floored)
+    expect(state.activeTurnTokenId).toBe('tok_slow');
+    expect(state.round).toBe(1);
+
+    // Direct jump preserves round
+    state = { ...state, round: 3 };
+    state = applySetActiveMapTurn(state, 'tok_mid', 710, masterActor);
+    expect(state.activeTurnTokenId).toBe('tok_mid');
+    expect(state.round).toBe(3);
+
+    // Non-Master rejected on all turn controls
+    expect(() => applyStepMapTurnBackward(state, 711, playerActor)).toThrow(
+      MapAuthorizationError,
+    );
+    expect(() =>
+      applySetActiveMapTurn(state, 'tok_fast', 712, playerActor),
+    ).toThrow(MapAuthorizationError);
+    expect(() => applyResetMapTurns(state, 713, playerActor)).toThrow(
+      MapAuthorizationError,
+    );
+
+    // Reset round sets round=1 and activeTurnTokenId=null
+    state = applyResetMapTurns(state, 714, masterActor);
+    expect(state.round).toBe(1);
+    expect(state.activeTurnTokenId).toBeNull();
   });
 });

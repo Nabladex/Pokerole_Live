@@ -8,6 +8,7 @@ import {
   Link2,
   MapPin,
   Minus,
+  Play,
   Plus,
   Trash2,
   User as UserIcon,
@@ -86,6 +87,8 @@ export interface RoomTokenSourcePlayer {
   avatarUrl?: string;
 }
 
+export type MapTokenDeployGroup = 'team' | 'wild' | 'npc';
+
 interface MapSidebarProps {
   scene: RoomMapScene;
   resolvedById?: Record<string, ResolvedTokenView>;
@@ -99,6 +102,7 @@ interface MapSidebarProps {
   wildRoster: readonly PokemonInstance[];
   npcRoster: readonly NpcTrainer[];
   onSelectToken: (tokenId: string) => void;
+  onSetActiveTurn?: (tokenId: string) => void;
   onPatchToken: (
     tokenId: string,
     patch: MapTokenPatch | ((token: MapToken) => MapTokenPatch),
@@ -130,6 +134,8 @@ interface MapSidebarProps {
     avatarUrl?: string,
   ) => void;
   onAddGenericToken: () => void;
+  onDeployTokenGroup?: (group: MapTokenDeployGroup) => void;
+  onRequestClearTokens?: () => void;
   onClickHotspot: (hotspot: MapHotspot) => void;
   onAddHotspot: () => void;
   onEditHotspot: (hotspot: MapHotspot) => void;
@@ -155,6 +161,7 @@ export const MapSidebar = memo(function MapSidebar({
   wildRoster,
   npcRoster,
   onSelectToken,
+  onSetActiveTurn,
   onPatchToken,
   onDuplicateToken,
   onAdjustTokenHp,
@@ -168,6 +175,8 @@ export const MapSidebar = memo(function MapSidebar({
   onAddTokenFromPokemon,
   onAddTokenFromTrainer,
   onAddGenericToken,
+  onDeployTokenGroup,
+  onRequestClearTokens,
   onClickHotspot,
   onAddHotspot,
   onEditHotspot,
@@ -225,6 +234,62 @@ export const MapSidebar = memo(function MapSidebar({
     () => getVisibleMapHotspots(scene, isMaster, fogSet),
     [scene, isMaster, fogSet],
   );
+
+  const placedLookup = useMemo(() => {
+    const byTrainerPlayerId = new Map<string, MapToken>();
+    const byPokemonRefId = new Map<string, MapToken>();
+    const byNpcId = new Map<string, MapToken>();
+    for (const tok of scene.tokens) {
+      if (tok.linkedTrainerPlayerId && !byTrainerPlayerId.has(tok.linkedTrainerPlayerId)) {
+        byTrainerPlayerId.set(tok.linkedTrainerPlayerId, tok);
+      }
+      if (tok.linkedPokemonRefId && !byPokemonRefId.has(tok.linkedPokemonRefId)) {
+        byPokemonRefId.set(tok.linkedPokemonRefId, tok);
+      }
+      if (tok.linkedNpcId && !byNpcId.has(tok.linkedNpcId)) {
+        byNpcId.set(tok.linkedNpcId, tok);
+      }
+    }
+    return { byTrainerPlayerId, byPokemonRefId, byNpcId };
+  }, [scene.tokens]);
+
+  const unplacedCounts = useMemo(() => {
+    let team = 0;
+    for (const pl of playersForLibrary) {
+      if (!placedLookup.byTrainerPlayerId.has(pl.playerId)) {
+        team += 1;
+      }
+      for (const pkmn of pl.team) {
+        if (
+          !placedLookup.byPokemonRefId.has(`${pl.playerId}:${pkmn.instanceId}`) &&
+          !placedLookup.byPokemonRefId.has(pkmn.instanceId)
+        ) {
+          team += 1;
+        }
+      }
+    }
+    let wild = 0;
+    for (const pkmn of wildRoster) {
+      if (
+        !placedLookup.byPokemonRefId.has(`wild:${pkmn.instanceId}`) &&
+        !placedLookup.byPokemonRefId.has(pkmn.instanceId)
+      ) {
+        wild += 1;
+      }
+    }
+    let npc = 0;
+    for (const entry of npcRoster) {
+      if (!placedLookup.byNpcId.has(entry.id)) {
+        npc += 1;
+      }
+      for (const pkmn of entry.team ?? []) {
+        if (!placedLookup.byPokemonRefId.has(`npc:${entry.id}:${pkmn.instanceId}`)) {
+          npc += 1;
+        }
+      }
+    }
+    return { team, wild, npc };
+  }, [playersForLibrary, wildRoster, npcRoster, placedLookup]);
 
   const displayName = resolvedSelected?.name ?? selectedToken?.name ?? '';
   const displayHp =
@@ -945,11 +1010,9 @@ export const MapSidebar = memo(function MapSidebar({
               const sp = rv?.species;
               const nm = rv?.name ?? tok.name;
               return (
-                <button
+                <div
                   key={tok.id}
-                  type="button"
-                  onClick={() => onSelectToken(tok.id)}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-left text-xs transition-colors ${
+                  className={`flex w-full items-center justify-between gap-1.5 rounded-lg border px-1.5 py-1 text-left text-xs transition-colors ${
                     isTurn
                       ? 'border-[var(--pr-pokedex-gold)] bg-[var(--pr-pokedex-cream)]'
                       : isSel
@@ -957,7 +1020,26 @@ export const MapSidebar = memo(function MapSidebar({
                         : 'border-[var(--pr-border)] bg-[var(--pr-surface-alt)] hover:bg-[var(--pr-surface-hover)]'
                   }`}
                 >
-                  <span className="flex min-w-0 items-center gap-1.5">
+                  {isMaster && (
+                    <button
+                      type="button"
+                      onClick={() => onSetActiveTurn?.(tok.id)}
+                      aria-label={t('map.sidebar.setActiveTurnAria', { name: nm })}
+                      title={t('map.sidebar.setActiveTurnTitle')}
+                      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border transition-colors ${
+                        isTurn
+                          ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] text-[var(--pr-on-gold)]'
+                          : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]'
+                      }`}
+                    >
+                      <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onSelectToken(tok.id)}
+                    className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 text-left"
+                  >
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--pr-border-strong)] bg-white">
                       {av ? (
                         <img
@@ -993,11 +1075,47 @@ export const MapSidebar = memo(function MapSidebar({
                         </span>
                       </>
                     )}
-                  </span>
-                  <span className="font-mono-num shrink-0 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
-                    {tok.initiative}
-                  </span>
-                </button>
+                  </button>
+                  {isMaster ? (
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPatchToken(tok.id, (curr) => ({
+                            initiative: curr.initiative - 1,
+                          }))
+                        }
+                        aria-label={t('map.sidebar.decreaseInitiativeAria', {
+                          name: nm,
+                        })}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <Minus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                      <span className="font-mono-num min-w-[1.5rem] rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1 py-0.5 text-center text-[10px] font-bold text-[var(--pr-text)]">
+                        {tok.initiative}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onPatchToken(tok.id, (curr) => ({
+                            initiative: curr.initiative + 1,
+                          }))
+                        }
+                        aria-label={t('map.sidebar.increaseInitiativeAria', {
+                          name: nm,
+                        })}
+                        className="inline-flex h-6 w-6 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="font-mono-num shrink-0 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
+                      {tok.initiative}
+                    </span>
+                  )}
+                </div>
               );
             })
           )}
@@ -1006,30 +1124,58 @@ export const MapSidebar = memo(function MapSidebar({
 
       {/* LIBRERIA TOKEN */}
       <section className="overflow-hidden rounded-[12px] border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-sm">
-        <header className="flex items-center justify-between bg-[#3C3C3B] px-3 py-1.5 text-white">
-          <h3 className="font-display text-xs font-extrabold uppercase tracking-wider">
+        <header className="flex items-center justify-between gap-1.5 bg-[#3C3C3B] px-3 py-1.5 text-white">
+          <h3 className="font-display truncate text-xs font-extrabold uppercase tracking-wider">
             {isMaster
               ? t('map.sidebar.tokenLibraryMasterTitle')
               : t('map.sidebar.myTokensTitle')}
           </h3>
           {isMaster && (
-            <button
-              type="button"
-              onClick={onAddGenericToken}
-              aria-label={t('map.sidebar.addGenericTokenAria')}
-              className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            </button>
+            <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                disabled={scene.tokens.length === 0}
+                onClick={() => onRequestClearTokens?.()}
+                className="inline-flex min-h-6 items-center gap-1 rounded bg-white/15 px-1.5 text-[10px] font-bold text-white hover:bg-[#B82525]/80 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <Trash2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span>{t('map.sidebar.clearTokensButton')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onAddGenericToken}
+                aria-label={t('map.sidebar.addGenericTokenAria')}
+                className="inline-flex h-6 w-6 items-center justify-center rounded bg-white/15 text-white hover:bg-white/30"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
           )}
         </header>
 
-        <div className="max-h-56 space-y-1.5 overflow-y-auto p-2 text-xs">
-          {playersForLibrary.map((pl) => (
-            <div key={pl.playerId} className="space-y-1">
-              <button
-                type="button"
-                onClick={() =>
+        <div className="max-h-64 space-y-2 overflow-y-auto p-2 text-xs">
+          {playersForLibrary.length > 0 && (
+            <div className="space-y-1.5">
+              {isMaster && (
+                <div className="flex items-center justify-between gap-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                    {t('map.sidebar.teamLibraryHeading')}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={unplacedCounts.team === 0}
+                    onClick={() => onDeployTokenGroup?.('team')}
+                    className="inline-flex min-h-6 items-center rounded border border-[var(--pr-accent-teal)]/60 bg-[var(--pr-surface)] px-2 text-[10px] font-bold text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-chip-teal-bg)] disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {t('map.sidebar.deployTeam')}
+                  </button>
+                </div>
+              )}
+              {playersForLibrary.map((pl) => {
+                const placedTrainer = placedLookup.byTrainerPlayerId.get(
+                  pl.playerId,
+                );
+                const spawnTrainer = () =>
                   onAddTokenFromTrainer(
                     pl.trainerName,
                     pl.playerId,
@@ -1037,124 +1183,372 @@ export const MapSidebar = memo(function MapSidebar({
                     pl.hp,
                     pl.will,
                     pl.avatarUrl,
-                  )
-                }
-                className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-              >
-                <span className="truncate">+ {pl.trainerName}</span>
-                <span className="rounded bg-[#267D73] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
-                  {t('map.sidebar.badgeTrainerShort')}
-                </span>
-              </button>
-              {pl.team.map((pkmn) => (
-                <button
-                  key={pkmn.instanceId}
-                  type="button"
-                  onClick={() =>
-                    onAddTokenFromPokemon(
-                      pkmn,
-                      'ally',
-                      pl.playerId,
-                      pl.trainerName,
-                    )
-                  }
-                  className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                >
-                  <span className="truncate pl-2">+ {pkmn.nickname}</span>
-                  <span className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                    {t('map.sidebar.tokenHpShort', { hp: pkmn.currentHp })}
-                  </span>
-                </button>
-              ))}
+                  );
+                return (
+                  <div key={pl.playerId} className="space-y-1">
+                    <div className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5">
+                      <button
+                        type="button"
+                        title={
+                          placedTrainer
+                            ? t('map.sidebar.selectOnMapTitle', {
+                                name: pl.trainerName,
+                              })
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (placedTrainer) {
+                            onSelectToken(placedTrainer.id);
+                          } else {
+                            spawnTrainer();
+                          }
+                        }}
+                        className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-1.5 text-left font-bold text-[var(--pr-text)] hover:underline"
+                      >
+                        <span className="truncate">
+                          {placedTrainer ? pl.trainerName : `+ ${pl.trainerName}`}
+                        </span>
+                        {placedTrainer ? (
+                          <span className="shrink-0 rounded bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--pr-accent-teal-text)]">
+                            {t('map.sidebar.onMapBadge')}
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded bg-[#267D73] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                            {t('map.sidebar.badgeTrainerShort')}
+                          </span>
+                        )}
+                      </button>
+                      {placedTrainer && (
+                        <button
+                          type="button"
+                          onClick={spawnTrainer}
+                          aria-label={t('map.sidebar.addDuplicateAria', {
+                            name: pl.trainerName,
+                          })}
+                          title={t('map.sidebar.addDuplicateAria', {
+                            name: pl.trainerName,
+                          })}
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                    {pl.team.map((pkmn) => {
+                      const placedPkmn =
+                        placedLookup.byPokemonRefId.get(
+                          `${pl.playerId}:${pkmn.instanceId}`,
+                        ) ?? placedLookup.byPokemonRefId.get(pkmn.instanceId);
+                      const spawnPkmn = () =>
+                        onAddTokenFromPokemon(
+                          pkmn,
+                          'ally',
+                          pl.playerId,
+                          pl.trainerName,
+                        );
+                      return (
+                        <div
+                          key={pkmn.instanceId}
+                          className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-1.5 py-0.5"
+                        >
+                          <button
+                            type="button"
+                            title={
+                              placedPkmn
+                                ? t('map.sidebar.selectOnMapTitle', {
+                                    name: pkmn.nickname,
+                                  })
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (placedPkmn) {
+                                onSelectToken(placedPkmn.id);
+                              } else {
+                                spawnPkmn();
+                              }
+                            }}
+                            className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-1.5 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:underline"
+                          >
+                            <span className="truncate pl-1.5">
+                              {placedPkmn ? pkmn.nickname : `+ ${pkmn.nickname}`}
+                            </span>
+                            {placedPkmn ? (
+                              <span className="shrink-0 rounded bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--pr-accent-teal-text)]">
+                                {t('map.sidebar.onMapBadge')}
+                              </span>
+                            ) : (
+                              <span className="font-mono-num shrink-0 text-[10px] text-[var(--pr-text-muted)]">
+                                {t('map.sidebar.tokenHpShort', {
+                                  hp: pkmn.currentHp,
+                                })}
+                              </span>
+                            )}
+                          </button>
+                          {placedPkmn && (
+                            <button
+                              type="button"
+                              onClick={spawnPkmn}
+                              aria-label={t('map.sidebar.addDuplicateAria', {
+                                name: pkmn.nickname,
+                              })}
+                              title={t('map.sidebar.addDuplicateAria', {
+                                name: pkmn.nickname,
+                              })}
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                            >
+                              <Plus className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          )}
 
           {isMaster && wildRoster.length > 0 && (
             <div className="space-y-1 border-t border-[var(--pr-border)] pt-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                {t('map.sidebar.linkGroupWild')}
-              </p>
-              {wildRoster.map((pkmn) => (
+              <div className="flex items-center justify-between gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  {t('map.sidebar.linkGroupWild')}
+                </p>
                 <button
-                  key={pkmn.instanceId}
                   type="button"
-                  onClick={() =>
-                    onAddTokenFromPokemon(
-                      pkmn,
-                      'wild',
-                      undefined,
-                      t('map.token.wildOwner'),
-                    )
-                  }
-                  className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                  disabled={unplacedCounts.wild === 0}
+                  onClick={() => onDeployTokenGroup?.('wild')}
+                  className="inline-flex min-h-6 items-center rounded border border-[var(--pr-accent-crimson)]/60 bg-[var(--pr-surface)] px-2 text-[10px] font-bold text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-chip-crimson-bg)] disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  <span className="truncate">+ {pkmn.nickname}</span>
-                  <span className="rounded bg-[#B82525] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
-                    {t('map.sidebar.badgeWildShort')}
-                  </span>
+                  {t('map.sidebar.deployWild')}
                 </button>
-              ))}
+              </div>
+              {wildRoster.map((pkmn) => {
+                const placedWild =
+                  placedLookup.byPokemonRefId.get(`wild:${pkmn.instanceId}`) ??
+                  placedLookup.byPokemonRefId.get(pkmn.instanceId);
+                const spawnWild = () =>
+                  onAddTokenFromPokemon(
+                    pkmn,
+                    'wild',
+                    undefined,
+                    t('map.token.wildOwner'),
+                  );
+                return (
+                  <div
+                    key={pkmn.instanceId}
+                    className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5"
+                  >
+                    <button
+                      type="button"
+                      title={
+                        placedWild
+                          ? t('map.sidebar.selectOnMapTitle', {
+                              name: pkmn.nickname,
+                            })
+                          : undefined
+                      }
+                      onClick={() => {
+                        if (placedWild) {
+                          onSelectToken(placedWild.id);
+                        } else {
+                          spawnWild();
+                        }
+                      }}
+                      className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-1.5 text-left text-[11px] font-bold text-[var(--pr-text)] hover:underline"
+                    >
+                      <span className="truncate">
+                        {placedWild ? pkmn.nickname : `+ ${pkmn.nickname}`}
+                      </span>
+                      {placedWild ? (
+                        <span className="shrink-0 rounded bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--pr-accent-teal-text)]">
+                          {t('map.sidebar.onMapBadge')}
+                        </span>
+                      ) : (
+                        <span className="shrink-0 rounded bg-[#B82525] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-white">
+                          {t('map.sidebar.badgeWildShort')}
+                        </span>
+                      )}
+                    </button>
+                    {placedWild && (
+                      <button
+                        type="button"
+                        onClick={spawnWild}
+                        aria-label={t('map.sidebar.addDuplicateAria', {
+                          name: pkmn.nickname,
+                        })}
+                        title={t('map.sidebar.addDuplicateAria', {
+                          name: pkmn.nickname,
+                        })}
+                        className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                      >
+                        <Plus className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
 
           {isMaster && npcRoster.length > 0 && (
             <div className="space-y-1.5 border-t border-[var(--pr-border)] pt-1.5">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
-                {t('map.sidebar.npcLibraryHeading')}
-              </p>
-              {npcRoster.map((npc) => (
-                <div key={npc.id} className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAddTokenFromTrainer(
-                        npc.name,
-                        `npc:${npc.id}`,
-                        'npc',
-                        6,
-                        4,
-                        npc.avatarUrl,
-                      )
-                    }
-                    className="flex min-h-6 w-full items-center justify-between gap-1.5 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-1 text-left text-[11px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                  >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      {npc.avatarUrl && (
-                        <img
-                          src={npc.avatarUrl}
-                          alt={npc.name}
-                          referrerPolicy="no-referrer"
-                          className="h-4.5 w-4.5 shrink-0 rounded-full border border-[#D99B26] object-cover"
-                        />
+              <div className="flex items-center justify-between gap-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[var(--pr-text-muted)]">
+                  {t('map.sidebar.npcLibraryHeading')}
+                </p>
+                <button
+                  type="button"
+                  disabled={unplacedCounts.npc === 0}
+                  onClick={() => onDeployTokenGroup?.('npc')}
+                  className="inline-flex min-h-6 items-center rounded border border-[var(--pr-accent-gold)]/60 bg-[var(--pr-surface)] px-2 text-[10px] font-bold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-chip-gold-bg)] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {t('map.sidebar.deployNpcs')}
+                </button>
+              </div>
+              {npcRoster.map((npc) => {
+                const placedNpc = placedLookup.byNpcId.get(npc.id);
+                const spawnNpc = () =>
+                  onAddTokenFromTrainer(
+                    npc.name,
+                    `npc:${npc.id}`,
+                    'npc',
+                    6,
+                    4,
+                    npc.avatarUrl,
+                  );
+                return (
+                  <div key={npc.id} className="space-y-1">
+                    <div className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-1.5 py-0.5">
+                      <button
+                        type="button"
+                        title={
+                          placedNpc
+                            ? t('map.sidebar.selectOnMapTitle', {
+                                name: npc.name,
+                              })
+                            : undefined
+                        }
+                        onClick={() => {
+                          if (placedNpc) {
+                            onSelectToken(placedNpc.id);
+                          } else {
+                            spawnNpc();
+                          }
+                        }}
+                        className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-1.5 text-left text-[11px] font-bold text-[var(--pr-text)] hover:underline"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          {npc.avatarUrl && (
+                            <img
+                              src={npc.avatarUrl}
+                              alt={npc.name}
+                              referrerPolicy="no-referrer"
+                              className="h-4.5 w-4.5 shrink-0 rounded-full border border-[#D99B26] object-cover"
+                            />
+                          )}
+                          <span className="truncate">
+                            {placedNpc ? npc.name : `+ ${npc.name}`}
+                          </span>
+                        </span>
+                        {placedNpc ? (
+                          <span className="shrink-0 rounded bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--pr-accent-teal-text)]">
+                            {t('map.sidebar.onMapBadge')}
+                          </span>
+                        ) : (
+                          <span className="shrink-0 rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
+                            {t('map.sidebar.affiliation.npc')}
+                          </span>
+                        )}
+                      </button>
+                      {placedNpc && (
+                        <button
+                          type="button"
+                          onClick={spawnNpc}
+                          aria-label={t('map.sidebar.addDuplicateAria', {
+                            name: npc.name,
+                          })}
+                          title={t('map.sidebar.addDuplicateAria', {
+                            name: npc.name,
+                          })}
+                          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                        </button>
                       )}
-                      <span className="truncate">+ {npc.name}</span>
-                    </span>
-                    <span className="shrink-0 rounded bg-[var(--pr-accent-gold)] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[var(--pr-on-gold)]">
-                      {t('map.sidebar.affiliation.npc')}
-                    </span>
-                  </button>
-                  {(npc.team ?? []).map((pkmn) => (
-                    <button
-                      key={`${npc.id}:${pkmn.instanceId}`}
-                      type="button"
-                      onClick={() =>
+                    </div>
+                    {(npc.team ?? []).map((pkmn) => {
+                      const placedNpcPkmn = placedLookup.byPokemonRefId.get(
+                        `npc:${npc.id}:${pkmn.instanceId}`,
+                      );
+                      const spawnNpcPkmn = () =>
                         onAddTokenFromPokemon(
                           pkmn,
                           'enemy',
                           `npc:${npc.id}`,
                           npc.name,
-                        )
-                      }
-                      className="flex min-h-6 w-full items-center justify-between rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-1 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
-                    >
-                      <span className="truncate pl-2">+ {pkmn.nickname}</span>
-                      <span className="font-mono-num shrink-0 text-[10px] text-[var(--pr-text-muted)]">
-                        {t('map.sidebar.tokenHpShort', { hp: pkmn.currentHp })}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              ))}
+                        );
+                      return (
+                        <div
+                          key={`${npc.id}:${pkmn.instanceId}`}
+                          className="flex items-center gap-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] px-1.5 py-0.5"
+                        >
+                          <button
+                            type="button"
+                            title={
+                              placedNpcPkmn
+                                ? t('map.sidebar.selectOnMapTitle', {
+                                    name: pkmn.nickname,
+                                  })
+                                : undefined
+                            }
+                            onClick={() => {
+                              if (placedNpcPkmn) {
+                                onSelectToken(placedNpcPkmn.id);
+                              } else {
+                                spawnNpcPkmn();
+                              }
+                            }}
+                            className="flex min-h-6 min-w-0 flex-1 items-center justify-between gap-1.5 text-left text-[11px] font-semibold text-[var(--pr-text)] hover:underline"
+                          >
+                            <span className="truncate pl-1.5">
+                              {placedNpcPkmn
+                                ? pkmn.nickname
+                                : `+ ${pkmn.nickname}`}
+                            </span>
+                            {placedNpcPkmn ? (
+                              <span className="shrink-0 rounded bg-[var(--pr-chip-teal-bg)] px-1.5 py-0.5 text-[9px] font-extrabold text-[var(--pr-accent-teal-text)]">
+                                {t('map.sidebar.onMapBadge')}
+                              </span>
+                            ) : (
+                              <span className="font-mono-num shrink-0 text-[10px] text-[var(--pr-text-muted)]">
+                                {t('map.sidebar.tokenHpShort', {
+                                  hp: pkmn.currentHp,
+                                })}
+                              </span>
+                            )}
+                          </button>
+                          {placedNpcPkmn && (
+                            <button
+                              type="button"
+                              onClick={spawnNpcPkmn}
+                              aria-label={t('map.sidebar.addDuplicateAria', {
+                                name: pkmn.nickname,
+                              })}
+                              title={t('map.sidebar.addDuplicateAria', {
+                                name: pkmn.nickname,
+                              })}
+                              className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                            >
+                              <Plus className="h-3 w-3" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
