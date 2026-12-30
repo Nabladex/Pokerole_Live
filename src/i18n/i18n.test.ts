@@ -75,6 +75,7 @@ function stubDomEnv(options: {
     documentElement: {
       lang: '',
     },
+    title: '',
   };
 
   vi.stubGlobal('window', mockWindow);
@@ -124,7 +125,7 @@ describe('i18n core', () => {
   });
 
   describe('store & persistence', () => {
-    it('prioritizes localStorage pokerole-lang over browser language', () => {
+    it('prioritizes localStorage pokerole-lang over browser language', async () => {
       const { mockDocument } = stubDomEnv({
         storage: { [LANGUAGE_STORAGE_KEY]: 'en' },
         navigatorLanguage: 'it-IT',
@@ -134,9 +135,12 @@ describe('i18n core', () => {
       expect(initLanguage()).toBe('en');
       expect(getLanguage()).toBe('en');
       expect(mockDocument.documentElement.lang).toBe('en');
+      await vi.waitFor(() => {
+        expect(mockDocument.title).toBe('Pokérole 3.0 — RPG Companion');
+      });
     });
 
-    it('falls back to browser language when localStorage is empty', () => {
+    it('falls back to browser language when localStorage is empty', async () => {
       const { mockDocument } = stubDomEnv({
         navigatorLanguage: 'en-US',
       });
@@ -144,9 +148,12 @@ describe('i18n core', () => {
       expect(getInitialLanguage()).toBe('en');
       expect(initLanguage()).toBe('en');
       expect(mockDocument.documentElement.lang).toBe('en');
+      await vi.waitFor(() => {
+        expect(mockDocument.title).toBe('Pokérole 3.0 — RPG Companion');
+      });
     });
 
-    it('persists language on setLanguage and toggleLanguage and updates document.lang', () => {
+    it('persists language on setLanguage and toggleLanguage and updates document.lang and document.title', async () => {
       const { localStorage, mockDocument } = stubDomEnv({
         navigatorLanguage: 'it-IT',
       });
@@ -158,18 +165,22 @@ describe('i18n core', () => {
       expect(localStorage.setItem).toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY, 'en');
       expect(mockDocument.documentElement.lang).toBe('en');
       expect(listener).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(mockDocument.title).toBe('Pokérole 3.0 — RPG Companion');
+      });
 
       const toggled = toggleLanguage();
       expect(toggled).toBe('it');
       expect(getLanguage()).toBe('it');
       expect(localStorage.setItem).toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY, 'it');
       expect(mockDocument.documentElement.lang).toBe('it');
+      expect(mockDocument.title).toBe('Pokérole 3.0 — Companion GdR');
       expect(listener).toHaveBeenCalledTimes(2);
 
       unsubscribe();
     });
 
-    it('syncs changes from window storage events and cleans up listener', () => {
+    it('syncs changes from window storage events and cleans up listener', async () => {
       const { mockWindow, mockDocument } = stubDomEnv({
         navigatorLanguage: 'it-IT',
       });
@@ -185,12 +196,35 @@ describe('i18n core', () => {
       expect(getLanguage()).toBe('en');
       expect(mockDocument.documentElement.lang).toBe('en');
       expect(listener).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => {
+        expect(mockDocument.title).toBe('Pokérole 3.0 — RPG Companion');
+      });
+
+      mockWindow.dispatchStorage(LANGUAGE_STORAGE_KEY, 'it');
+      expect(getLanguage()).toBe('it');
+      expect(mockDocument.documentElement.lang).toBe('it');
+      expect(mockDocument.title).toBe('Pokérole 3.0 — Companion GdR');
+      expect(listener).toHaveBeenCalledTimes(2);
 
       unsubscribe();
       expect(mockWindow.removeEventListener).toHaveBeenCalledWith(
         'storage',
         expect.any(Function),
       );
+    });
+
+    it('does not overwrite Italian document.title if async EN load finishes after switching back to it', async () => {
+      const { mockDocument } = stubDomEnv({
+        navigatorLanguage: 'it-IT',
+      });
+
+      setLanguage('en');
+      setLanguage('it');
+      await ensureEnMessagesLoaded();
+
+      expect(getLanguage()).toBe('it');
+      expect(mockDocument.documentElement.lang).toBe('it');
+      expect(mockDocument.title).toBe('Pokérole 3.0 — Companion GdR');
     });
   });
 

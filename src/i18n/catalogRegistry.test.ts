@@ -29,8 +29,8 @@ describe('i18n catalogRegistry (eager shell + lazy namespaces)', () => {
     vi.restoreAllMocks();
   });
 
-  it('preloads exactly the 207 shell keys synchronously and falls back safely for unloaded lazy keys', () => {
-    expect(Object.keys(shellItMessages)).toHaveLength(207);
+  it('preloads exactly the 208 shell keys synchronously and falls back safely for unloaded lazy keys', () => {
+    expect(Object.keys(shellItMessages)).toHaveLength(208);
     expect(getRequestedNamespaces()).toEqual(['shell']);
 
     // Shell keys translate synchronously in IT and fall back to IT before EN shell loads

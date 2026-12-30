@@ -7,6 +7,7 @@ export const journalEnMessages: Record<JournalTranslationKey, string> = {
   "journal.closeAriaLabel": "Close campaign journal",
   "journal.emptyTitle": "The journal is still empty",
   "journal.emptyDescription": "When the Game Master pins the current location, adds objectives, or publishes recaps and notes from the Master Panel, you will find them here in real time.",
+  "journal.openInMasterPanel": "Open Journal in Master Panel",
   "journal.pinnedAriaLabel": "Board and current location",
   "journal.pinnedTitle": "Board / Current Location",
   "journal.objectivesAriaLabel": "Campaign objectives",

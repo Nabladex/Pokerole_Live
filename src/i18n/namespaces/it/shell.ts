@@ -1,4 +1,5 @@
 export const shellItMessages = {
+  "app.documentTitle": "Pokérole 3.0 — Companion GdR",
   "lang.switchLabel": "IT EN: Cambia lingua tra italiano e inglese",
   "lang.switchToEn": "Lingua attiva: Italiano (clicca per passare a English)",
   "lang.switchToIt": "Lingua attiva: English (clicca per passare a Italiano)",
