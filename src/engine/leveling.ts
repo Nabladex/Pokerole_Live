@@ -743,16 +743,17 @@ function isMegaFormSpecies(species: PokemonSpecies): boolean {
   return species.id.startsWith('mega-');
 }
 
-interface PokedexNameEntry {
+interface IndexedNameEntry {
   species: PokemonSpecies;
   nameLower: string;
+  order: number;
 }
 
 interface PokedexEvolutionIndex {
   length: number;
   byId: Map<string, PokemonSpecies>;
   nonMegaByDex: Map<number, PokemonSpecies[]>;
-  nonMegaNameEntries: PokedexNameEntry[];
+  nameEntriesByPrefix3: Map<string, IndexedNameEntry[]>;
   candidatesBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
   targetsBySpecies: WeakMap<PokemonSpecies, PokemonSpecies[]>;
   directPreEvolutionsByTargetId: Map<string, PokemonSpecies[]> | null;
@@ -773,7 +774,8 @@ function getPokedexEvolutionIndex(
 
   const byId = new Map<string, PokemonSpecies>();
   const nonMegaByDex = new Map<number, PokemonSpecies[]>();
-  const nonMegaNameEntries: PokedexNameEntry[] = [];
+  const nameEntriesByPrefix3 = new Map<string, IndexedNameEntry[]>();
+  let nameOrder = 0;
 
   for (const sp of pokedex) {
     if (!byId.has(sp.id)) {
@@ -789,10 +791,19 @@ function getPokedexEvolutionIndex(
     }
 
     if (sp.name.length >= 3) {
-      nonMegaNameEntries.push({
+      const nameLower = sp.name.toLowerCase();
+      const prefix3 = nameLower.slice(0, 3);
+      const entry: IndexedNameEntry = {
         species: sp,
-        nameLower: sp.name.toLowerCase(),
-      });
+        nameLower,
+        order: nameOrder++,
+      };
+      const bucket = nameEntriesByPrefix3.get(prefix3);
+      if (bucket) {
+        bucket.push(entry);
+      } else {
+        nameEntriesByPrefix3.set(prefix3, [entry]);
+      }
     }
   }
 
@@ -800,7 +811,7 @@ function getPokedexEvolutionIndex(
     length: pokedex.length,
     byId,
     nonMegaByDex,
-    nonMegaNameEntries,
+    nameEntriesByPrefix3,
     candidatesBySpecies: new WeakMap(),
     targetsBySpecies: new WeakMap(),
     directPreEvolutionsByTargetId: null,
@@ -827,14 +838,29 @@ export function findEvolutionCandidates(
   const seen = new Set<string>([species.id]);
   const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
 
-  // 1. Direct name match inside evolutionInfoIt
+  // 1. Direct name match inside evolutionInfoIt via 3-character prefix index
   if (infoLower.length >= 3) {
-    for (const entry of index.nonMegaNameEntries) {
-      if (seen.has(entry.species.id)) continue;
-      if (infoLower.includes(entry.nameLower)) {
-        candidates.push(entry.species);
-        seen.add(entry.species.id);
+    const matched: IndexedNameEntry[] = [];
+    const matchedOrders = new Set<number>();
+    const maxStart = infoLower.length - 3;
+    for (let i = 0; i <= maxStart; i++) {
+      const bucket = index.nameEntriesByPrefix3.get(infoLower.slice(i, i + 3));
+      if (!bucket) continue;
+      for (const entry of bucket) {
+        if (seen.has(entry.species.id) || matchedOrders.has(entry.order)) continue;
+        if (infoLower.startsWith(entry.nameLower, i)) {
+          matched.push(entry);
+          matchedOrders.add(entry.order);
+        }
       }
+    }
+    if (matched.length > 1) {
+      matched.sort((a, b) => a.order - b.order);
+    }
+    for (const entry of matched) {
+      if (seen.has(entry.species.id)) continue;
+      candidates.push(entry.species);
+      seen.add(entry.species.id);
     }
   }
 
