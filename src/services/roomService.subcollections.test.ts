@@ -4182,7 +4182,8 @@ describe('Player subcollection isolation & mediated room intents', () => {
       const updatedP2Team = lastUpdate['players.player-2.team'] as PokemonInstance[];
       const patchedStaryu = updatedP2Team.find((m) => m.instanceId === 'p2-mon-a');
       expect(patchedStaryu?.currentHp).toBe(0);
-      expect(patchedStaryu?.currentWill).toBe(4);
+      // Derived maxWill = insight (2) + 3 = 5 (cached maxWill on fixture is ignored/stripped)
+      expect(patchedStaryu?.currentWill).toBe(5);
       expect(patchedStaryu?.nickname).toBe('Staryu');
     });
 

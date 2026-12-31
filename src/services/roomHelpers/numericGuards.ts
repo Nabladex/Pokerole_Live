@@ -35,6 +35,18 @@ export const MAX_MAP_TOKEN_WILL = 99;
 export const MAX_COMBAT_ROUND = 999;
 export const MAX_COMBAT_ACTIONS = 99;
 
+export const MAX_POKEMON_HP = MAX_MAP_TOKEN_HP;
+export const MAX_POKEMON_WILL = MAX_MAP_TOKEN_WILL;
+export const MAX_POKEMON_SPECIES_BASE_HP = 12;
+export const MAX_POKEMON_ATTRIBUTE = 20;
+export const MAX_POKEMON_SOCIAL_ATTRIBUTE = 10;
+export const MAX_POKEMON_SKILL = 10;
+export const MAX_POKEMON_TRAINING_POINTS = 999;
+export const MAX_POKEMON_VITAMIN_BONUS = 20;
+export const MAX_POKEMON_DYNAMAX_EXTRA_HP = 24;
+export const MAX_POKEMON_RARE_CANDY_USED = 99;
+export const MAX_POKEMON_DAYCARE_STAY_DAYS = 9999;
+
 export const MIN_CONTEST_ROUNDS = 1;
 export const MAX_CONTEST_ROUNDS = 10;
 export const MIN_CONTEST_SOCIAL_STAT = 1;

@@ -274,6 +274,58 @@ service cloud.firestore {
             );
         }
 
+        function validPokemonAttributesMap(attrs) {
+          let s = attrs.get('strength', 0);
+          let d = attrs.get('dexterity', 0);
+          let v = attrs.get('vitality', 0);
+          let sp = attrs.get('special', 0);
+          let ins = attrs.get('insight', 0);
+          return s is number && s >= 0 && s <= 20
+            && d is number && d >= 0 && d <= 20
+            && v is number && v >= 0 && v <= 20
+            && sp is number && sp >= 0 && sp <= 20
+            && ins is number && ins >= 0 && ins <= 20;
+        }
+
+        function validPokemonAttributes(attrs) {
+          return attrs is map && validPokemonAttributesMap(attrs);
+        }
+
+        function validTeamPokemonMap(mon) {
+          let hp = mon.get('currentHp', 0);
+          let will = mon.get('currentWill', 0);
+          let vHp = mon.get('vitaminHpBonus', 0);
+          let vWill = mon.get('vitaminWillBonus', 0);
+          let dMax = mon.get('dynamaxExtraHp', 0);
+          return !mon.keys().hasAny(['maxHp', 'maxWill'])
+            && hp is number && hp >= 0 && hp <= 999
+            && will is number && will >= 0 && will <= 99
+            && vHp is number && vHp >= 0 && vHp <= 20
+            && vWill is number && vWill >= 0 && vWill <= 20
+            && dMax is number && dMax >= 0 && dMax <= 24
+            && (!('attributes' in mon) || validPokemonAttributes(mon.attributes));
+        }
+
+        function validTeamPokemon(mon) {
+          return mon is map && validTeamPokemonMap(mon);
+        }
+
+        function validPlayerTeamEntries(team) {
+          let n = team.size();
+          return (n <= 0 || validTeamPokemon(team[0]))
+            && (n <= 1 || validTeamPokemon(team[1]))
+            && (n <= 2 || validTeamPokemon(team[2]))
+            && (n <= 3 || validTeamPokemon(team[3]))
+            && (n <= 4 || validTeamPokemon(team[4]))
+            && (n <= 5 || validTeamPokemon(team[5]))
+            && (n <= 6 || validTeamPokemon(team[6]))
+            && (n <= 7 || validTeamPokemon(team[7]))
+            && (n <= 8 || validTeamPokemon(team[8]))
+            && (n <= 9 || validTeamPokemon(team[9]))
+            && (n <= 10 || validTeamPokemon(team[10]))
+            && (n <= 11 || validTeamPokemon(team[11]));
+        }
+
         function validPlayerSchemaBounds(data) {
           return 'trainerName' in data
             && data.trainerName is string
@@ -294,6 +346,7 @@ service cloud.firestore {
             && 'team' in data
             && data.team is list
             && data.team.size() <= 12
+            && validPlayerTeamEntries(data.team)
             && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() <= 300))
             && (!('money' in data) || (data.money is number && data.money >= 0 && data.money <= 999999999))
             && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 300))

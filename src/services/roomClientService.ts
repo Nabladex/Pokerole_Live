@@ -38,6 +38,7 @@ import {
   type RoomRole,
 } from './roomHelpers/shared';
 import {
+  clampPokemonCombatVitals,
   normalizePcBox,
   normalizePokemonInstance,
   normalizeRoomPlayerEntry,
@@ -1415,13 +1416,18 @@ export function areSyncValuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-function sanitizePokemonForPlayerSync(raw: PokemonInstance): PokemonInstance {
+export function sanitizePokemonForPlayerSync(
+  raw: PokemonInstance,
+): PokemonInstance {
   const normalized = normalizePokemonInstance(raw);
+  const clamped = clampPokemonCombatVitals(normalized, normalized, {
+    includePrevHpFallback: false,
+  });
   if (!raw || typeof raw !== 'object') {
-    return normalized;
+    return clamped;
   }
   const rawRecord = raw as unknown as Record<string, unknown>;
-  const out = { ...normalized } as unknown as Record<string, unknown>;
+  const out = { ...clamped } as unknown as Record<string, unknown>;
   for (const key of [
     'currentHp',
     'currentWill',

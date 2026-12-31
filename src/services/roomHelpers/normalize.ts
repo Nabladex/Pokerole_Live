@@ -53,6 +53,7 @@ import type {
 } from '../../types';
 import {
   MAX_COMBAT_ACTIONS,
+  MAX_COMBAT_DAMAGE,
   MAX_COMBAT_ROUND,
   MAX_CONTEST_APPEAL_DICE_POOL,
   MAX_CONTEST_CROWD_BONUS,
@@ -62,8 +63,20 @@ import {
   MAX_CONTEST_ROUNDS,
   MAX_CONTEST_SCORE,
   MAX_CONTEST_SOCIAL_STAT,
+  MAX_ICE_FACE_HP,
   MAX_INITIATIVE_VALUE,
   MAX_LIVE_BATTLE_EXTRA_DICE,
+  MAX_POKEMON_ATTRIBUTE,
+  MAX_POKEMON_DAYCARE_STAY_DAYS,
+  MAX_POKEMON_DYNAMAX_EXTRA_HP,
+  MAX_POKEMON_HP,
+  MAX_POKEMON_RARE_CANDY_USED,
+  MAX_POKEMON_SKILL,
+  MAX_POKEMON_SOCIAL_ATTRIBUTE,
+  MAX_POKEMON_SPECIES_BASE_HP,
+  MAX_POKEMON_TRAINING_POINTS,
+  MAX_POKEMON_VITAMIN_BONUS,
+  MAX_POKEMON_WILL,
   MAX_TAILWIND_ROUNDS,
   MIN_CONTEST_CROWD_BONUS,
   MIN_CONTEST_CROWD_HYPE,
@@ -101,6 +114,7 @@ import {
   createEmptyLiveBattle,
   generatePatchId,
   isPlainObject,
+  isSafeRecordKey,
   parseCombatantRef,
   sanitizeBoundedInventory,
   sanitizePlayerLastPatchId,
@@ -298,36 +312,40 @@ export function normalizeMasterBattleOptions(
   };
 }
 
-const sanitizeNonNegativeFiniteInt = (value: unknown, fallback = 0): number =>
-  clampNonNegativeBoundedInt(value, Infinity, fallback);
+const OPTIONAL_NON_NEGATIVE_POKEMON_INT_CAPS = {
+  lethalDamage: MAX_COMBAT_DAMAGE,
+  substituteHp: MAX_COMBAT_DAMAGE,
+  iceFaceHp: MAX_ICE_FACE_HP,
+  iceFaceHailRounds: MAX_COMBAT_ROUND,
+  trappedRounds: MAX_COMBAT_ROUND,
+  tauntedRounds: MAX_COMBAT_ROUND,
+  encoreRounds: MAX_COMBAT_ROUND,
+  perishSongRounds: MAX_COMBAT_ROUND,
+  leftoversHealedTotal: MAX_COMBAT_DAMAGE,
+  battleHpHealedThisRound: MAX_COMBAT_DAMAGE,
+  dynamaxExtraHp: MAX_POKEMON_DYNAMAX_EXTRA_HP,
+  rareCandyUsedCount: MAX_POKEMON_RARE_CANDY_USED,
+  vitaminHpBonus: MAX_POKEMON_VITAMIN_BONUS,
+  vitaminDefenseBonus: MAX_POKEMON_VITAMIN_BONUS,
+  vitaminSpDefenseBonus: MAX_POKEMON_VITAMIN_BONUS,
+  vitaminWillBonus: MAX_POKEMON_VITAMIN_BONUS,
+  daycareStayDays: MAX_POKEMON_DAYCARE_STAY_DAYS,
+} as const;
 
-const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = [
-  'lethalDamage',
-  'substituteHp',
-  'iceFaceHp',
-  'trappedRounds',
-  'tauntedRounds',
-  'encoreRounds',
-  'perishSongRounds',
-  'leftoversHealedTotal',
-  'battleHpHealedThisRound',
-  'dynamaxExtraHp',
-  'rareCandyUsedCount',
-  'vitaminHpBonus',
-  'vitaminDefenseBonus',
-  'vitaminSpDefenseBonus',
-  'vitaminWillBonus',
-  'daycareStayDays',
-] as const;
+const OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS = Object.keys(
+  OPTIONAL_NON_NEGATIVE_POKEMON_INT_CAPS,
+) as ReadonlyArray<keyof typeof OPTIONAL_NON_NEGATIVE_POKEMON_INT_CAPS>;
 
 function sanitizeFiniteStatRecord<T extends Record<string, number>>(
   raw: unknown,
   fallback: number,
+  max: number,
 ): T | undefined {
   if (!isPlainObject(raw)) return undefined;
   const out: Record<string, number> = {};
   for (const [k, v] of Object.entries(raw)) {
-    out[k] = sanitizeNonNegativeFiniteInt(v, fallback);
+    if (!isSafeRecordKey(k)) continue;
+    out[k] = clampNonNegativeBoundedInt(v, max, fallback);
   }
   return out as T;
 }
@@ -349,16 +367,85 @@ export function sanitizeStatuses(raw: unknown): ActiveStatus[] {
     )
     .map((s) => ({
       id: s.id,
-      roundsElapsed: sanitizeNonNegativeFiniteInt(s.roundsElapsed),
-      treatmentSuccesses: sanitizeNonNegativeFiniteInt(s.treatmentSuccesses),
+      roundsElapsed: clampNonNegativeBoundedInt(
+        s.roundsElapsed,
+        MAX_COMBAT_ROUND,
+        0,
+      ),
+      treatmentSuccesses: clampNonNegativeBoundedInt(
+        s.treatmentSuccesses,
+        MAX_COMBAT_ROUND,
+        0,
+      ),
       ...(isFiniteNumber(s.iceBlockHp)
-        ? { iceBlockHp: sanitizeNonNegativeFiniteInt(s.iceBlockHp) }
+        ? {
+            iceBlockHp: clampNonNegativeBoundedInt(
+              s.iceBlockHp,
+              MAX_COMBAT_DAMAGE,
+              0,
+            ),
+          }
         : {}),
       ...(typeof s.disabledMoveId === 'string' && s.disabledMoveId.length > 0
         ? { disabledMoveId: s.disabledMoveId }
         : {}),
       ...(s.fromRest === true ? { fromRest: true } : {}),
     }));
+}
+
+function sanitizeLastDamageTakenThisRound(
+  raw: unknown,
+): PokemonInstance['lastDamageTakenThisRound'] {
+  if (!isPlainObject(raw)) return undefined;
+  const category = raw.category;
+  if (category !== 'physical' && category !== 'special') return undefined;
+  const out: NonNullable<PokemonInstance['lastDamageTakenThisRound']> = {
+    amount: clampNonNegativeBoundedInt(raw.amount, MAX_COMBAT_DAMAGE, 0),
+    category,
+  };
+  if (raw.damagePoolRolled != null) {
+    out.damagePoolRolled = clampNonNegativeBoundedInt(
+      raw.damagePoolRolled,
+      MAX_COMBAT_DAMAGE,
+      0,
+    );
+  }
+  if (typeof raw.attackerId === 'string') {
+    const trimmed = raw.attackerId.trim().slice(0, 128);
+    if (trimmed.length > 0) {
+      out.attackerId = trimmed;
+    }
+  }
+  return out;
+}
+
+function sanitizeTransformedState(
+  raw: unknown,
+): PokemonInstance['transformedState'] {
+  if (!isPlainObject(raw)) return undefined;
+  const sanitized = { ...raw } as Record<string, unknown>;
+  const sanitizedOriginalAttrs = sanitizeFiniteStatRecord<
+    PokemonInstance['attributes']
+  >(raw.originalAttributes, 1, MAX_POKEMON_ATTRIBUTE);
+  sanitized.originalAttributes = sanitizedOriginalAttrs ?? {
+    strength: 1,
+    dexterity: 1,
+    vitality: 1,
+    special: 1,
+    insight: 1,
+  };
+  if (raw.originalBaseHp !== undefined) {
+    if (raw.originalBaseHp === null) {
+      delete sanitized.originalBaseHp;
+    } else {
+      sanitized.originalBaseHp = clampNonNegativeBoundedInt(
+        raw.originalBaseHp,
+        MAX_SPECIES_BASE_HP,
+        0,
+      );
+    }
+  }
+  return sanitized as unknown as PokemonInstance['transformedState'];
 }
 
 export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance {
@@ -383,7 +470,10 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
       chargingMove = {
         moveId: cm.moveId,
         moveNameIt: cm.moveNameIt,
-        startedRound: Math.max(1, Math.floor(cm.startedRound)),
+        startedRound: Math.min(
+          MAX_COMBAT_ROUND,
+          Math.max(1, Math.floor(cm.startedRound)),
+        ),
       };
     }
   }
@@ -409,7 +499,10 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
         moveId: oor.moveId,
         moveNameIt: oor.moveNameIt,
         zone: oor.zone as OutOfRangeZone,
-        startedRound: Math.max(1, Math.floor(oor.startedRound)),
+        startedRound: Math.min(
+          MAX_COMBAT_ROUND,
+          Math.max(1, Math.floor(oor.startedRound)),
+        ),
       };
     }
   }
@@ -417,8 +510,9 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
   const sanitizedOptionalCounters: Partial<PokemonInstance> = {};
   for (const key of OPTIONAL_NON_NEGATIVE_POKEMON_INT_KEYS) {
     if (safeRaw[key] != null) {
-      sanitizedOptionalCounters[key] = sanitizeNonNegativeFiniteInt(
+      sanitizedOptionalCounters[key] = clampNonNegativeBoundedInt(
         safeRaw[key],
+        OPTIONAL_NON_NEGATIVE_POKEMON_INT_CAPS[key],
         0,
       );
     }
@@ -426,16 +520,50 @@ export function normalizePokemonInstance(raw: PokemonInstance): PokemonInstance 
 
   const normalized: PokemonInstance = {
     ...safeRaw,
-    currentHp: sanitizeNonNegativeFiniteInt(safeRaw.currentHp, 0),
-    currentWill: sanitizeNonNegativeFiniteInt(safeRaw.currentWill, 0),
-    trainingPoints: sanitizeNonNegativeFiniteInt(safeRaw.trainingPoints, 0),
+    currentHp: clampNonNegativeBoundedInt(safeRaw.currentHp, MAX_POKEMON_HP, 0),
+    currentWill: clampNonNegativeBoundedInt(
+      safeRaw.currentWill,
+      MAX_POKEMON_WILL,
+      0,
+    ),
+    trainingPoints: clampNonNegativeBoundedInt(
+      safeRaw.trainingPoints,
+      MAX_POKEMON_TRAINING_POINTS,
+      0,
+    ),
     happiness: clampNonNegativeBoundedInt(safeRaw.happiness, PLAYER_BOUNDS.bond),
     loyalty: clampNonNegativeBoundedInt(safeRaw.loyalty, PLAYER_BOUNDS.bond),
     ...sanitizedOptionalCounters,
   };
-  for (const [k, fb] of [['attributes', 1], ['socialAttributes', 1], ['skills', 0]] as const) {
-    const rec = sanitizeFiniteStatRecord(safeRaw[k], fb);
+  delete (normalized as unknown as Record<string, unknown>).maxHp;
+  delete (normalized as unknown as Record<string, unknown>).maxWill;
+  for (const [k, fb, max] of [
+    ['attributes', 1, MAX_POKEMON_ATTRIBUTE],
+    ['socialAttributes', 1, MAX_POKEMON_SOCIAL_ATTRIBUTE],
+    ['skills', 0, MAX_POKEMON_SKILL],
+  ] as const) {
+    const rec = sanitizeFiniteStatRecord(safeRaw[k], fb, max);
     if (rec) (normalized as unknown as Record<string, unknown>)[k] = rec;
+  }
+  if (safeRaw.lastDamageTakenThisRound != null) {
+    const sanitizedLastDamage = sanitizeLastDamageTakenThisRound(
+      safeRaw.lastDamageTakenThisRound,
+    );
+    if (sanitizedLastDamage) {
+      normalized.lastDamageTakenThisRound = sanitizedLastDamage;
+    } else {
+      delete normalized.lastDamageTakenThisRound;
+    }
+  }
+  if (safeRaw.transformedState != null) {
+    const sanitizedTransform = sanitizeTransformedState(
+      safeRaw.transformedState,
+    );
+    if (sanitizedTransform) {
+      normalized.transformedState = sanitizedTransform;
+    } else {
+      delete normalized.transformedState;
+    }
   }
   omitNullFields(normalized, 'LockedMoveId');
   normalized.statuses = sanitizeStatuses(safeRaw.statuses);
@@ -449,14 +577,13 @@ export type PokemonWithOptionalCachedMaxVitals = PokemonInstance & {
   maxWill?: number;
 };
 
-const MAX_SPECIES_BASE_HP = 12;
+const MAX_SPECIES_BASE_HP = MAX_POKEMON_SPECIES_BASE_HP;
 
 export function resolvePokemonMaxHpBound(
   prev: PokemonWithOptionalCachedMaxVitals,
   next: PokemonWithOptionalCachedMaxVitals,
+  options?: { includePrevHpFallback?: boolean },
 ): number {
-  if (isFiniteNumber(next.maxHp)) return Math.max(0, Math.trunc(next.maxHp));
-  if (isFiniteNumber(prev.maxHp)) return Math.max(0, Math.trunc(prev.maxHp));
   const rankCfg = findRankConfig(next.rank) ?? findRankConfig(prev.rank);
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
   const rawVitality =
@@ -464,22 +591,43 @@ export function resolvePokemonMaxHpBound(
     next.attributes?.vitality ??
     prev.attributes?.vitality ??
     0;
-  const vitality = sanitizeNonNegativeFiniteInt(rawVitality);
-  const alphaHpBonus = next.isAlpha ? 2 : 0;
-  const vitaminHpBonus = isFiniteNumber(next.vitaminHpBonus)
-    ? Math.trunc(next.vitaminHpBonus)
-    : 0;
-  const dynamaxExtraHp = sanitizeNonNegativeFiniteInt(next.dynamaxExtraHp);
-  const derivedUpperBound = Math.max(
+  const vitality = clampNonNegativeBoundedInt(
+    rawVitality,
+    MAX_POKEMON_ATTRIBUTE,
     0,
-    MAX_SPECIES_BASE_HP +
-      vitality +
-      alphaHpBonus +
-      vitaminHpBonus +
-      flatBonus +
-      dynamaxExtraHp,
   );
-  return Math.max(derivedUpperBound, sanitizeNonNegativeFiniteInt(prev.currentHp));
+  const alphaHpBonus = next.isAlpha ? 2 : 0;
+  const vitaminHpBonus = clampNonNegativeBoundedInt(
+    next.vitaminHpBonus,
+    MAX_POKEMON_VITAMIN_BONUS,
+    0,
+  );
+  const dynamaxExtraHp = clampNonNegativeBoundedInt(
+    next.dynamaxExtraHp,
+    MAX_POKEMON_DYNAMAX_EXTRA_HP,
+    0,
+  );
+  const derivedUpperBound = Math.min(
+    MAX_POKEMON_HP,
+    Math.max(
+      0,
+      MAX_SPECIES_BASE_HP +
+        vitality +
+        alphaHpBonus +
+        vitaminHpBonus +
+        flatBonus +
+        dynamaxExtraHp,
+    ),
+  );
+  if (options?.includePrevHpFallback === false) {
+    return derivedUpperBound;
+  }
+  const prevHpFallback = clampNonNegativeBoundedInt(
+    prev.currentHp,
+    MAX_POKEMON_HP,
+    0,
+  );
+  return Math.max(derivedUpperBound, prevHpFallback);
 }
 
 export const INNER_FOCUS_CANONICAL_ABILITY_IDS: ReadonlySet<string> = new Set([
@@ -509,33 +657,40 @@ export function resolvePokemonMaxWillBound(
   prev: PokemonWithOptionalCachedMaxVitals,
   next: PokemonWithOptionalCachedMaxVitals,
 ): number {
-  if (isFiniteNumber(next.maxWill)) return Math.max(0, Math.trunc(next.maxWill));
-  if (isFiniteNumber(prev.maxWill)) return Math.max(0, Math.trunc(prev.maxWill));
   const rankCfg = findRankConfig(next.rank) ?? findRankConfig(prev.rank);
   const flatBonus = rankCfg?.flatStatBonus ?? 0;
-  const insight = sanitizeNonNegativeFiniteInt(
+  const insight = clampNonNegativeBoundedInt(
     next.attributes?.insight ?? prev.attributes?.insight ?? 0,
+    MAX_POKEMON_ATTRIBUTE,
+    0,
   );
-  const vitaminWillBonus = isFiniteNumber(next.vitaminWillBonus)
-    ? Math.trunc(next.vitaminWillBonus)
-    : 0;
+  const vitaminWillBonus = clampNonNegativeBoundedInt(
+    next.vitaminWillBonus,
+    MAX_POKEMON_VITAMIN_BONUS,
+    0,
+  );
   const abilityId = (next.volatileAbilityId || next.abilityId || '')
     .trim()
     .toLowerCase();
   const innerFocusWillBonus = INNER_FOCUS_ABILITY_IDS.has(abilityId) ? 1 : 0;
-  return Math.max(
-    0,
-    insight + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,
+  return Math.min(
+    MAX_POKEMON_WILL,
+    Math.max(
+      0,
+      insight + 3 + flatBonus + vitaminWillBonus + innerFocusWillBonus,
+    ),
   );
 }
 
 export function clampPokemonCombatVitals(
   prev: PokemonInstance,
   next: PokemonInstance,
+  options?: { includePrevHpFallback?: boolean },
 ): PokemonInstance {
   const maxHp = resolvePokemonMaxHpBound(
     prev as PokemonWithOptionalCachedMaxVitals,
     next as PokemonWithOptionalCachedMaxVitals,
+    options,
   );
   const maxWill = resolvePokemonMaxWillBound(
     prev as PokemonWithOptionalCachedMaxVitals,
@@ -1012,7 +1167,11 @@ export function normalizePendingReaction(
     defenderName: typeof r.defenderName === 'string' ? r.defenderName : '',
     moveId: typeof r.moveId === 'string' ? r.moveId : '',
     moveName: typeof r.moveName === 'string' ? r.moveName : '',
-    accuracySuccesses: sanitizeNonNegativeFiniteInt(r.accuracySuccesses),
+    accuracySuccesses: clampNonNegativeBoundedInt(
+      r.accuracySuccesses,
+      MAX_COMBAT_DAMAGE,
+      0,
+    ),
     isNeverMiss: Boolean(r.isNeverMiss),
     ...(typeof r.isZMove === 'boolean' ? { isZMove: r.isZMove } : {}),
     status:
@@ -1324,8 +1483,20 @@ export function normalizeRoomPlayerTrainerSheet(
   if (typeof raw.nature === 'string') {
     sheet.nature = raw.nature;
   }
-  if (isFiniteNumber(raw.currentHp)) sheet.currentHp = sanitizeNonNegativeFiniteInt(raw.currentHp);
-  if (isFiniteNumber(raw.currentWill)) sheet.currentWill = sanitizeNonNegativeFiniteInt(raw.currentWill);
+  if (isFiniteNumber(raw.currentHp)) {
+    sheet.currentHp = clampNonNegativeBoundedInt(
+      raw.currentHp,
+      MAX_POKEMON_HP,
+      0,
+    );
+  }
+  if (isFiniteNumber(raw.currentWill)) {
+    sheet.currentWill = clampNonNegativeBoundedInt(
+      raw.currentWill,
+      MAX_POKEMON_WILL,
+      0,
+    );
+  }
   if (Array.isArray(raw.statuses)) {
     sheet.statuses = sanitizeStatuses(raw.statuses);
   }
