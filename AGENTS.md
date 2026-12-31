@@ -34,7 +34,7 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
    ```bash
    npm run build
    ```
-   Runs `tsc -b && vite build && node scripts/check-eager-bundle.mjs`, enforcing the eager JS bundle gzip budgets (200 kB total, 75 kB per chunk; check `scripts/check-eager-bundle.mjs` for authoritative values) and ensuring lazy domain/Firebase chunks stay out of the eager entry bundle.
+   Runs `tsc -b && vite build && node scripts/check-eager-bundle.mjs`, enforcing the eager JS bundle gzip budgets (200 kB total, 75 kB per chunk; check `scripts/check-eager-bundle.mjs` for authoritative values), ensuring lazy domain/Firebase chunks stay out of the eager entry bundle, verifying `engine-shared-*.js` raw size (`<= 25 kB`) and combat-sentinel isolation, and checking lazy chunk static-import closures and non-combat chunk isolation (including `abilities-*` and combat engine detachment) even if `npm test` ran first on a clean checkout.
 
 > Tip: Run these commands sequentially locally (`npx tsc -b && npm run lint:ci && npm test && npm run build`) if your environment has limited CPU to avoid test timeouts from concurrent runs.
 
@@ -48,7 +48,7 @@ Run the exact four verification commands executed by `.github/workflows/ci.yml` 
 
 - `.github/workflows/firestore-rules.yml` runs Firestore Security Rules emulator tests (`scripts/test-firestore-rules.mjs`) when `firestore.rules` or related files change.
 - `.github/workflows/deploy.yml` is the single `push` pipeline for `main`, running `npm run lint:ci`, `npm run build` (including `tsc -b` and eager bundle budget checks), and `npm test` before deploying to GitHub Pages.
-- `.github/workflows/release.yml` triggers on tag pushes (`v*`, `beta-*`, `alpha-*`) to run tests, build the bundle, attest build provenance, and publish a GitHub Release.
+- `.github/workflows/release.yml` triggers on tag pushes (`v*`, `beta-*`, `alpha-*`) and manual `workflow_dispatch` runs to run `npm run lint:ci`, `npm run build` (before `npm test`, matching `.github/workflows/deploy.yml` so `dist/`-dependent tests execute), `npm test`, attest build provenance, and publish a GitHub Release.
 
 ## Project Guardrails
 

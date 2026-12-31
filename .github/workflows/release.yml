@@ -83,11 +83,11 @@ jobs:
       - name: Run linter
         run: npm run lint:ci
 
-      - name: Run engine tests
-        run: npm test
-
       - name: Build production bundle
         run: npm run build
+
+      - name: Run engine tests
+        run: npm test
 
       - name: Package release archive and checksums
         env:
