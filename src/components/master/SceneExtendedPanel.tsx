@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { memo, useState, type FormEvent } from 'react';
 import { formatLocalizedNumber, useI18n } from '../../i18n';
 import { D6SuccessIcon } from '../icons';
 import type { MasterTabCtx } from './useMasterTabController';
@@ -31,7 +31,7 @@ export type SceneExtendedPanelProps = Pick<
   | 'setExtTitle'
 >;
 
-export function SceneExtendedPanel({
+export const SceneExtendedPanel = memo(function SceneExtendedPanel({
   activeExtendedCheck,
   extCheckPanelOpen,
   extDescription,
@@ -563,4 +563,4 @@ export function SceneExtendedPanel({
       </section>
     </>
   );
-}
+});

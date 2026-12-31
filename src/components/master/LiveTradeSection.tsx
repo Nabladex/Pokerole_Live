@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import {
   formatLocalizedNumber,
   getLocalizedItemName,
@@ -82,7 +83,7 @@ export type LiveTradeSectionProps = Pick<
   | 'tradeToId'
 >;
 
-export function LiveTradeSection({
+export const LiveTradeSection = memo(function LiveTradeSection({
   appendRoomLog,
   data,
   isActionBusy,
@@ -458,4 +459,4 @@ export function LiveTradeSection({
       )}
     </>
   );
-}
+});

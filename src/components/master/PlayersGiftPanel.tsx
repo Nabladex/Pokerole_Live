@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { RANK_ORDER } from '../../engine';
 import {
   getLocalizedRankLabel,
@@ -36,7 +37,7 @@ export type PlayersGiftPanelProps = Pick<
   | 'team'
 >;
 
-export function PlayersGiftPanel({
+export const PlayersGiftPanel = memo(function PlayersGiftPanel({
   data,
   giftBusy,
   giftNickname,
@@ -258,4 +259,4 @@ export function PlayersGiftPanel({
                 </div>
     </section>
   );
-}
+});

@@ -35,6 +35,19 @@ import {
 
 export const MASTER_TOAST_AUTO_DISMISS_MS = 4500;
 
+const EMPTY_WILD_ROSTER: PokemonInstance[] = [];
+const EMPTY_NPC_ROSTER: NpcTrainer[] = [];
+const EMPTY_DAYCARE_BY_PLAYER: Record<string, string[]> = {};
+const EMPTY_ROOM_PARTICIPANTS: RoomPlayerEntry[] = [];
+
+function useStableCallback<Args extends unknown[], Result>(
+  fn: (...args: Args) => Result,
+): (...args: Args) => Result {
+  const fnRef = useRef(fn);
+  fnRef.current = fn;
+  return useCallback((...args: Args) => fnRef.current(...args), []);
+}
+
 interface PendingInspectorPokemonTarget {
   playerId: string;
   key: string;
@@ -312,8 +325,12 @@ export function useMasterTabController(data: GameData) {
     isLive ? useRoomStore.getState().roomDoc?.players : undefined;
   const getLiveParticipants = (): RoomPlayerEntry[] =>
     sortRoomParticipants(getLiveRoomPlayers());
-  const activeWildRoster = isLive ? (roomWildRoster ?? []) : wildRoster;
-  const activeNpcRoster = isLive ? (roomNpcRoster ?? []) : npcRoster;
+  const activeWildRoster = isLive
+    ? (roomWildRoster ?? EMPTY_WILD_ROSTER)
+    : wildRoster;
+  const activeNpcRoster = isLive
+    ? (roomNpcRoster ?? EMPTY_NPC_ROSTER)
+    : npcRoster;
   const activeMasterRequest: MasterActionRequest | null = isLive
     ? (roomMasterRequest ?? null)
     : localActiveMasterRequest;
@@ -351,7 +368,7 @@ export function useMasterTabController(data: GameData) {
   const liveDaycareByPlayer =
     daycareSelectionState.scopeKey === roomScopeKey
       ? daycareSelectionState.byPlayer
-      : {};
+      : EMPTY_DAYCARE_BY_PLAYER;
   const [pokeCenterIncludePcBox, setPokeCenterIncludePcBox] =
     useState<boolean>(true);
   const [pokeCenterRechargeKeyStone, setPokeCenterRechargeKeyStone] =
@@ -451,31 +468,34 @@ export function useMasterTabController(data: GameData) {
     data.items[0]?.id ?? 'poke-ball',
   );
   const tabIdPrefix = useId();
-  const handleTabListKeyDown = <T extends string>(
-    e: React.KeyboardEvent<HTMLButtonElement>,
-    group: string,
-    tabs: readonly T[],
-    current: T,
-    onSelect: (next: T) => void,
-  ) => {
-    const idx = tabs.indexOf(current);
-    if (idx < 0) return;
-    let nextIdx: number | null = null;
-    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
-    else if (e.key === 'ArrowLeft')
-      nextIdx = (idx - 1 + tabs.length) % tabs.length;
-    else if (e.key === 'Home') nextIdx = 0;
-    else if (e.key === 'End') nextIdx = tabs.length - 1;
-    if (nextIdx === null) return;
-    e.preventDefault();
-    const nextTab = tabs[nextIdx];
-    if (nextTab === undefined) return;
-    onSelect(nextTab);
-    const nextEl = document.getElementById(
-      `${tabIdPrefix}-${group}-tab-${nextTab}`,
-    );
-    nextEl?.focus();
-  };
+  const handleTabListKeyDown = useCallback(
+    <T extends string>(
+      e: React.KeyboardEvent<HTMLButtonElement>,
+      group: string,
+      tabs: readonly T[],
+      current: T,
+      onSelect: (next: T) => void,
+    ) => {
+      const idx = tabs.indexOf(current);
+      if (idx < 0) return;
+      let nextIdx: number | null = null;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft')
+        nextIdx = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabs.length - 1;
+      if (nextIdx === null) return;
+      e.preventDefault();
+      const nextTab = tabs[nextIdx];
+      if (nextTab === undefined) return;
+      onSelect(nextTab);
+      const nextEl = document.getElementById(
+        `${tabIdPrefix}-${group}-tab-${nextTab}`,
+      );
+      nextEl?.focus();
+    },
+    [tabIdPrefix],
+  );
   const [rewardItemQty, setRewardItemQty] = useState<number>(1);
   const [groupMoneyDraft, setGroupMoneyDraft] = useState<string>('500');
   const parsedGroupMoneyDelta = (() => {
@@ -688,11 +708,11 @@ export function useMasterTabController(data: GameData) {
   const [giftSourceLabel, setGiftSourceLabel] = useState<string>('');
   const [giftBusy, setGiftBusy] = useState<boolean>(false);
 
-  const toggleAccordion = (id: MasterAccordionId) => {
+  const toggleAccordion = useCallback((id: MasterAccordionId) => {
     setOpenAccordions((prev) => ({ ...prev, [id]: !prev[id] }));
-  };
+  }, []);
 
-  const expandAllAccordions = () => {
+  const expandAllAccordions = useCallback(() => {
     setOpenAccordions({
       scene: true,
       wild: true,
@@ -700,9 +720,9 @@ export function useMasterTabController(data: GameData) {
       toolkit: true,
       players: true,
     });
-  };
+  }, []);
 
-  const collapseAllAccordions = () => {
+  const collapseAllAccordions = useCallback(() => {
     setOpenAccordions({
       scene: false,
       wild: false,
@@ -710,7 +730,7 @@ export function useMasterTabController(data: GameData) {
       toolkit: false,
       players: false,
     });
-  };
+  }, []);
 
   const pendingMasterSection = useGameStore((s) => s.pendingMasterSection);
   const setPendingMasterSection = useGameStore(
@@ -804,7 +824,7 @@ export function useMasterTabController(data: GameData) {
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  const handleGenerate = async (e?: React.FormEvent) => {
+  const handleGenerate = useStableCallback(async (e?: React.FormEvent) => {
     e?.preventDefault();
     const coreSp = data.speciesMap[speciesId];
     if (!coreSp) {
@@ -829,9 +849,9 @@ export function useMasterTabController(data: GameData) {
       specialWildTag,
     });
     setSavedNotice(null);
-  };
+  });
 
-  const handleSaveWild = async (pokemon: PokemonInstance): Promise<boolean> => {
+  const handleSaveWild = useStableCallback(async (pokemon: PokemonInstance): Promise<boolean> => {
     const res = await runBusyAction(`wild-save:${pokemon.instanceId}`, async () => {
       if (isLive) {
         const ok = await addRoomWild(pokemon);
@@ -852,9 +872,9 @@ export function useMasterTabController(data: GameData) {
       return true;
     });
     return res ?? false;
-  };
+  });
 
-  const sendWildToArenaCore = async (
+  const sendWildToArenaCore = useStableCallback(async (
     pokemon: PokemonInstance,
     explicitNpcTrainerId?: string | null,
     wildBatchToSave?: readonly PokemonInstance[],
@@ -919,9 +939,9 @@ export function useMasterTabController(data: GameData) {
       });
     }
     return true;
-  };
+  });
 
-  const handleSendWildToArena = async (
+  const handleSendWildToArena = useStableCallback(async (
     pokemon: PokemonInstance,
     explicitNpcTrainerId?: string | null,
   ): Promise<boolean> => {
@@ -930,9 +950,9 @@ export function useMasterTabController(data: GameData) {
       async () => sendWildToArenaCore(pokemon, explicitNpcTrainerId),
     );
     return res ?? false;
-  };
+  });
 
-  const handleDeleteWild = async (instanceId: string) => {
+  const handleDeleteWild = useStableCallback(async (instanceId: string) => {
     await runBusyAction(`wild-del:${instanceId}`, async () => {
       if (isLive) {
         const ok = await removeRoomWild(instanceId);
@@ -946,7 +966,7 @@ export function useMasterTabController(data: GameData) {
         removeWildPokemon(instanceId);
       }
     });
-  };
+  });
 
   const previewSpeciesId = preview?.speciesId ?? null;
   const previewSpeciesDetails = useSpeciesDetails(previewSpeciesId);
@@ -975,7 +995,7 @@ export function useMasterTabController(data: GameData) {
       : resolveSpeciesWithDetails(coreSp);
   }, [preview, data.speciesMap, previewSpeciesDetails]);
 
-  const handleRerollPreviewMoves = async () => {
+  const handleRerollPreviewMoves = useStableCallback(async () => {
     if (!preview) return;
     const coreSp = data.speciesMap[preview.speciesId];
     if (!coreSp) return;
@@ -996,12 +1016,15 @@ export function useMasterTabController(data: GameData) {
         : prev,
     );
     setSavedNotice(null);
-  };
+  });
 
-  const previewDerived =
-    preview && previewSpecies
-      ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
-      : null;
+  const previewDerived = useMemo(
+    () =>
+      preview && previewSpecies
+        ? calculateDerivedStats(preview, previewSpecies, activeDefenseMode)
+        : null,
+    [preview, previewSpecies, activeDefenseMode],
+  );
 
   const {
     roomParticipants,
@@ -1030,7 +1053,7 @@ export function useMasterTabController(data: GameData) {
     [activeWildRoster],
   );
 
-  const saveWildBatch = async (
+  const saveWildBatch = useStableCallback(async (
     pokemons: readonly PokemonInstance[],
   ): Promise<boolean> => {
     const deduped: PokemonInstance[] = [];
@@ -1061,7 +1084,7 @@ export function useMasterTabController(data: GameData) {
       addWildPokemon(pkmn);
     }
     return true;
-  };
+  });
 
   const buildMasterCombatantsMap = (
     extraById?: Record<string, PokemonInstance>,
@@ -1217,7 +1240,7 @@ export function useMasterTabController(data: GameData) {
     };
   };
 
-  const deployMultiFormationToArena = async (params: {
+  const deployMultiFormationToArena = useStableCallback(async (params: {
     foePokemons: PokemonInstance[];
     battleFormat: BattleFormat;
     npcTrainerId?: string | null;
@@ -1403,9 +1426,9 @@ export function useMasterTabController(data: GameData) {
     showMasterToast(toastText ?? logText ?? defaultLog);
     setActiveTab('arena');
     return true;
-  };
+  });
 
-  const deployTwoAlliesToArena = async (): Promise<void> => {
+  const deployTwoAlliesToArena = useStableCallback(async (): Promise<void> => {
     await runBusyAction('deploy-two-allies', async () => {
       const combatantsById = buildMasterCombatantsMap();
       const allyEntries = resolveAutoAllyEntries(combatantsById, 2);
@@ -1454,7 +1477,7 @@ export function useMasterTabController(data: GameData) {
       }
       showMasterToast(`🤝 Alleati 2v2 schierati: ${names}!`);
     });
-  };
+  });
 
   const getLiveDefaultRewardTargets = (
     participants: RoomPlayerEntry[],
@@ -1471,24 +1494,24 @@ export function useMasterTabController(data: GameData) {
     );
   };
 
-  const toggleRewardTarget = (playerId: string) => {
+  const toggleRewardTarget = useStableCallback((playerId: string) => {
     const cur = getLiveEffectiveRewardTargetIds();
     const next = cur.includes(playerId)
       ? cur.filter((id) => id !== playerId)
       : [...cur, playerId];
     setSelectedRewardPlayerIds(next);
-  };
+  });
 
-  const toggleReqTarget = (playerId: string) => {
+  const toggleReqTarget = useStableCallback((playerId: string) => {
     setReqTargetMode('custom');
     setReqTargetIds((prev) =>
       prev.includes(playerId)
         ? prev.filter((id) => id !== playerId)
         : [...prev, playerId],
     );
-  };
+  });
 
-  const resolveReqTargets = (): MasterRequestTargets | null => {
+  const resolveReqTargets = useStableCallback((): MasterRequestTargets | null => {
     if (!isLive || reqTargetMode === 'all') return 'all';
     const participants = getLiveParticipants();
     const liveValidReqTargetIds = reqTargetIds.filter((id) =>
@@ -1502,9 +1525,9 @@ export function useMasterTabController(data: GameData) {
       return null;
     }
     return liveValidReqTargetIds;
-  };
+  });
 
-  const handleSendMasterRequest = async (input: MasterActionRequestInput) => {
+  const handleSendMasterRequest = useStableCallback(async (input: MasterActionRequestInput) => {
     await runBusyAction('master-req-send', async () => {
       if (isLive) {
         const ok = await sendRoomMasterRequest(input);
@@ -1526,9 +1549,9 @@ export function useMasterTabController(data: GameData) {
           : `${input.targetPlayerIds.length} giocator${input.targetPlayerIds.length === 1 ? 'e' : 'i'}`;
       showMasterToast(`📣 Richiesta inviata a ${targetLabel}.`);
     });
-  };
+  });
 
-  const handleClearMasterRequest = async () => {
+  const handleClearMasterRequest = useStableCallback(async () => {
     await runBusyAction('master-req-clear', async () => {
       if (isLive) {
         const ok = await clearRoomMasterRequest();
@@ -1544,7 +1567,7 @@ export function useMasterTabController(data: GameData) {
       }
       showMasterToast('Richiesta Master chiusa.');
     });
-  };
+  });
 
   const activeRequestTargetCount = activeMasterRequest
     ? activeMasterRequest.targetPlayerIds === 'all'
@@ -1554,7 +1577,7 @@ export function useMasterTabController(data: GameData) {
       : activeMasterRequest.targetPlayerIds.length
     : 0;
 
-  const handleExecuteGroupReward = async (reward: GroupRewardPayload) => {
+  const handleExecuteGroupReward = useStableCallback(async (reward: GroupRewardPayload) => {
     const parts: string[] = [];
     const mDelta = Math.trunc(reward.moneyDelta ?? 0);
     const tpDelta = Math.trunc(reward.tpDelta ?? 0);
@@ -1606,7 +1629,7 @@ export function useMasterTabController(data: GameData) {
         appendCombatLog('info', msg);
       }
     });
-  };
+  });
 
   const collectNarrativeRoster = () => {
     if (isLive) {
@@ -1627,7 +1650,7 @@ export function useMasterTabController(data: GameData) {
     }));
   };
 
-  const handleUpdateSceneClock = async (
+  const handleUpdateSceneClock = useStableCallback(async (
     nextClock: SceneClock,
     reminderEvent?: 'scene' | 'day',
     logPrefix?: string,
@@ -1714,9 +1737,9 @@ export function useMasterTabController(data: GameData) {
         else appendCombatLog('info', msg);
       }
     });
-  };
+  });
 
-  const handleAdvanceSceneAction = (
+  const handleAdvanceSceneAction = useStableCallback((
     action: 'next-scene' | 'toggle-time' | 'next-day',
   ) => {
     const { nextClock, dayChanged } = advanceSceneClock(
@@ -1732,7 +1755,7 @@ export function useMasterTabController(data: GameData) {
             : 'Cambio Fascia Oraria (solo orologio)'
           : 'Nuova Scena';
     void handleUpdateSceneClock(nextClock, dayChanged ? 'day' : 'scene', label);
-  };
+  });
 
   // --- Blocco 3.0-J: Handlers Campagna Master ---
   const getLiveEffectiveTickTargetIds = (): string[] => {
@@ -1743,15 +1766,15 @@ export function useMasterTabController(data: GameData) {
     );
   };
 
-  const toggleTickTarget = (playerId: string) => {
+  const toggleTickTarget = useStableCallback((playerId: string) => {
     const cur = getLiveEffectiveTickTargetIds();
     const next = cur.includes(playerId)
       ? cur.filter((id) => id !== playerId)
       : [...cur, playerId];
     setTickSelectedPlayerIds(next);
-  };
+  });
 
-  const toggleLiveDaycarePokemon = (playerId: string, instanceId: string) => {
+  const toggleLiveDaycarePokemon = useStableCallback((playerId: string, instanceId: string) => {
     setDaycareSelectionState((prev) => {
       const baseByPlayer =
         prev.scopeKey === roomScopeKey ? prev.byPlayer : {};
@@ -1767,17 +1790,17 @@ export function useMasterTabController(data: GameData) {
         },
       };
     });
-  };
+  });
 
-  const toggleLocalDaycarePokemon = (instanceId: string) => {
+  const toggleLocalDaycarePokemon = useStableCallback((instanceId: string) => {
     setLocalDaycareIds((prev) =>
       prev.includes(instanceId)
         ? prev.filter((id) => id !== instanceId)
         : [...prev, instanceId],
     );
-  };
+  });
 
-  const selectAllBoxForDaycare = () => {
+  const selectAllBoxForDaycare = useStableCallback(() => {
     if (isLive) {
       const liveParticipants = getLiveParticipants();
       const liveTickTargetIds = getLiveEffectiveTickTargetIds();
@@ -1793,17 +1816,17 @@ export function useMasterTabController(data: GameData) {
     } else {
       setLocalDaycareIds(localBox.map((pkmn) => pkmn.instanceId));
     }
-  };
+  });
 
-  const clearDaycareSelection = () => {
+  const clearDaycareSelection = useStableCallback(() => {
     if (isLive) {
       setDaycareSelectionState({ scopeKey: roomScopeKey, byPlayer: {} });
     } else {
       setLocalDaycareIds([]);
     }
-  };
+  });
 
-  const handleRunPokemonCenterGroupHeal = async (
+  const handleRunPokemonCenterGroupHeal = useStableCallback(async (
     overrideTargetIds?: string[],
   ) => {
     if (tickBusy) return;
@@ -1857,9 +1880,9 @@ export function useMasterTabController(data: GameData) {
         setTickBusy(false);
       }
     });
-  };
+  });
 
-  const handleExecuteGroupRest = async (mode: GroupRestMode) => {
+  const handleExecuteGroupRest = useStableCallback(async (mode: GroupRestMode) => {
     if (mode === 'pokecenter') {
       await handleRunPokemonCenterGroupHeal(getLiveEffectiveTickTargetIds());
       return;
@@ -1900,9 +1923,9 @@ export function useMasterTabController(data: GameData) {
         appendCombatLog('info', res.summaryText);
       }
     });
-  };
+  });
 
-  const handleRunManualNewDayTick = async () => {
+  const handleRunManualNewDayTick = useStableCallback(async () => {
     if (tickBusy) return;
     await runBusyAction('new-day-tick', async () => {
       const safeDays = Math.max(
@@ -1981,15 +2004,15 @@ export function useMasterTabController(data: GameData) {
         setTickBusy(false);
       }
     });
-  };
+  });
 
-  const handlePrimaryNewDayAction = async () => {
+  const handlePrimaryNewDayAction = useStableCallback(async () => {
     if (dayAdvanceMode === 'narrative') {
       handleAdvanceSceneAction('next-day');
       return;
     }
     await handleRunManualNewDayTick();
-  };
+  });
 
   const resolveAwardTargetIds = (): string[] => {
     if (!isLive) return [];
@@ -2008,7 +2031,7 @@ export function useMasterTabController(data: GameData) {
     return [resolvedTarget];
   };
 
-  const handleAwardBadge = async () => {
+  const handleAwardBadge = useStableCallback(async () => {
     const trimmed = badgeNameInput.trim();
     if (!trimmed) {
       showMasterToast(
@@ -2053,9 +2076,9 @@ export function useMasterTabController(data: GameData) {
         setBadgeNameInput('');
       }
     });
-  };
+  });
 
-  const handleAwardRibbon = async () => {
+  const handleAwardRibbon = useStableCallback(async () => {
     const trimmed = ribbonNameInput.trim();
     if (!trimmed) {
       showMasterToast(
@@ -2100,9 +2123,9 @@ export function useMasterTabController(data: GameData) {
         setRibbonNameInput('');
       }
     });
-  };
+  });
 
-  const handleAwardEgg = async () => {
+  const handleAwardEgg = useStableCallback(async () => {
     const label = eggLabelInput.trim() || 'Uovo Misterioso';
     const totalDays = Math.max(1, Math.min(99, Math.trunc(eggDaysInput) || 5));
     const speciesIdVal = eggSpeciesId.trim() || undefined;
@@ -2145,9 +2168,9 @@ export function useMasterTabController(data: GameData) {
         setEggDaysInput(5);
       }
     });
-  };
+  });
 
-  const handleStartExtendedCheck = async () => {
+  const handleStartExtendedCheck = useStableCallback(async () => {
     const title = extTitle.trim();
     if (!title) {
       showMasterToast('Inserisci un titolo per la Prova Estesa.', 'error');
@@ -2198,9 +2221,9 @@ export function useMasterTabController(data: GameData) {
       setExtSuggestedAttr('');
       setExtSuggestedSkill('');
     });
-  };
+  });
 
-  const handleAddExtendedCheckContribution = async (input: {
+  const handleAddExtendedCheckContribution = useStableCallback(async (input: {
     actorName?: string;
     successes: number;
     diceRolled?: number;
@@ -2273,9 +2296,9 @@ export function useMasterTabController(data: GameData) {
       }
     });
     return succeeded;
-  };
+  });
 
-  const handleAdvanceExtendedCheckRound = async () => {
+  const handleAdvanceExtendedCheckRound = useStableCallback(async () => {
     await runBusyAction('ext-round', async () => {
       if (isLive) {
         const next = await advanceRoomExtendedCheckRound();
@@ -2298,9 +2321,9 @@ export function useMasterTabController(data: GameData) {
         }
       }
     });
-  };
+  });
 
-  const handleCloseExtendedCheck = async (status: 'succeeded' | 'failed') => {
+  const handleCloseExtendedCheck = useStableCallback(async (status: 'succeeded' | 'failed') => {
     const label = status === 'succeeded' ? 'RIUSCITA ✅' : 'FALLITA ❌';
     await runBusyAction('ext-close', async () => {
       if (isLive) {
@@ -2323,9 +2346,9 @@ export function useMasterTabController(data: GameData) {
         }
       }
     });
-  };
+  });
 
-  const handleClearExtendedCheck = async () => {
+  const handleClearExtendedCheck = useStableCallback(async () => {
     await runBusyAction('ext-clear', async () => {
       if (isLive) {
         const ok = await clearRoomExtendedCheck();
@@ -2341,7 +2364,7 @@ export function useMasterTabController(data: GameData) {
       }
       showMasterToast('🏁 Prova Estesa rimossa.');
     });
-  };
+  });
 
   const effectivePinnedSummary =
     pinnedDraft ?? activeCampaignJournal.pinnedSummary;
@@ -2372,7 +2395,7 @@ export function useMasterTabController(data: GameData) {
     return true;
   };
 
-  const handleSavePinnedSummary = async () => {
+  const handleSavePinnedSummary = useStableCallback(async () => {
     await runBusyAction('journal-pinned', async () => {
       const ok = await persistCampaignJournal(
         {
@@ -2385,9 +2408,9 @@ export function useMasterTabController(data: GameData) {
         setPinnedDraft(null);
       }
     });
-  };
+  });
 
-  const handleAddObjective = async () => {
+  const handleAddObjective = useStableCallback(async () => {
     const text = newObjectiveText.trim();
     if (!text) return;
     await runBusyAction('journal-obj-add', async () => {
@@ -2407,9 +2430,9 @@ export function useMasterTabController(data: GameData) {
         setNewObjectiveText('');
       }
     });
-  };
+  });
 
-  const handleToggleObjective = async (objectiveId: string) => {
+  const handleToggleObjective = useStableCallback(async (objectiveId: string) => {
     await runBusyAction(`journal-obj-toggle:${objectiveId}`, async () => {
       const nextObjectives = activeCampaignJournal.objectives.map((o) =>
         o.id === objectiveId ? { ...o, completed: !o.completed } : o,
@@ -2419,9 +2442,9 @@ export function useMasterTabController(data: GameData) {
         objectives: nextObjectives,
       });
     });
-  };
+  });
 
-  const handleRemoveObjective = async (objectiveId: string) => {
+  const handleRemoveObjective = useStableCallback(async (objectiveId: string) => {
     await runBusyAction(`journal-obj-del:${objectiveId}`, async () => {
       const nextObjectives = activeCampaignJournal.objectives.filter(
         (o) => o.id !== objectiveId,
@@ -2431,9 +2454,9 @@ export function useMasterTabController(data: GameData) {
         objectives: nextObjectives,
       });
     });
-  };
+  });
 
-  const handleAddJournalEntry = async () => {
+  const handleAddJournalEntry = useStableCallback(async () => {
     const title = newEntryTitle.trim();
     const body = newEntryBody.trim();
     if (!title && !body) {
@@ -2463,9 +2486,9 @@ export function useMasterTabController(data: GameData) {
         setNewEntryBody('');
       }
     });
-  };
+  });
 
-  const handleUpdateJournalEntry = async (
+  const handleUpdateJournalEntry = useStableCallback(async (
     entryId: string,
     draft: {
       title: string;
@@ -2508,9 +2531,9 @@ export function useMasterTabController(data: GameData) {
       );
     });
     return Boolean(saved);
-  };
+  });
 
-  const handleRemoveJournalEntry = async (entryId: string) => {
+  const handleRemoveJournalEntry = useStableCallback(async (entryId: string) => {
     await runBusyAction(`journal-entry-del:${entryId}`, async () => {
       const nextEntries = activeCampaignJournal.entries.filter(
         (e) => e.id !== entryId,
@@ -2523,9 +2546,9 @@ export function useMasterTabController(data: GameData) {
         '📖 Voce rimossa dal Diario.',
       );
     });
-  };
+  });
 
-  const handleExportRoomSnapshot = async () => {
+  const handleExportRoomSnapshot = useStableCallback(async () => {
     if (!isLive || !roomCode || snapshotExporting) return;
     const scopeAtStart = liveScopeKey;
     setSnapshotExporting(true);
@@ -2576,9 +2599,9 @@ export function useMasterTabController(data: GameData) {
     } finally {
       setSnapshotExporting(false);
     }
-  };
+  });
 
-  const handleSelectSnapshotFile = (
+  const handleSelectSnapshotFile = useStableCallback((
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
@@ -2614,9 +2637,9 @@ export function useMasterTabController(data: GameData) {
       );
     };
     reader.readAsText(file);
-  };
+  });
 
-  const handleConfirmRestoreSnapshot = async () => {
+  const handleConfirmRestoreSnapshot = useStableCallback(async () => {
     if (!pendingSnapshot || snapshotRestoring) return;
     const scopeAtStart = liveScopeKey;
     setSnapshotRestoring(true);
@@ -2639,23 +2662,22 @@ export function useMasterTabController(data: GameData) {
     } finally {
       setSnapshotRestoring(false);
     }
-  };
+  });
 
-  const localRankEval = evaluateTrainerRankPromotion(
-    localTrainer,
-    team,
-    localBox,
+  const localRankEval = useMemo(
+    () => evaluateTrainerRankPromotion(localTrainer, team, localBox),
+    [localTrainer, team, localBox],
   );
 
-  const openHelpDialog = (tab: 'cheatsheet' | 'guide') => {
+  const openHelpDialog = useCallback((tab: 'cheatsheet' | 'guide') => {
     window.dispatchEvent(
       new CustomEvent<HelpOpenEventDetail>(HELP_OPEN_EVENT, {
         detail: { tab, guideRole: 'master' },
       }),
     );
-  };
+  }, []);
 
-  const handleToggleLockPokedex = async () => {
+  const handleToggleLockPokedex = useStableCallback(async () => {
     await runBusyAction('toggle-pokedex-lock', async () => {
       const nextLocked = !lockManualPokedexAdd;
       if (isLive) {
@@ -2678,9 +2700,11 @@ export function useMasterTabController(data: GameData) {
           : '🔓 Aggiunta manuale dal Pokédex nuovamente consentita ai Giocatori.',
       );
     });
-  };
+  });
 
-  const liveGiftCandidates = isLive ? roomParticipants : [];
+  const liveGiftCandidates = isLive
+    ? roomParticipants
+    : EMPTY_ROOM_PARTICIPANTS;
 
   const resolvedGiftTargetPlayer = isLive
     ? (liveGiftCandidates.find((p) => p.playerId === giftTargetPlayerId) ??
@@ -2694,7 +2718,7 @@ export function useMasterTabController(data: GameData) {
     : team.length;
   const giftWillGoToPc = giftTargetTeamLength >= 6;
 
-  const handleGiftPokemon = async () => {
+  const handleGiftPokemon = useStableCallback(async () => {
     const coreSp = data.speciesMap[giftSpeciesId];
     if (!coreSp || giftBusy) return;
     setGiftBusy(true);
@@ -2759,9 +2783,9 @@ export function useMasterTabController(data: GameData) {
     } finally {
       setGiftBusy(false);
     }
-  };
+  });
 
-  const handleStartEditNpc = (
+  const handleStartEditNpc = useStableCallback((
     npc: NpcTrainer,
     options?: { focusAdder?: boolean },
   ) => {
@@ -2776,9 +2800,9 @@ export function useMasterTabController(data: GameData) {
     if (options?.focusAdder) {
       setNpcInlineAdderFocusNonce((n) => n + 1);
     }
-  };
+  });
 
-  const handleResetNpcEditor = () => {
+  const handleResetNpcEditor = useStableCallback(() => {
     setEditingNpcId(null);
     setNpcName('');
     setNpcAvatarUrl('');
@@ -2786,9 +2810,9 @@ export function useMasterTabController(data: GameData) {
     setNpcRank('standard');
     setNpcNotes('');
     setNpcDraftTeam([]);
-  };
+  });
 
-  const handleAddNpcInlinePokemon = async (params: {
+  const handleAddNpcInlinePokemon = useStableCallback(async (params: {
     speciesId: string;
     rank: RankId;
     archetype: WildArchetype;
@@ -2831,9 +2855,9 @@ export function useMasterTabController(data: GameData) {
       return true;
     });
     return Boolean(added);
-  };
+  });
 
-  const handleSaveNpcEditor = async () => {
+  const handleSaveNpcEditor = useStableCallback(async () => {
     const name = npcName.trim() || 'Allenatore PNG';
     const title = npcTitle.trim() || 'PNG';
     const teamToSave: PokemonInstance[] = npcDraftTeam.slice(0, 6);
@@ -2875,7 +2899,7 @@ export function useMasterTabController(data: GameData) {
       handleResetNpcEditor();
       setNpcSubTab('roster');
     });
-  };
+  });
 
   return {
     setAccordionRef,

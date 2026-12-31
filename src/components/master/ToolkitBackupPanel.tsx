@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import { Download, HardDrive, Upload } from 'lucide-react';
 import { formatLocalizedDate, useI18n, type AppLanguage } from '../../i18n';
 import { FileUploadButton } from '../ui/FileUploadButton';
@@ -34,7 +35,7 @@ export type ToolkitBackupPanelProps = Pick<
   | 'snapshotStatusMsg'
 >;
 
-export function ToolkitBackupPanel({
+export const ToolkitBackupPanel = memo(function ToolkitBackupPanel({
   handleConfirmRestoreSnapshot,
   handleExportRoomSnapshot,
   handleSelectSnapshotFile,
@@ -225,4 +226,4 @@ export function ToolkitBackupPanel({
       </section>
     </>
   );
-}
+});
