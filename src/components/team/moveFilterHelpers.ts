@@ -3,6 +3,12 @@ import {
   getLearnsetMoveTpCost,
   getRankIndex,
 } from '../../engine';
+import {
+  getEnDataOverlay,
+  getLocalizedMoveEffect,
+  getLocalizedMoveName,
+  type GameDataEnOverlay,
+} from '../../i18n';
 import type {
   MoveCategory,
   MoveData,
@@ -16,7 +22,9 @@ export type MoveFilterMode = 'species' | 'all';
 export interface MoveSearchIndexEntry {
   nameItLower: string;
   nameLower: string;
+  nameEnLower: string;
   effectItLower: string;
+  effectEnLower: string;
 }
 
 export interface MoveBaseEntry {
@@ -49,20 +57,26 @@ export interface FilterMoveBaseEntriesParams {
   moveRankFilter: RankId | '';
 }
 
-function createMoveSearchEntry(move: MoveData): MoveSearchIndexEntry {
+function createMoveSearchEntry(
+  move: MoveData,
+  overlay: GameDataEnOverlay = getEnDataOverlay(),
+): MoveSearchIndexEntry {
   return {
     nameItLower: (move.nameIt ?? '').toLowerCase(),
     nameLower: (move.name ?? '').toLowerCase(),
+    nameEnLower: getLocalizedMoveName(move, 'en', overlay).toLowerCase(),
     effectItLower: (move.effectIt ?? '').toLowerCase(),
+    effectEnLower: getLocalizedMoveEffect(move, 'en', overlay).toLowerCase(),
   };
 }
 
 export function buildMoveSearchIndex(
   moves: readonly MoveData[],
+  overlay: GameDataEnOverlay = getEnDataOverlay(),
 ): Map<string, MoveSearchIndexEntry> {
   const index = new Map<string, MoveSearchIndexEntry>();
   for (const move of moves) {
-    index.set(move.id, createMoveSearchEntry(move));
+    index.set(move.id, createMoveSearchEntry(move, overlay));
   }
   return index;
 }
@@ -188,11 +202,19 @@ export function filterMoveBaseEntries(
     }
     if (hasRankFilter && entry.rank !== moveRankFilter) return false;
     if (q) {
-      const { nameItLower, nameLower, effectItLower } = entry.search;
+      const {
+        nameItLower,
+        nameLower,
+        nameEnLower,
+        effectItLower,
+        effectEnLower,
+      } = entry.search;
       if (
         !nameItLower.includes(q) &&
         !nameLower.includes(q) &&
-        !effectItLower.includes(q)
+        !nameEnLower.includes(q) &&
+        !effectItLower.includes(q) &&
+        !effectEnLower.includes(q)
       ) {
         return false;
       }

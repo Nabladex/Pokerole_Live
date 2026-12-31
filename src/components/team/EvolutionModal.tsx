@@ -1,7 +1,16 @@
+import { useMemo } from 'react';
 import { Sparkles, X } from 'lucide-react';
-import { RANK_CONFIGS, getInventoryCount } from '../../engine';
+import { getInventoryCount } from '../../engine';
 import type { GameData } from '../../hooks/useGameData';
-import { getItalianFallbackLangProps, getLanguage } from '../../i18n';
+import {
+  getEnDataOverlay,
+  getItalianFallbackLangProps,
+  getLocalizedItemName,
+  getLocalizedRankLabel,
+  getLocalizedSpeciesEvolutionInfo,
+  getLocalizedSpeciesName,
+  useI18n,
+} from '../../i18n';
 import { RankIcon } from '../icons';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { CheckboxField } from '../ui/CheckboxField';
@@ -16,7 +25,13 @@ interface EvolutionModalProps {
 }
 
 export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
-  const italianFallbackLangProps = getItalianFallbackLangProps(getLanguage());
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
+  // Temporarily retained until src/i18n/unlocalizedLang.test.tsx is updated in a follow-up cleanup PR.
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     evolutionCandidates,
     evolutionItemStatus,
@@ -55,6 +70,194 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
     busy: evolveBusy,
   });
 
+  const matchedItemName = useMemo(() => {
+    if (!evolutionItemStatus) return null;
+    if (evolutionItemStatus.matchedItemId) {
+      const item = data.itemsMap[evolutionItemStatus.matchedItemId];
+      if (item) {
+        return getLocalizedItemName(item, lang, enOverlay);
+      }
+    }
+    return (
+      evolutionItemStatus.matchedItemNameIt ??
+      evolutionItemStatus.matchedItemId ??
+      null
+    );
+  }, [data.itemsMap, enOverlay, evolutionItemStatus, lang]);
+
+  const requiredItemName = useMemo(() => {
+    if (!evolutionItemStatus) return null;
+    const requiredItemId = evolutionItemStatus.requirement.requiredItemId;
+    if (requiredItemId) {
+      const item = data.itemsMap[requiredItemId];
+      if (item) {
+        return getLocalizedItemName(item, lang, enOverlay);
+      }
+    }
+    return (
+      evolutionItemStatus.requirement.requiredItemNameIt ??
+      requiredItemId ??
+      null
+    );
+  }, [data.itemsMap, enOverlay, evolutionItemStatus, lang]);
+
+  const evolutionSummaryText = useMemo(() => {
+    if (!selectedEvolutionReadiness || !selectedPokemon || !selectedSpecies) {
+      return '';
+    }
+    if (lang === 'it') {
+      return selectedEvolutionReadiness.summaryIt;
+    }
+    if (!selectedEvolutionReadiness.isReady) {
+      return (
+        getLocalizedSpeciesEvolutionInfo(selectedSpecies, lang, enOverlay) ||
+        t('team.progression.checkEvolutionRequirements')
+      );
+    }
+
+    const pokemonName = selectedPokemon.nickname;
+    const readyOptions = selectedEvolutionReadiness.readyOptions ?? [];
+    const readyTargets = readyOptions
+      .map((opt) => getLocalizedSpeciesName(opt.targetSpecies, lang, enOverlay))
+      .join(', ');
+    const stoneId =
+      selectedEvolutionReadiness.requiredStoneItemId ??
+      readyOptions.find((opt) => opt.requiredStoneItemId)
+        ?.requiredStoneItemId ??
+      null;
+    const triggerKind = selectedEvolutionReadiness.triggerKind;
+
+    if (triggerKind === 'stone' || (!triggerKind && stoneId)) {
+      if (readyOptions.length > 1 && readyTargets) {
+        return t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        });
+      }
+      if (stoneId) {
+        const stoneItem = data.itemsMap[stoneId];
+        const stoneName = stoneItem
+          ? getLocalizedItemName(stoneItem, lang, enOverlay)
+          : stoneId;
+        return t('team.editor.evoSummaryStone', {
+          pokemon: pokemonName,
+          stone: stoneName,
+        });
+      }
+      return readyTargets
+        ? t('team.editor.evoSummaryReadyTargets', {
+            pokemon: pokemonName,
+            targets: readyTargets,
+          })
+        : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'happiness') {
+      if (readyOptions.length > 1 && readyTargets) {
+        return t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        });
+      }
+      if (
+        selectedEvolutionReadiness.requiredHappiness !== null &&
+        selectedEvolutionReadiness.requiredHappiness !== undefined
+      ) {
+        return t('team.editor.evoSummaryHappiness', {
+          pokemon: pokemonName,
+          current: selectedPokemon.happiness,
+          required: selectedEvolutionReadiness.requiredHappiness,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'loyalty') {
+      if (
+        selectedEvolutionReadiness.requiredLoyalty !== null &&
+        selectedEvolutionReadiness.requiredLoyalty !== undefined
+      ) {
+        return t('team.editor.evoSummaryLoyalty', {
+          pokemon: pokemonName,
+          current: selectedPokemon.loyalty,
+          required: selectedEvolutionReadiness.requiredLoyalty,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'rank-or-tp') {
+      const reqTp = selectedEvolutionReadiness.requiredTp ?? 0;
+      if (reqTp > 0 && selectedPokemon.trainingPoints >= reqTp) {
+        return t('team.editor.evoSummaryTp', {
+          pokemon: pokemonName,
+          current: selectedPokemon.trainingPoints,
+          required: reqTp,
+        });
+      }
+      if (selectedEvolutionReadiness.requiredRank) {
+        return t('team.editor.evoSummaryRank', {
+          pokemon: pokemonName,
+          currentRank: getLocalizedRankLabel(selectedPokemon.rank, lang),
+          requiredRank: getLocalizedRankLabel(
+            selectedEvolutionReadiness.requiredRank,
+            lang,
+          ),
+        });
+      }
+      if (reqTp > 0) {
+        return t('team.editor.evoSummaryTpOverride', {
+          pokemon: pokemonName,
+          current: selectedPokemon.trainingPoints,
+          required: reqTp,
+        });
+      }
+      return t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'trade') {
+      return t('team.editor.evoSummaryTrade', { pokemon: pokemonName });
+    }
+
+    if (triggerKind === 'special') {
+      const isBeauty =
+        selectedSpecies.id.toLowerCase() === 'feebas' ||
+        readyOptions.some((opt) => opt.targetSpecies.id === 'milotic');
+      if (isBeauty) {
+        const currentBeauty = Number.isFinite(
+          selectedPokemon.socialAttributes?.beauty,
+        )
+          ? selectedPokemon.socialAttributes.beauty
+          : 1;
+        return t('team.editor.evoSummaryBeauty', {
+          pokemon: pokemonName,
+          current: currentBeauty,
+        });
+      }
+      return readyTargets
+        ? t('team.editor.evoSummaryReadyTargets', {
+            pokemon: pokemonName,
+            targets: readyTargets,
+          })
+        : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+    }
+
+    return readyTargets
+      ? t('team.editor.evoSummaryReadyTargets', {
+          pokemon: pokemonName,
+          targets: readyTargets,
+        })
+      : t('team.editor.evoSummaryGeneric', { pokemon: pokemonName });
+  }, [
+    data.itemsMap,
+    enOverlay,
+    lang,
+    selectedEvolutionReadiness,
+    selectedPokemon,
+    selectedSpecies,
+    t,
+  ]);
+
   return (
     <>
       {/* Evolution Modal */}
@@ -80,14 +283,16 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   id={evolveTitleId}
                   className="font-display text-base font-bold text-[var(--pr-text)]"
                 >
-                  Evolvi {selectedPokemon.nickname}
+                  {t('team.evolutionModal.title', {
+                    name: selectedPokemon.nickname,
+                  })}
                 </h2>
               </div>
               <button
                 type="button"
                 disabled={evolveBusy}
                 onClick={requestCloseEvolveModal}
-                aria-label="Chiudi modale evoluzione"
+                aria-label={t('team.evolutionModal.closeAria')}
                 className="pr-btn-secondary h-8 w-8 p-0 disabled:opacity-50"
               >
                 <X className="h-4 w-4" aria-hidden="true" />
@@ -97,8 +302,15 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
             <div className="space-y-4 p-5">
             <div className="pr-panel-inset flex flex-wrap items-center justify-between gap-2 p-3 text-xs text-[var(--pr-text-muted)]">
               <span>
-                <strong className="text-[var(--pr-text)]">Info Pokédex:</strong>{' '}
-                {selectedSpecies.evolutionInfoIt} • PA attuali:{' '}
+                <strong className="text-[var(--pr-text)]">
+                  {t('team.evolutionModal.pokedexInfoLabel')}
+                </strong>{' '}
+                {getLocalizedSpeciesEvolutionInfo(
+                  selectedSpecies,
+                  lang,
+                  enOverlay,
+                )}{' '}
+                • {t('team.evolutionModal.currentTpLabel')}{' '}
                 <strong className="font-mono-num text-[var(--pr-accent-gold)]">
                   {selectedPokemon.trainingPoints}
                 </strong>
@@ -106,7 +318,10 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
               <span className="inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
                 <RankIcon rank={selectedPokemon.rank} size={13} />
                 <span>
-                  {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt}
+                  {getLocalizedRankLabel(
+                    selectedPokemon.rank ?? 'starter',
+                    lang,
+                  )}
                 </span>
               </span>
             </div>
@@ -128,26 +343,29 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     {evolutionItemStatus.requirement.isTradeEvolution && (
                       <span className="rounded-full border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-2 py-0.5 text-[11px] font-bold text-[var(--pr-accent-violet-text)]">
-                        🔄 Evoluzione da Scambio
+                        🔄 {t('team.evolutionModal.tradeEvolutionBadge')}
                       </span>
                     )}
-                    {evolutionItemStatus.consumeHeldItem &&
-                      evolutionItemStatus.matchedItemNameIt && (
-                        <span className="font-semibold text-[var(--pr-accent-emerald-text)]">
-                          ✅ Equipaggiato: {evolutionItemStatus.matchedItemNameIt}
-                        </span>
-                      )}
+                    {evolutionItemStatus.consumeHeldItem && matchedItemName && (
+                      <span className="font-semibold text-[var(--pr-accent-emerald-text)]">
+                        ✅{' '}
+                        {t('team.evolutionModal.equippedItem', {
+                          item: matchedItemName,
+                        })}
+                      </span>
+                    )}
                     {!evolutionItemStatus.consumeHeldItem &&
                       evolutionItemStatus.consumeInventoryItemId &&
-                      evolutionItemStatus.matchedItemNameIt && (
+                      matchedItemName && (
                         <span className="font-semibold text-[var(--pr-accent-sky-text)]">
-                          🎒 Nello Zaino: {evolutionItemStatus.matchedItemNameIt}{' '}
-                          (×
-                          {getInventoryCount(
-                            normalizedTrainer,
-                            evolutionItemStatus.consumeInventoryItemId,
-                          )}
-                          )
+                          🎒{' '}
+                          {t('team.evolutionModal.inBagItem', {
+                            item: matchedItemName,
+                            count: getInventoryCount(
+                              normalizedTrainer,
+                              evolutionItemStatus.consumeInventoryItemId,
+                            ),
+                          })}
                         </span>
                       )}
                   </div>
@@ -160,7 +378,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                       accentClassName="accent-[var(--pr-accent-emerald)]"
                       className="text-[var(--pr-text)]"
                     >
-                      <span>Consuma strumento tenuto all&apos;evoluzione</span>
+                      <span>{t('team.evolutionModal.consumeHeldItem')}</span>
                     </CheckboxField>
                   )}
 
@@ -175,15 +393,17 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                         accentClassName="accent-[var(--pr-accent-sky)]"
                         className="text-[var(--pr-text)]"
                       >
-                        <span>Consuma ×1 dallo Zaino all&apos;evoluzione</span>
+                        <span>{t('team.evolutionModal.consumeBagItem')}</span>
                       </CheckboxField>
                     )}
 
                   {evolutionItemStatus.warning && (
                     <p className="text-[var(--pr-accent-gold-text)]">
                       ⚠️{' '}
-                      {evolutionItemStatus.requirement.requiredItemNameIt
-                        ? `${evolutionItemStatus.requirement.requiredItemNameIt} non trovato su Pokémon o Zaino — puoi comunque evolvere per scelta narrativa / scambio Master`
+                      {requiredItemName
+                        ? t('team.evolutionModal.missingItemNotice', {
+                            item: requiredItemName,
+                          })
                         : evolutionItemStatus.warning}
                     </p>
                   )}
@@ -201,11 +421,11 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 <div className="flex items-center justify-between gap-2">
                   <span className={`font-bold ${selectedEvolutionReadiness.isReady ? 'text-[var(--pr-accent-violet-text)]' : 'text-[var(--pr-text)]'}`}>
                     {selectedEvolutionReadiness.isReady
-                      ? '✨ Pronto ad evolversi'
-                      : 'Stato Evoluzione'}
+                      ? `✨ ${t('team.evolutionModal.readyHeading')}`
+                      : t('team.evolutionModal.statusHeading')}
                   </span>
                 </div>
-                <p>{selectedEvolutionReadiness.summaryIt}</p>
+                <p>{evolutionSummaryText}</p>
                 {selectedEvolutionReadiness.readyOptions.some(
                   (opt) =>
                     Boolean(opt.requiredStoneItemId) &&
@@ -234,8 +454,15 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                       )
                       .map((opt) => {
                         const stoneId = opt.requiredStoneItemId!;
-                        const stoneName =
-                          data.itemsMap[stoneId]?.nameIt ?? stoneId;
+                        const stoneItem = data.itemsMap[stoneId];
+                        const stoneName = stoneItem
+                          ? getLocalizedItemName(stoneItem, lang, enOverlay)
+                          : stoneId;
+                        const targetSpeciesName = getLocalizedSpeciesName(
+                          opt.targetSpecies,
+                          lang,
+                          enOverlay,
+                        );
                         const isHeldStone =
                           normalizeEvolutionItemKey(
                             selectedPokemon.heldItem,
@@ -259,9 +486,16 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                           >
                             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>
-                              Usa {stoneName} → Evolvi in{' '}
-                              {opt.targetSpecies.name}{' '}
-                              {isHeldStone ? '(Tenuto)' : `(×${qty})`}
+                              {isHeldStone
+                                ? t('team.evolutionModal.useStoneHeld', {
+                                    stone: stoneName,
+                                    species: targetSpeciesName,
+                                  })
+                                : t('team.evolutionModal.useStoneBag', {
+                                    stone: stoneName,
+                                    species: targetSpeciesName,
+                                    count: qty,
+                                  })}
                             </span>
                           </button>
                         );
@@ -274,7 +508,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
             {evolutionCandidates.length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-xs font-semibold text-[var(--pr-text-muted)]">
-                  Evoluzioni suggerite:
+                  {t('team.evolutionModal.suggestedEvolutions')}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {evolutionCandidates.map((cand) => (
@@ -288,7 +522,9 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                           : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
                       }`}
                     >
-                      <span>{cand.name}</span>
+                      <span>
+                        {getLocalizedSpeciesName(cand, lang, enOverlay)}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -301,7 +537,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
               selectedSpeciesId={evolveTargetId || selectedSpecies.id}
               onSelect={(sp) => handleSelectEvolveTarget(sp.id)}
               idPrefix="evolve-species"
-              label="Specie evoluta (cerca nel Pokédex)"
+              label={t('team.evolutionModal.targetSpeciesLabel')}
             />
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -310,7 +546,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   htmlFor="evolve-tp-cost"
                   className="mb-1 block text-xs font-medium text-[var(--pr-text-muted)]"
                 >
-                  Costo PA (Rapido 10 / Medio 30 / Lento 50 / Narrativo 0)
+                  {t('team.evolutionModal.tpCostLabel')}
                 </label>
                 <input
                   id="evolve-tp-cost"
@@ -341,7 +577,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                   onChange={(e) => setEvolveFreeRetrain(e.target.checked)}
                   className="h-4 w-4 rounded accent-[var(--pr-accent-violet)]"
                 />
-                <span>Riallenamento gratuito all&apos;evoluzione (pag. 116)</span>
+                <span>{t('team.evolutionModal.freeRetrainLabel')}</span>
               </label>
             </div>
 
@@ -353,7 +589,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 <button
                   type="button"
                   onClick={() => setEvolveError(null)}
-                  aria-label="Chiudi errore evoluzione"
+                  aria-label={t('team.evolutionModal.closeErrorAria')}
                   className="pr-btn-compact shrink-0 rounded p-0.5 text-[var(--pr-accent-crimson-text)] hover:bg-[var(--pr-accent-crimson)]/20"
                 >
                   <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -370,7 +606,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 onClick={requestCloseEvolveModal}
                 className="pr-btn-secondary text-xs disabled:opacity-50"
               >
-                Annulla
+                {t('team.evolutionModal.cancel')}
               </button>
               <button
                 type="submit"
@@ -383,7 +619,7 @@ export function EvolutionModal({ ctx, data }: EvolutionModalProps) {
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-4 py-2 text-xs font-bold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
               >
                 <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Conferma Evoluzione</span>
+                <span>{t('team.evolutionModal.confirm')}</span>
               </button>
             </div>
             </div>

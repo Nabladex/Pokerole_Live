@@ -1,11 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useItalianFallbackLangProps } from '../../i18n';
+import {
+  getEnDataOverlay,
+  getItalianFallbackLangProps,
+  getLocalizedMoveCategoryLabel,
+  getLocalizedMoveEffect,
+  getLocalizedMoveName,
+  getLocalizedRankLabel,
+  getLocalizedTypeLabel,
+  useI18n,
+} from '../../i18n';
 import { CheckboxField } from '../ui/CheckboxField';
 import { StatusMessage } from '../ui/StatusMessage';
 import { useModalDialog } from '../ui/useModalDialog';
 import { ArrowLeftRight, RotateCcw, Search, X } from 'lucide-react';
 import {
-  RANK_CONFIGS,
   RANK_ORDER,
   canOvercomeLimits,
   getLearnsetMoveTpCost,
@@ -41,7 +49,13 @@ interface PendingSwapState {
 }
 
 export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { lang, dataOverlayVersion, t } = useI18n();
+  const enOverlay = useMemo(() => {
+    void dataOverlayVersion;
+    return getEnDataOverlay();
+  }, [dataOverlayVersion]);
+  // Temporarily retained until src/i18n/unlocalizedLang.test.tsx is updated in a follow-up cleanup PR.
+  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
   const {
     derived,
     effectiveMasterMoveOverride,
@@ -108,7 +122,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
 
   const [detailsErrorState, setDetailsErrorState] = useState<{
     key: string;
-    message: string;
+    message: string | null;
   } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
   const [pendingSwap, setPendingSwap] = useState<PendingSwapState | null>(null);
@@ -192,7 +206,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
   };
   const detailsError =
     detailsErrorState?.key === requiredSpeciesKey
-      ? detailsErrorState.message
+      ? (detailsErrorState.message ?? t('team.movesModal.loadLearnsetError'))
       : null;
   const detailsLoading =
     movesModalOpen &&
@@ -215,10 +229,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
         if (!active) return;
         setDetailsErrorState({
           key: requiredSpeciesKey,
-          message:
-            err instanceof Error
-              ? err.message
-              : 'Impossibile caricare il learnset della specie.',
+          message: err instanceof Error ? err.message : null,
         });
       });
     return () => {
@@ -243,22 +254,28 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
         <div className="pr-sheet-header px-5 py-4">
           <div>
             <h2 id={movesTitleId} className="font-display text-lg font-bold text-[var(--pr-text)]">
-              Mosse Apprendibili — {selectedPokemon?.nickname}
+              {t('team.movesModal.title', {
+                name: selectedPokemon?.nickname ?? '',
+              })}
             </h2>
             {selectedPokemon && derived && (
               <p className="font-mono-num text-xs font-normal text-[var(--pr-text-muted)]">
-                Selezionate: {(selectedPokemon.knownMoveIds ?? []).length} /{' '}
-                {derived.maxKnownMoves} (Rango{' '}
-                {(RANK_CONFIGS[selectedPokemon.rank] ?? RANK_CONFIGS.starter).nameIt})
-                {' · '}
-                {selectedPokemon.trainingPoints} PA
+                {t('team.movesModal.selectedSummary', {
+                  count: (selectedPokemon.knownMoveIds ?? []).length,
+                  max: derived.maxKnownMoves,
+                  rank: getLocalizedRankLabel(
+                    selectedPokemon.rank ?? 'starter',
+                    lang,
+                  ),
+                  tp: selectedPokemon.trainingPoints,
+                })}
               </p>
             )}
           </div>
           <button
             type="button"
             onClick={requestCloseMovesModal}
-            aria-label="Chiudi gestione mosse"
+            aria-label={t('team.movesModal.closeAria')}
             className="pr-btn-secondary h-8 w-8 p-0"
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -269,7 +286,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
           <div className="space-y-3 p-5">
             {detailsLoading && (
               <p className="rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-3 py-2 text-xs text-[var(--pr-text-muted)]">
-                Caricamento learnset della specie...
+                {t('team.movesModal.loadingLearnset')}
               </p>
             )}
             <StatusMessage
@@ -285,7 +302,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                   }}
                   className="pr-btn-secondary shrink-0 px-2.5 py-1 text-[11px]"
                 >
-                  Riprova
+                  {t('team.movesModal.retry')}
                 </button>
               }
             >
@@ -296,7 +313,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div
                   role="group"
-                  aria-label="Modalità elenco mosse"
+                  aria-label={t('team.movesModal.modeGroupAria')}
                   className="inline-flex rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] p-0.5"
                 >
                   <button
@@ -312,7 +329,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Lista Specie ({speciesMoveCount})
+                    {t('team.movesModal.modeSpecies', {
+                      count: speciesMoveCount,
+                    })}
                   </button>
                   <button
                     type="button"
@@ -328,13 +347,20 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                         : 'text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]'
                     }`}
                   >
-                    Tutte le Mosse / MT ({data.moves.length})
+                    {t('team.movesModal.modeAll', {
+                      count: data.moves.length,
+                    })}
                   </button>
                 </div>
 
                 <span className="font-mono-num text-xs font-medium text-[var(--pr-text-muted)]">
-                  {filteredMoves.length}{' '}
-                  {filteredMoves.length === 1 ? 'mossa' : 'mosse'}
+                  {filteredMoves.length === 1
+                    ? t('team.movesModal.countOne', {
+                        count: filteredMoves.length,
+                      })
+                    : t('team.movesModal.countMany', {
+                        count: filteredMoves.length,
+                      })}
                 </span>
               </div>
 
@@ -345,15 +371,13 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                   accentClassName="accent-[var(--pr-accent-gold)]"
                   className="text-xs text-[var(--pr-accent-gold-text)]"
                 >
-                  <span>
-                    Override Master (ignora limiti PA, learnset e numero massimo mosse con avviso morbido)
-                  </span>
+                  <span>{t('team.movesModal.masterOverride')}</span>
                 </CheckboxField>
               )}
 
               <div className="relative">
                 <label htmlFor={moveSearchId} className="sr-only">
-                  Cerca mossa
+                  {t('team.movesModal.searchLabel')}
                 </label>
                 <Search
                   className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--pr-text-muted)]"
@@ -367,7 +391,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     setMoveQuery(e.target.value);
                     setMoveVisibleCount(60);
                   }}
-                  placeholder="Cerca mossa per nome o effetto..."
+                  placeholder={t('team.movesModal.searchPlaceholder')}
                   className="pr-input py-1.5 pl-9 pr-3 placeholder:text-[var(--pr-text-subtle)]"
                 />
               </div>
@@ -375,7 +399,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
               <div className="flex flex-wrap items-center gap-2">
                 <div className="min-w-[130px] flex-1">
                   <label htmlFor={moveTypeId} className="sr-only">
-                    Filtra per Tipo
+                    {t('team.movesModal.filterTypeLabel')}
                   </label>
                   <select
                     id={moveTypeId}
@@ -386,10 +410,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     }}
                     className="pr-input px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Tutti i Tipi</option>
-                    {moveTypeOptions.map((t) => (
-                      <option key={t} value={t}>
-                        {data.typeChart[t]?.nameIt ?? t}
+                    <option value="">{t('team.movesModal.allTypes')}</option>
+                    {moveTypeOptions.map((moveType) => (
+                      <option key={moveType} value={moveType}>
+                        {getLocalizedTypeLabel(moveType, lang)}
                       </option>
                     ))}
                   </select>
@@ -397,7 +421,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
 
                 <div className="min-w-[130px] flex-1">
                   <label htmlFor={moveCategoryId} className="sr-only">
-                    Filtra per Categoria
+                    {t('team.movesModal.filterCategoryLabel')}
                   </label>
                   <select
                     id={moveCategoryId}
@@ -410,17 +434,25 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     }}
                     className="pr-input px-2.5 py-1.5 text-xs"
                   >
-                    <option value="">Tutte le Categorie</option>
-                    <option value="Physical">Fisica</option>
-                    <option value="Special">Speciale</option>
-                    <option value="Support">Supporto</option>
+                    <option value="">
+                      {t('team.movesModal.allCategories')}
+                    </option>
+                    <option value="Physical">
+                      {getLocalizedMoveCategoryLabel('Physical', lang)}
+                    </option>
+                    <option value="Special">
+                      {getLocalizedMoveCategoryLabel('Special', lang)}
+                    </option>
+                    <option value="Support">
+                      {getLocalizedMoveCategoryLabel('Support', lang)}
+                    </option>
                   </select>
                 </div>
 
                 {moveMode === 'species' && (
                   <div className="min-w-[130px] flex-1">
                     <label htmlFor={moveRankId} className="sr-only">
-                      Filtra per Rango
+                      {t('team.movesModal.filterRankLabel')}
                     </label>
                     <select
                       id={moveRankId}
@@ -431,10 +463,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                       }}
                       className="pr-input px-2.5 py-1.5 text-xs"
                     >
-                      <option value="">Tutti i Ranghi</option>
+                      <option value="">{t('team.movesModal.allRanks')}</option>
                       {RANK_ORDER.map((r) => (
                         <option key={r} value={r}>
-                          {(RANK_CONFIGS[r] ?? RANK_CONFIGS.starter).nameIt}
+                          {getLocalizedRankLabel(r, lang)}
                         </option>
                       ))}
                     </select>
@@ -457,7 +489,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                     className="pr-btn-secondary px-2.5 py-1.5 text-xs"
                   >
                     <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Reset</span>
+                    <span>{t('team.movesModal.resetFilters')}</span>
                   </button>
                 )}
               </div>
@@ -466,7 +498,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
             <div className="max-h-[52vh] space-y-2 overflow-y-auto pr-1">
               {filteredMoves.length === 0 ? (
                 <p className="pr-panel-inset border-dashed border-[var(--pr-border-strong)] p-6 text-center text-sm text-[var(--pr-text-muted)]">
-                  Nessuna mossa trovata con i filtri selezionati.
+                  {t('team.movesModal.emptyFiltered')}
                 </p>
               ) : (
                 filteredMoves
@@ -506,12 +538,20 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               { preEvolutionSpecies },
                             )
                           : null;
-                      const categoryLabel =
-                        move.category === 'Physical'
-                          ? 'Fisica'
-                          : move.category === 'Special'
-                            ? 'Speciale'
-                            : 'Supporto';
+                      const categoryLabel = getLocalizedMoveCategoryLabel(
+                        move.category,
+                        lang,
+                      );
+                      const localizedMoveName = getLocalizedMoveName(
+                        move,
+                        lang,
+                        enOverlay,
+                      );
+                      const localizedMoveEffect = getLocalizedMoveEffect(
+                        move,
+                        lang,
+                        enOverlay,
+                      );
 
                     return (
                       <div
@@ -538,7 +578,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 className="shrink-0 text-[var(--pr-text-muted)]"
                                 title={categoryLabel}
                               />
-                              <span>{move.nameIt}</span>
+                              <span>{localizedMoveName}</span>
                             </span>
                             <TypeBadge
                               type={move.type}
@@ -553,27 +593,31 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               }`}
                             >
                               {categoryLabel}
-                              {move.power > 0 ? ` · Pot. ${move.power}` : ''}
+                              {move.power > 0
+                                ? ` · ${t('team.movesModal.powerShort', { power: move.power })}`
+                                : ''}
                             </span>
                             {rank && <RankBadge rank={rank} />}
                             {isCurrentRank && (
                               <span className="rounded bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-gold-text)]">
-                                Sbloccata a questo Rango
+                                {t('team.movesModal.unlockedAtCurrentRank')}
                               </span>
                             )}
                             {preEvolutionName && (
                               <span className="rounded bg-[var(--pr-chip-sky-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-sky-text)]">
-                                Pre-evo: {preEvolutionName}
+                                {t('team.movesModal.preEvoBadge', {
+                                  species: preEvolutionName,
+                                })}
                               </span>
                             )}
                             {selectedPokemon.overcomeLimitMoveId === move.id && (
                               <span className="rounded bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--pr-accent-violet-text)]">
-                                Supera i Limiti
+                                {t('team.movesModal.overcomeLimitsBadge')}
                               </span>
                             )}
                           </div>
                           <p className="text-xs text-[var(--pr-text-muted)]">
-                            {move.effectIt}
+                            {localizedMoveEffect}
                           </p>
                         </div>
 
@@ -584,7 +628,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               onClick={() => handleToggleMove(move.id)}
                               className="shrink-0 rounded-lg border border-[var(--pr-accent-emerald)]/50 bg-[var(--pr-chip-emerald-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--pr-accent-emerald-text)] transition-colors hover:bg-[var(--pr-accent-emerald)]/25"
                             >
-                              Dimentica
+                              {t('team.movesModal.forgetButton')}
                             </button>
                           ) : (
                             (() => {
@@ -613,18 +657,34 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   }
                                   title={
                                     !oc.allowed && effectiveMasterMoveOverride
-                                      ? `${oc.reasonIt ?? 'Requisiti non soddisfatti.'} — Override Master attivo: impara comunque (${oc.tpCost} PA)`
+                                      ? t(
+                                          'team.movesModal.overcomeOverrideTitle',
+                                          {
+                                            reason:
+                                              oc.reasonIt ??
+                                              t(
+                                                'team.movesModal.overcomeDefaultReason',
+                                              ),
+                                            cost: oc.tpCost,
+                                          },
+                                        )
                                       : oc.reasonIt ??
                                         (needsSwap
-                                          ? `Supera i Limiti (pag. 115): sostituisci una mossa conosciuta per ${oc.tpCost} PA`
-                                          : `Supera i Limiti (pag. 115): impara per ${oc.tpCost} PA`)
+                                          ? t(
+                                              'team.movesModal.overcomeSwapTitle',
+                                              { cost: oc.tpCost },
+                                            )
+                                          : t(
+                                              'team.movesModal.overcomeLearnTitle',
+                                              { cost: oc.tpCost },
+                                            ))
                                   }
                                   onClick={() => {
                                     if (needsSwap) {
                                       openOrTogglePendingSwap({
                                         kind: 'overcome',
                                         moveId: move.id,
-                                        moveName: move.nameIt,
+                                        moveName: localizedMoveName,
                                         rank,
                                         tpCost: oc.tpCost,
                                       });
@@ -639,9 +699,16 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 >
                                   {canUseOvercome
                                     ? needsSwap
-                                      ? `Supera Limiti · Sost. (${oc.tpCost} PA)`
-                                      : `Supera Limiti (${oc.tpCost} PA)`
-                                    : `Rango ${(RANK_CONFIGS[rank] ?? RANK_CONFIGS.starter).nameIt}`}
+                                      ? t(
+                                          'team.movesModal.overcomeSwapButton',
+                                          { cost: oc.tpCost },
+                                        )
+                                      : t('team.movesModal.overcomeButton', {
+                                          cost: oc.tpCost,
+                                        })
+                                    : t('team.movesModal.lockedRankButton', {
+                                        rank: getLocalizedRankLabel(rank, lang),
+                                      })}
                                 </button>
                               );
                             })()
@@ -663,17 +730,27 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   }
                                   title={
                                     needsSwap
-                                      ? `Ricorda e sostituisci una mossa conosciuta per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
+                                      ? t('team.movesModal.rememberSwapTitle', {
+                                          cost: learnCost.tpCost,
+                                        })
                                       : preEvolutionName
-                                        ? `Ricorda mossa pre-evoluzione (${preEvolutionName}) per ${learnCost.tpCost} PA (Corebook 3.0 p. 114)`
-                                        : `Ricorda Mossa del Learnset per ${learnCost.tpCost} PA (Corebook 3.0 pp. 113–114)`
+                                        ? t(
+                                            'team.movesModal.rememberPreEvoTitle',
+                                            {
+                                              species: preEvolutionName,
+                                              cost: learnCost.tpCost,
+                                            },
+                                          )
+                                        : t('team.movesModal.rememberTitle', {
+                                            cost: learnCost.tpCost,
+                                          })
                                   }
                                   onClick={() => {
                                     if (needsSwap) {
                                       openOrTogglePendingSwap({
                                         kind: 'remember',
                                         moveId: move.id,
-                                        moveName: move.nameIt,
+                                        moveName: localizedMoveName,
                                         tpCost: learnCost.tpCost,
                                       });
                                       return;
@@ -703,8 +780,12 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   className="rounded-lg border border-[var(--pr-accent-sky)]/45 bg-[var(--pr-chip-sky-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/25"
                                 >
                                   {needsSwap
-                                    ? `Ricorda · Sost. (${learnCost.tpCost} PA)`
-                                    : `Ricorda (${learnCost.tpCost} PA)`}
+                                    ? t('team.movesModal.rememberSwapButton', {
+                                        cost: learnCost.tpCost,
+                                      })
+                                    : t('team.movesModal.rememberButton', {
+                                        cost: learnCost.tpCost,
+                                      })}
                                 </button>
                               )}
                             {!isKnown && moveMode === 'all' && (
@@ -720,15 +801,19 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 }
                                 title={
                                   needsSwap
-                                    ? 'Insegnamosse / Move Tutor: sostituisci una mossa conosciuta (3 PA)'
-                                    : 'Insegnamosse / Move Tutor (3 PA)'
+                                    ? t('team.movesModal.tutorSwapTitle', {
+                                        cost: 3,
+                                      })
+                                    : t('team.movesModal.tutorTitle', {
+                                        cost: 3,
+                                      })
                                 }
                                 onClick={() => {
                                   if (needsSwap) {
                                     openOrTogglePendingSwap({
                                       kind: 'tutor',
                                       moveId: move.id,
-                                      moveName: move.nameIt,
+                                      moveName: localizedMoveName,
                                       tpCost: 3,
                                     });
                                     return;
@@ -757,8 +842,12 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 className="rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-2 py-1.5 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/25"
                               >
                                 {needsSwap
-                                  ? 'Tutor · Sost. (3 PA)'
-                                  : 'Tutor (3 PA)'}
+                                  ? t('team.movesModal.tutorSwapButton', {
+                                      cost: 3,
+                                    })
+                                  : t('team.movesModal.tutorButton', {
+                                      cost: 3,
+                                    })}
                               </button>
                             )}
                             {(isKnown ||
@@ -781,7 +870,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                     openOrTogglePendingSwap({
                                       kind: 'toggle',
                                       moveId: move.id,
-                                      moveName: move.nameIt,
+                                      moveName: localizedMoveName,
                                     });
                                   } else {
                                     handleToggleMove(move.id);
@@ -794,10 +883,10 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 }`}
                               >
                                 {isKnown
-                                  ? 'Dimentica'
+                                  ? t('team.movesModal.forgetButton')
                                   : needsSwap
-                                    ? 'Sostituisci'
-                                    : 'Impara'}
+                                    ? t('team.movesModal.replaceButton')
+                                    : t('team.movesModal.learnButton')}
                               </button>
                             )}
                           </div>
@@ -816,10 +905,14 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   aria-hidden="true"
                                 />
                                 <span>
-                                  Sostituisci una mossa con {move.nameIt}
                                   {activePendingSwap.tpCost !== undefined
-                                    ? ` (${activePendingSwap.tpCost} PA)`
-                                    : ''}
+                                    ? t('team.movesModal.swapPromptWithCost', {
+                                        move: localizedMoveName,
+                                        cost: activePendingSwap.tpCost,
+                                      })
+                                    : t('team.movesModal.swapPrompt', {
+                                        move: localizedMoveName,
+                                      })}
                                 </span>
                               </span>
                               <button
@@ -827,13 +920,19 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                 onClick={() => setPendingSwap(null)}
                                 className="pr-btn-compact rounded-md px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                               >
-                                Annulla
+                                {t('team.movesModal.cancel')}
                               </button>
                             </div>
                             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
                               {knownMoveIds.map((knownId) => {
                                 const knownMv = data.movesMap[knownId];
-                                const knownName = knownMv?.nameIt ?? knownId;
+                                const knownName = knownMv
+                                  ? getLocalizedMoveName(
+                                      knownMv,
+                                      lang,
+                                      enOverlay,
+                                    )
+                                  : knownId;
                                 const isOvercomeMove =
                                   selectedPokemon.overcomeLimitMoveId ===
                                   knownId;
@@ -852,7 +951,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                       </span>
                                       {isOvercomeMove && (
                                         <span className="shrink-0 rounded bg-[var(--pr-chip-violet-bg)] px-1 py-0.25 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
-                                          Supera Limiti
+                                          {t(
+                                            'team.movesModal.overcomeShortBadge',
+                                          )}
                                         </span>
                                       )}
                                     </span>
@@ -886,8 +987,9 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                   onClick={() => setMoveVisibleCount((c) => c + 60)}
                   className="pr-btn-secondary w-full py-2 text-xs"
                 >
-                  Mostra altre (+
-                  {Math.min(60, filteredMoves.length - moveVisibleCount)})
+                  {t('team.movesModal.showMore', {
+                    count: Math.min(60, filteredMoves.length - moveVisibleCount),
+                  })}
                 </button>
               )}
             </div>
@@ -915,7 +1017,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                 onClick={requestCloseMovesModal}
                 className="pr-btn-primary text-sm"
               >
-                Fatto
+                {t('team.movesModal.done')}
               </button>
             </div>
           </div>
