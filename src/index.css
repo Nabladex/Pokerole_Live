@@ -887,6 +887,7 @@
   .animate-pulse,
   .animate-ping,
   .animate-bounce,
+  .animate-spin,
   .pr-pulse-once {
     animation: none !important;
   }
