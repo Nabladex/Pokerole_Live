@@ -392,15 +392,16 @@ ABILITY_NAME_ALIASES: dict[str, str] = {
     "victory star": "vittorstella",
     "elettro surge": "elettrogenesi",
     "electric surge": "elettrogenesi",
+    "aura guard": "ondascudo",
 }
 
 EXTRA_ABILITIES: list[dict[str, Any]] = [
     {
         "id": "aura-guard",
         "name": "Aura Guard",
-        "nameIt": "Aura Guard",
+        "nameIt": "Ondascudo",
         "descriptionIt": "Abilità speciale di Mega-Lucario Z: padroneggia l'aura per schermarsi e occultare la propria presenza in lotta.",
-        "effectIt": "Riduci di 2 il Danno inflitto a questo Pokémon da Tutte le Mosse Fisiche da Mischia.",
+        "effectIt": "Riduci di 2 i Danni inflitti a questo Pokémon da tutte le Mosse Fisiche da Mischia.",
     }
 ]
 
@@ -491,9 +492,20 @@ def find_pdf_path() -> Path:
 # ---------------------------------------------------------------------------
 
 ABILITY_STRAY_PREFIX_RE = re.compile(r"^Quando colpisce\s+(?=Il Pokémon\b)")
+ABILITY_CLOSING_BANNER_RE = re.compile(
+    r"(?:E questo conclude la sezione|dedicata all['’]Abilit[àa]dex!?)",
+    re.IGNORECASE,
+)
 ABILITY_TYPO_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bVenotincoda\b"), "Venotincoda"),
     (re.compile(r"\bno possono\b", re.IGNORECASE), "no possono"),
+    (re.compile(r"\bparegglio\b", re.IGNORECASE), "paregglio"),
+    (re.compile(r"\binfiggono\b", re.IGNORECASE), "infiggono"),
+    (re.compile(r"\balle Bruciatura\b", re.IGNORECASE), "alle Bruciatura"),
+    (re.compile(r"\bda suo Avversari\b", re.IGNORECASE), "da suo Avversari"),
+    (re.compile(r"\balcun Strumento\b", re.IGNORECASE), "alcun Strumento"),
+    (re.compile(r"\bPokemon\b"), "Pokemon"),
+    (re.compile(r"\s+,"), "space before comma"),
 )
 ABILITY_PLACEHOLDER_EFFECT_RE = re.compile(
     r"scheda Pokédex.*pag\.\s*\d+",
@@ -501,7 +513,8 @@ ABILITY_PLACEHOLDER_EFFECT_RE = re.compile(
 )
 ABILITY_ENGLISH_PROSE_RE = re.compile(
     r"\b(?:This Pokémon|The Pokémon|At the end of the Round|Roll \d+ Chance Dice|"
-    r"Anyone emitting|Status Ailment|Damage Pool|Non-Ranged Physical Moves)\b",
+    r"Anyone emitting|Status Ailment|Damage Pool|Non-Ranged Physical Moves|"
+    r"It may confiscate)\b",
     re.IGNORECASE,
 )
 ABILITY_EFFECT_STARTER_RE = re.compile(
@@ -639,6 +652,10 @@ def validate_abilities(abilities: list[dict[str, Any]]) -> list[str]:
             errors.append(f"Ability {ab_id} effectIt contains page-reference placeholder: {eff!r}")
 
         for field_name, value in (("descriptionIt", desc), ("effectIt", eff)):
+            if ABILITY_CLOSING_BANNER_RE.search(value):
+                errors.append(
+                    f"Ability {ab_id} {field_name} contains Abilitydex closing banner: {value[-80:]!r}"
+                )
             for typo_re, typo_label in ABILITY_TYPO_PATTERNS:
                 if typo_re.search(value):
                     errors.append(f"Ability {ab_id} {field_name} contains typo {typo_label!r}")
@@ -683,6 +700,8 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
                 is_italic = _is_italic_spans(left_spans)
 
                 if txt.isdigit() or txt in ("Abilità", "Pokémon", "Abilità Pokémon"):
+                    continue
+                if ABILITY_CLOSING_BANNER_RE.search(txt):
                     continue
                 if y0 < 55 and max_sz <= 16:
                     continue
@@ -734,9 +753,12 @@ def extract_abilities(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict
             used_ids.add(extra["id"])
             abilities.append(extra)
             ek = norm_key(extra["nameIt"])
-            norm_to_ability[ek] = extra
-            norm_to_ability[strip_accents_lower(extra["nameIt"])] = extra
-            norm_to_ability[re.sub(r"[^a-z0-9]", "", strip_accents_lower(extra["nameIt"]))] = extra
+            norm_to_ability.setdefault(ek, extra)
+            norm_to_ability.setdefault(strip_accents_lower(extra["nameIt"]), extra)
+            norm_to_ability.setdefault(
+                re.sub(r"[^a-z0-9]", "", strip_accents_lower(extra["nameIt"])),
+                extra,
+            )
 
     abilities.sort(key=lambda a: strip_accents_lower(a["nameIt"]))
     return abilities, norm_to_ability

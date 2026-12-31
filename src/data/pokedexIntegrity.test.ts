@@ -36,11 +36,11 @@ const REQUIRED_NATIONAL_DEX_NUMBERS: readonly number[] = [
 ];
 
 /**
- * Valid Corebook abilities currently defined in `public/data/abilities.json`
- * without a species reference in `public/data/pokedex.json`, explicitly
- * allowlisted until Corebook species ownership is confirmed.
+ * Backward-compatibility alias entries retained in `public/data/abilities.json`
+ * for legacy room saves and EN overlay parity, without direct species references
+ * in `public/data/pokedex.json` (e.g. `mega-lucario-z` now references `ondascudo`).
  */
-const ALLOWED_UNREFERENCED_ABILITY_IDS: readonly string[] = ['ondascudo'];
+const ALLOWED_UNREFERENCED_ABILITY_IDS: readonly string[] = ['aura-guard'];
 
 const GOLDEN_STANDARD_MOVES: Readonly<Record<string, readonly string[]>> = {
   bulbasaur: [
@@ -292,6 +292,7 @@ describe('public/data/pokedex.json data and sprite integrity', () => {
     expect(unreferencedAbilities).toEqual(
       [...ALLOWED_UNREFERENCED_ABILITY_IDS].toSorted(),
     );
+    expect(pokedexById.get('mega-lucario-z')?.abilities).toEqual(['ondascudo']);
   });
 
   it('includes Standard-rank learnset entries and keeps Champion moves restricted to Champion-suggested species', () => {

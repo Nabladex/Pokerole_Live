@@ -37,12 +37,24 @@ const REPAIRED_ABILITY_IDS = [
   'corposgargiante',
   'anima-errante',
   'aura-guard',
+  'ondascudo',
   'alternacura',
   'frangiaura',
+  'zeroformazione',
+  'indagine',
+  'colpolesto',
+  'termoscambio',
+  'nullodifesa',
+  'solidroccia',
+  'fumochiaro',
+  'splendicute',
 ] as const;
 
 const ENGLISH_PROSE_PATTERN =
-  /\b(?:This Pokémon|The Pokémon|At the end of the Round|Roll \d+ Chance Dice|Anyone emitting|Status Ailment|Damage Pool|Non-Ranged Physical Moves)\b/i;
+  /\b(?:This Pokémon|The Pokémon|At the end of the Round|Roll \d+ Chance Dice|Anyone emitting|Status Ailment|Damage Pool|Non-Ranged Physical Moves|It may confiscate)\b/i;
+
+const CLOSING_BANNER_PATTERN =
+  /(?:E questo conclude la sezione|dedicata all['’]Abilit[àa]dex!?)/i;
 
 const PLACEHOLDER_CITATION_PATTERN = /scheda Pokédex.*pag\.\s*\d+/i;
 
@@ -132,10 +144,14 @@ describe('public/data/abilities.json Italian text and referential integrity', ()
     expect(animaErrante.effectIt).toContain('non possono essere scambiate');
     expect(animaErrante.effectIt).not.toMatch(/\bno possono\b/i);
 
+    const ondascudo = abilitiesById.get('ondascudo')!;
     const auraGuard = abilitiesById.get('aura-guard')!;
+    expect(auraGuard.nameIt).toBe('Ondascudo');
+    expect(auraGuard.effectIt).toBe(ondascudo.effectIt);
     expect(auraGuard.effectIt).toBe(
-      'Riduci di 2 il Danno inflitto a questo Pokémon da Tutte le Mosse Fisiche da Mischia.',
+      'Riduci di 2 i Danni inflitti a questo Pokémon da tutte le Mosse Fisiche da Mischia.',
     );
+    expect(auraGuard.descriptionIt).not.toBe(ondascudo.descriptionIt);
     expect(PLACEHOLDER_CITATION_PATTERN.test(auraGuard.effectIt)).toBe(false);
 
     const alternacura = abilitiesById.get('alternacura')!;
@@ -148,8 +164,60 @@ describe('public/data/abilities.json Italian text and referential integrity', ()
     expect(frangiaura.descriptionIt).toContain('aura');
   });
 
-  it('keeps the entire catalog free of English prose, placeholder page citations, stray prefixes, and repaired typos', () => {
+  it('repairs all 10 Italian text and formatting defects across zeroformazione, indagine, colpolesto, magidifesa, termoscambio, nullodifesa, solidroccia, fumochiaro, and splendicute', () => {
+    const zeroformazione = abilitiesById.get('zeroformazione')!;
+    expect(zeroformazione.effectIt).toMatch(/Abilità Unica\.$/);
+    expect(CLOSING_BANNER_PATTERN.test(zeroformazione.effectIt)).toBe(false);
+
+    const indagine = abilitiesById.get('indagine')!;
+    expect(indagine.descriptionIt).not.toContain('It may confiscate');
+    expect(indagine.descriptionIt).toContain('confiscarne');
+    expect(indagine.effectIt).toContain('dai suoi Avversari');
+    expect(indagine.effectIt).not.toContain('da suo Avversari');
+    expect(indagine.effectIt).toContain('alcuno Strumento Tenuto');
+    expect(indagine.effectIt).not.toContain('alcun Strumento Tenuto');
+
+    const colpolesto = abilitiesById.get('colpolesto')!;
+    expect(colpolesto.effectIt).toContain('pareggio');
+    expect(colpolesto.effectIt).not.toContain('paregglio');
+
+    const magidifesa = abilitiesById.get('magidifesa')!;
+    expect(magidifesa.effectIt).toContain('infliggono');
+    expect(magidifesa.effectIt).not.toContain('infiggono');
+
+    const termoscambio = abilitiesById.get('termoscambio')!;
+    expect(termoscambio.effectIt).toContain('alle Bruciature');
+    expect(termoscambio.effectIt).not.toContain('alle Bruciatura');
+
+    const nullodifesa = abilitiesById.get('nullodifesa')!;
+    expect(nullodifesa.descriptionIt).toMatch(/avversari\.$/);
+
+    const solidroccia = abilitiesById.get('solidroccia')!;
+    expect(solidroccia.effectIt).toContain('Estremamente Efficace,');
+    expect(solidroccia.effectIt).not.toMatch(/\s+,/);
+
+    const fumochiaro = abilitiesById.get('fumochiaro')!;
+    expect(fumochiaro.effectIt).not.toMatch(/\bPokemon\b/);
+    expect(fumochiaro.effectIt).toContain('Altri Pokémon');
+
+    const splendicute = abilitiesById.get('splendicute')!;
+    expect(splendicute.effectIt).not.toMatch(/\bPokemon\b/);
+    expect(splendicute.effectIt).toContain('contro questo Pokémon');
+  });
+
+  it('keeps the entire catalog free of English prose, closing banners, placeholder page citations, stray prefixes, and repaired typos', () => {
     const offenders: string[] = [];
+    const typoChecks: readonly [RegExp, string][] = [
+      [/\bVenotincoda\b/, 'Venotincoda'],
+      [/\bno possono\b/i, 'no-possono'],
+      [/\bparegglio\b/i, 'paregglio'],
+      [/\binfiggono\b/i, 'infiggono'],
+      [/\balle Bruciatura\b/i, 'alle-Bruciatura'],
+      [/\bda suo Avversari\b/i, 'da-suo-Avversari'],
+      [/\balcun Strumento\b/i, 'alcun-Strumento'],
+      [/\bPokemon\b/, 'unaccented-Pokemon'],
+      [/\s+,/, 'space-before-comma'],
+    ];
 
     for (const ab of abilities) {
       if (ENGLISH_PROSE_PATTERN.test(ab.descriptionIt)) {
@@ -158,17 +226,22 @@ describe('public/data/abilities.json Italian text and referential integrity', ()
       if (ENGLISH_PROSE_PATTERN.test(ab.effectIt)) {
         offenders.push(`${ab.id}:effectIt:english`);
       }
+      if (CLOSING_BANNER_PATTERN.test(ab.descriptionIt)) {
+        offenders.push(`${ab.id}:descriptionIt:closing-banner`);
+      }
+      if (CLOSING_BANNER_PATTERN.test(ab.effectIt)) {
+        offenders.push(`${ab.id}:effectIt:closing-banner`);
+      }
       if (PLACEHOLDER_CITATION_PATTERN.test(ab.effectIt)) {
         offenders.push(`${ab.id}:effectIt:placeholder`);
       }
       if (/^Quando colpisce\s+Il Pokémon\b/.test(ab.descriptionIt)) {
         offenders.push(`${ab.id}:descriptionIt:stray-prefix`);
       }
-      if (ab.effectIt.includes('Venotincoda') || ab.descriptionIt.includes('Venotincoda')) {
-        offenders.push(`${ab.id}:typo:Venotincoda`);
-      }
-      if (/\bno possono\b/i.test(ab.effectIt) || /\bno possono\b/i.test(ab.descriptionIt)) {
-        offenders.push(`${ab.id}:typo:no-possono`);
+      for (const [pattern, label] of typoChecks) {
+        if (pattern.test(ab.descriptionIt) || pattern.test(ab.effectIt)) {
+          offenders.push(`${ab.id}:typo:${label}`);
+        }
       }
     }
 

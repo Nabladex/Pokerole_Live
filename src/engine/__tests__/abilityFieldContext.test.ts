@@ -15,6 +15,7 @@ import {
   isImmuneToIndirectDamage,
   isImmuneToPowderMove,
   lockStanceForRound,
+  normalizeAbilityId,
   resolveEntryAbilityApplication,
   resolveExtremeWeatherOnSwitchOut,
   resolveIceFaceShieldDamage,
@@ -1826,6 +1827,16 @@ describe('Corebook v3.0 Ability Field Context & Round Hooks', () => {
       expect(
         mistyOverrideHazards.updatedPokemon.statuses.some((s) => s.id === 'poison'),
       ).toBe(true);
+    });
+  });
+
+  describe('Legacy ability ID aliases', () => {
+    it('normalizes legacy aura-guard to canonical ondascudo', () => {
+      expect(normalizeAbilityId('aura-guard')).toBe('ondascudo');
+      expect(normalizeAbilityId(' AURA-GUARD ')).toBe('ondascudo');
+      expect(
+        getEffectiveAbilityId(mkMon({ nickname: 'Mega-Lucario Z', abilityId: 'aura-guard' })),
+      ).toBe('ondascudo');
     });
   });
 });
