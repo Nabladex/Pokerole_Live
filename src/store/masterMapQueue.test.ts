@@ -1195,4 +1195,87 @@ describe('liveRoomRuntime — Master map FIFO write queue', () => {
       nextSim.getRoomDoc().players['player-1'].trainerSheet?.currentHp,
     ).toBe(3);
   });
+
+  it('executes batch token deploy, clear-all, and reversible turn controls atomically in single transactions', async () => {
+    const roomCode = 'MAPQ-3004';
+    const doc = makeMasterRoomDoc(roomCode);
+    const mapId = doc.mapState!.maps[0].id;
+    const sim = installOptimisticFirestoreSimulator(roomCode, doc);
+
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode,
+      role: 'master',
+      playerId: 'master-1',
+      isOnline: true,
+      roomDoc: structuredClone(doc),
+      hasHydratedRemoteSelf: true,
+      errorMessage: null,
+    });
+
+    const batchTokens: MapToken[] = [
+      {
+        id: 'tok_batch_1',
+        kind: 'pokemon',
+        name: 'Pikachu',
+        affiliation: 'ally',
+        x: 25,
+        y: 50,
+        size: 1,
+        currentHp: 6,
+        maxHp: 6,
+        movementCells: 4,
+        initiative: 12,
+        statuses: [],
+      },
+      {
+        id: 'tok_batch_2',
+        kind: 'pokemon',
+        name: 'Pidgey',
+        affiliation: 'wild',
+        x: 75,
+        y: 50,
+        size: 1,
+        currentHp: 5,
+        maxHp: 5,
+        movementCells: 4,
+        initiative: 10,
+        statuses: [],
+      },
+    ];
+
+    firestoreMocks.runTransaction.mockClear();
+    expect(
+      await useRoomStore
+        .getState()
+        .upsertRoomMapTokensBatch(mapId, batchTokens),
+    ).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(
+      sim
+        .getRoomDoc()
+        .mapState!.maps.find((m) => m.id === mapId)!
+        .tokens.map((t) => t.id),
+    ).toEqual(['tok_batch_1', 'tok_batch_2']);
+
+    expect(
+      await useRoomStore.getState().setRoomActiveMapTurn('tok_batch_2'),
+    ).toBe(true);
+    expect(sim.getRoomDoc().mapState!.activeTurnTokenId).toBe('tok_batch_2');
+
+    expect(await useRoomStore.getState().stepRoomMapTurnBackward()).toBe(true);
+    expect(sim.getRoomDoc().mapState!.activeTurnTokenId).toBe('tok_batch_1');
+
+    expect(await useRoomStore.getState().resetRoomMapTurns()).toBe(true);
+    expect(sim.getRoomDoc().mapState!.activeTurnTokenId).toBeNull();
+    expect(sim.getRoomDoc().mapState!.round).toBe(1);
+
+    firestoreMocks.runTransaction.mockClear();
+    expect(await useRoomStore.getState().clearRoomMapTokens(mapId)).toBe(true);
+    expect(firestoreMocks.runTransaction).toHaveBeenCalledTimes(1);
+    expect(
+      sim.getRoomDoc().mapState!.maps.find((m) => m.id === mapId)!.tokens,
+    ).toEqual([]);
+    expect(sim.getRoomDoc().mapState!.activeTurnTokenId).toBeNull();
+  });
 });

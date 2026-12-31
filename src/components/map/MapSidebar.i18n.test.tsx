@@ -400,4 +400,56 @@ describe('MapSidebar & hotspotMeta i18n', () => {
       HOTSPOT_KIND_META.info,
     );
   });
+
+  it('renders placement badges, batch deploy buttons, Svuota Token, and inline initiative controls in IT and EN', () => {
+    const placedTrainerToken = makeToken({
+      id: 'tok_trainer_1',
+      kind: 'trainer',
+      name: 'Ash',
+      linkedTrainerPlayerId: 'player_1',
+      initiative: 8,
+    });
+    const placedPokemonToken = makeToken({
+      id: 'tok_pkmn_1',
+      kind: 'pokemon',
+      name: 'Sparky',
+      linkedPokemonRefId: 'pk_1',
+      initiative: 12,
+    });
+    const scene = makeScene({
+      tokens: [placedTrainerToken, placedPokemonToken],
+    });
+
+    setLanguage('it');
+    const itHtml = renderSidebar({
+      scene,
+      activeTurnTokenId: 'tok_pkmn_1',
+      isMaster: true,
+    });
+    expect(itHtml).toContain('In mappa');
+    expect(itHtml).toContain('Schiera Squadra');
+    expect(itHtml).toContain('Schiera Selvatici');
+    expect(itHtml).toContain('Schiera PNG');
+    expect(itHtml).toContain('Svuota Token');
+    expect(itHtml).toContain('Imposta turno: Sparky');
+    expect(itHtml).toContain('Diminuisci iniziativa di Sparky');
+    expect(itHtml).toContain('Aumenta iniziativa di Sparky');
+    expect(itHtml).toContain('Aggiungi un’altra copia di Sparky');
+
+    setLanguage('en');
+    const enHtml = renderSidebar({
+      scene,
+      activeTurnTokenId: 'tok_pkmn_1',
+      isMaster: true,
+    });
+    expect(enHtml).toContain('On map');
+    expect(enHtml).toContain('Deploy Team');
+    expect(enHtml).toContain('Deploy Wild');
+    expect(enHtml).toContain('Deploy NPCs');
+    expect(enHtml).toContain('Clear Tokens');
+    expect(enHtml).toContain('Set turn: Sparky');
+    expect(enHtml).toContain('Decrease initiative for Sparky');
+    expect(enHtml).toContain('Increase initiative for Sparky');
+    expect(enHtml).toContain('Add another copy of Sparky');
+  });
 });

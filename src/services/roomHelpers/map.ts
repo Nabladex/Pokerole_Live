@@ -251,6 +251,75 @@ export function formatCoordLabel(
   return `${Math.round(clampPercent(x))}%, ${Math.round(clampPercent(y))}%`;
 }
 
+export function findSpreadTokenPosition(
+  scene: Pick<RoomMapScene, 'tokens' | 'gridCols' | 'gridRows' | 'snapToGrid'>,
+  affiliation: MapTokenAffiliation,
+  extraOccupied: ReadonlyArray<Pick<MapToken, 'x' | 'y'>> = [],
+): { x: number; y: number } {
+  const cols = clampGridCols(scene.gridCols);
+  const rows = clampGridRows(scene.gridRows);
+  const occupiedCells = new Set<string>();
+
+  for (const token of scene.tokens) {
+    const snapped = snapPercentToGrid(token.x, token.y, cols, rows);
+    occupiedCells.add(cellKey(snapped.col, snapped.row));
+  }
+  for (const pos of extraOccupied) {
+    const snapped = snapPercentToGrid(pos.x, pos.y, cols, rows);
+    occupiedCells.add(cellKey(snapped.col, snapped.row));
+  }
+
+  const isAllySide = affiliation === 'ally';
+  const isEnemySide = affiliation === 'wild' || affiliation === 'enemy';
+  const anchorCol = isAllySide
+    ? Math.max(0, Math.min(cols - 1, Math.floor(cols * 0.25)))
+    : isEnemySide
+      ? Math.max(0, Math.min(cols - 1, Math.floor(cols * 0.75)))
+      : Math.max(0, Math.min(cols - 1, Math.floor(cols * 0.5)));
+  const anchorRow = Math.max(0, Math.min(rows - 1, Math.floor(rows / 2)));
+
+  const candidates: Array<{ col: number; row: number; distSq: number }> = [];
+  for (let col = 0; col < cols; col += 1) {
+    for (let row = 0; row < rows; row += 1) {
+      const dc = col - anchorCol;
+      const dr = row - anchorRow;
+      candidates.push({ col, row, distSq: dc * dc + dr * dr });
+    }
+  }
+
+  candidates.sort((a, b) => {
+    if (a.distSq !== b.distSq) return a.distSq - b.distSq;
+    if (isAllySide && a.col !== b.col) return a.col - b.col;
+    if (isEnemySide && a.col !== b.col) return b.col - a.col;
+    const rowDistA = Math.abs(a.row - anchorRow);
+    const rowDistB = Math.abs(b.row - anchorRow);
+    if (rowDistA !== rowDistB) return rowDistA - rowDistB;
+    if (a.row !== b.row) return a.row - b.row;
+    return a.col - b.col;
+  });
+
+  for (const candidate of candidates) {
+    if (!occupiedCells.has(cellKey(candidate.col, candidate.row))) {
+      return {
+        x: Number((((candidate.col + 0.5) / cols) * 100).toFixed(2)),
+        y: Number((((candidate.row + 0.5) / rows) * 100).toFixed(2)),
+      };
+    }
+  }
+
+  // Fallback deterministico quando tutte le celle della griglia risultano occupate
+  const totalCount = scene.tokens.length + extraOccupied.length;
+  const baseX = ((anchorCol + 0.5) / cols) * 100;
+  const baseY = ((anchorRow + 0.5) / rows) * 100;
+  const offsetIndex = totalCount % 9;
+  const dx = ((offsetIndex % 3) - 1) * 3.5;
+  const dy = (Math.floor(offsetIndex / 3) - 1) * 3.5;
+  return {
+    x: clampPercent(Math.max(5, Math.min(95, baseX + dx))),
+    y: clampPercent(Math.max(5, Math.min(95, baseY + dy))),
+  };
+}
+
 export function createDefaultRoomMapState(
   now: number = Date.now(),
 ): RoomMapState {
@@ -1274,6 +1343,81 @@ export function applyRemoveMapToken(
   return next;
 }
 
+export function applyUpsertMapTokensBatch(
+  state: RoomMapState,
+  mapId: string,
+  tokens: readonly MapToken[],
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  if (tokens.length === 0) return state;
+  const normalizedBatch: MapToken[] = [];
+  for (const token of tokens) {
+    const normalized = normalizeToken(token);
+    if (normalized) {
+      normalizedBatch.push(normalized);
+    }
+  }
+  if (normalizedBatch.length === 0) return state;
+  return updateSceneInState(
+    state,
+    mapId,
+    (scene) => {
+      const nextTokens = [...scene.tokens];
+      const indexById = new Map<string, number>();
+      nextTokens.forEach((tok, idx) => indexById.set(tok.id, idx));
+      for (const normalized of normalizedBatch) {
+        const existingIdx = indexById.get(normalized.id);
+        if (existingIdx !== undefined) {
+          nextTokens[existingIdx] = normalized;
+        } else {
+          indexById.set(normalized.id, nextTokens.length);
+          nextTokens.push(normalized);
+        }
+      }
+      return {
+        ...scene,
+        tokens: nextTokens,
+      };
+    },
+    now,
+  );
+}
+
+export function applyClearMapTokens(
+  state: RoomMapState,
+  mapId: string,
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  if (!targetScene) return state;
+  const clearedActiveTurn =
+    mapId === state.activeMapId ||
+    Boolean(
+      state.activeTurnTokenId &&
+        targetScene.tokens.some((t) => t.id === state.activeTurnTokenId),
+    );
+  const next = updateSceneInState(
+    state,
+    mapId,
+    (scene) => ({
+      ...scene,
+      tokens: [],
+    }),
+    now,
+  );
+  if (clearedActiveTurn && next.activeTurnTokenId !== null) {
+    return {
+      ...next,
+      activeTurnTokenId: null,
+    };
+  }
+  return next;
+}
+
 export function applyUpsertMapHotspot(
   state: RoomMapState,
   mapId: string,
@@ -1542,6 +1686,90 @@ export function applyAdvanceMapTurn(
     ...state,
     activeTurnTokenId: nextToken?.id ?? null,
     round: wrapped ? Math.min(MAX_COMBAT_ROUND, safeRound + 1) : safeRound,
+    updatedAt: now,
+  };
+}
+
+export function applyStepMapTurnBackward(
+  state: RoomMapState,
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  const activeScene =
+    state.maps.find((m) => m.id === state.activeMapId) ?? state.maps[0];
+  const sorted = getSortedInitiativeTokens(activeScene);
+  if (sorted.length === 0) return state;
+
+  const safeRound =
+    typeof state.round === 'number' && Number.isFinite(state.round)
+      ? Math.max(1, Math.min(MAX_COMBAT_ROUND, Math.round(state.round)))
+      : 1;
+  const currentIdx = state.activeTurnTokenId
+    ? sorted.findIndex((t) => t.id === state.activeTurnTokenId)
+    : -1;
+  if (currentIdx === -1) {
+    const lastToken = sorted[sorted.length - 1];
+    return {
+      ...state,
+      activeTurnTokenId: lastToken?.id ?? null,
+      round: safeRound,
+      updatedAt: now,
+    };
+  }
+  const wrapped = currentIdx === 0;
+  const prevIdx = wrapped ? sorted.length - 1 : currentIdx - 1;
+  const prevToken = sorted[prevIdx];
+  return {
+    ...state,
+    activeTurnTokenId: prevToken?.id ?? null,
+    round: wrapped ? Math.max(1, safeRound - 1) : safeRound,
+    updatedAt: now,
+  };
+}
+
+export function applySetActiveMapTurn(
+  state: RoomMapState,
+  tokenId: string | null,
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  const safeRound =
+    typeof state.round === 'number' && Number.isFinite(state.round)
+      ? Math.max(1, Math.min(MAX_COMBAT_ROUND, Math.round(state.round)))
+      : 1;
+  if (tokenId === null) {
+    return {
+      ...state,
+      activeTurnTokenId: null,
+      round: safeRound,
+      updatedAt: now,
+    };
+  }
+  const activeScene =
+    state.maps.find((m) => m.id === state.activeMapId) ?? state.maps[0];
+  if (!activeScene?.tokens.some((t) => t.id === tokenId)) {
+    return state;
+  }
+  return {
+    ...state,
+    activeTurnTokenId: tokenId,
+    round: safeRound,
+    updatedAt: now,
+  };
+}
+
+export function applyResetMapTurns(
+  state: RoomMapState,
+  now: number = Date.now(),
+  actor?: MapMutationActor,
+): RoomMapState {
+  assertMasterMapActor(actor);
+  return {
+    ...state,
+    activeTurnTokenId: null,
+    round: 1,
     updatedAt: now,
   };
 }

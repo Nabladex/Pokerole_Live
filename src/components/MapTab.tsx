@@ -8,8 +8,10 @@ import {
   Paintbrush,
   Plus,
   Radio,
+  RotateCcw,
   Ruler,
   Settings,
+  SkipBack,
   SkipForward,
   Trees,
   Upload,
@@ -21,6 +23,7 @@ import { useItalianFallbackLangProps } from '../i18n';
 import { buildSyntheticTrainerFromRoomPlayer } from '../services/roomHelpers/shared';
 import {
   applyAdvanceMapTurn,
+  applyClearMapTokens,
   applyMapPing,
   applyMoveMapToken,
   applyPatchMapScene,
@@ -28,7 +31,10 @@ import {
   applyRemoveMapHotspot,
   applyRemoveMapScene,
   applyRemoveMapToken,
+  applyResetMapTurns,
   applySetActiveMap,
+  applySetActiveMapTurn,
+  applyStepMapTurnBackward,
   applyPatchFogCells,
   applySetFogCells,
   applySetFogEnabled,
@@ -37,9 +43,11 @@ import {
   applyUpsertMapHotspot,
   applyUpsertMapScene,
   applyUpsertMapToken,
+  applyUpsertMapTokensBatch,
   cellKey,
   clampPercent,
   createDefaultRoomMapState,
+  findSpreadTokenPosition,
   generateMapEntityId,
   isMapHotspotVisibleToViewer,
   isMapTokenVisibleToViewer,
@@ -70,6 +78,7 @@ import {
   validateMapSceneRoomBudget,
   validateMapTokenAvatarRoomBudget,
 } from '../utils/mapImage';
+import { ConfirmAlertDialog } from './ui/ConfirmAlertDialog';
 import { FileUploadButton } from './ui/FileUploadButton';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
@@ -83,7 +92,11 @@ const MasterPlayerInspectorDialog = lazy(() =>
 import { SHOP_OPEN_EVENT, type ShopOpenEventDetail } from './shopEvents';
 import { HotspotPopover } from './map/HotspotPopover';
 import { MapCanvas, type MapToolId } from './map/MapCanvas';
-import { MapSidebar, type RoomTokenSourcePlayer } from './map/MapSidebar';
+import {
+  MapSidebar,
+  type MapTokenDeployGroup,
+  type RoomTokenSourcePlayer,
+} from './map/MapSidebar';
 
 const loadHotspotEditorModal = () => import('./map/HotspotEditorModal');
 const HotspotEditorModal = lazy(() =>
@@ -239,13 +252,22 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
   const upsertRoomMapHotspot = useRoomStore((s) => s.upsertRoomMapHotspot);
   const removeRoomMapHotspot = useRoomStore((s) => s.removeRoomMapHotspot);
   const advanceRoomMapTurn = useRoomStore((s) => s.advanceRoomMapTurn);
+  const stepRoomMapTurnBackward = useRoomStore(
+    (s) => s.stepRoomMapTurnBackward,
+  );
+  const setRoomActiveMapTurn = useRoomStore((s) => s.setRoomActiveMapTurn);
+  const resetRoomMapTurns = useRoomStore((s) => s.resetRoomMapTurns);
   const moveRoomMapToken = useRoomStore((s) => s.moveRoomMapToken);
   const patchRoomMapToken = useRoomStore((s) => s.patchRoomMapToken);
   const patchRoomMapTokenWithSheet = useRoomStore(
     (s) => s.patchRoomMapTokenWithSheet,
   );
   const upsertRoomMapToken = useRoomStore((s) => s.upsertRoomMapToken);
+  const upsertRoomMapTokensBatch = useRoomStore(
+    (s) => s.upsertRoomMapTokensBatch,
+  );
   const removeRoomMapToken = useRoomStore((s) => s.removeRoomMapToken);
+  const clearRoomMapTokens = useRoomStore((s) => s.clearRoomMapTokens);
   const sendRoomMapPing = useRoomStore((s) => s.sendRoomMapPing);
   const applyRoomPokemonCenterHeal = useRoomStore(
     (s) => s.applyRoomPokemonCenterHeal,
@@ -323,6 +345,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     playerId: string;
     tab: MasterInspectorTab;
   } | null>(null);
+  const [clearTokensConfirmOpen, setClearTokensConfirmOpen] = useState(false);
+  const [clearingTokensBusy, setClearingTokensBusy] = useState(false);
   const [toast, setToast] = useState<{
     message: string;
     tone: 'info' | 'error';
@@ -466,6 +490,26 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return true;
   };
 
+  const stepTurnBackwardAction = async (): Promise<boolean> => {
+    if (isRoomLive) return stepRoomMapTurnBackward();
+    mutateLocalMapState((prev) => applyStepMapTurnBackward(prev));
+    return true;
+  };
+
+  const setActiveTurnAction = async (
+    tokenId: string | null,
+  ): Promise<boolean> => {
+    if (isRoomLive) return setRoomActiveMapTurn(tokenId);
+    mutateLocalMapState((prev) => applySetActiveMapTurn(prev, tokenId));
+    return true;
+  };
+
+  const resetTurnsAction = async (): Promise<boolean> => {
+    if (isRoomLive) return resetRoomMapTurns();
+    mutateLocalMapState((prev) => applyResetMapTurns(prev));
+    return true;
+  };
+
   const moveTokenAction = async (
     mapId: string,
     tokenId: string,
@@ -496,12 +540,28 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return true;
   };
 
+  const upsertTokensBatchAction = async (
+    mapId: string,
+    tokens: readonly MapToken[],
+  ): Promise<boolean> => {
+    if (tokens.length === 0) return true;
+    if (isRoomLive) return upsertRoomMapTokensBatch(mapId, tokens);
+    mutateLocalMapState((prev) => applyUpsertMapTokensBatch(prev, mapId, tokens));
+    return true;
+  };
+
   const removeTokenAction = async (
     mapId: string,
     tokenId: string,
   ): Promise<boolean> => {
     if (isRoomLive) return removeRoomMapToken(mapId, tokenId);
     mutateLocalMapState((prev) => applyRemoveMapToken(prev, mapId, tokenId));
+    return true;
+  };
+
+  const clearTokensAction = async (mapId: string): Promise<boolean> => {
+    if (isRoomLive) return clearRoomMapTokens(mapId);
+    mutateLocalMapState((prev) => applyClearMapTokens(prev, mapId));
     return true;
   };
 
@@ -753,12 +813,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     return { handled: true, ok: true };
   };
 
-  const handleAddTokenFromPokemon = async (
+  const buildTokenFromPokemon = (
     pkmn: PokemonInstance,
     affiliation: MapToken['affiliation'],
     ownerPlayerId?: string,
     ownerName?: string,
-  ) => {
+    extraOccupied: ReadonlyArray<Pick<MapToken, 'x' | 'y'>> = [],
+  ): MapToken => {
     const { maxHp, maxWill } = getPokemonStats(pkmn);
     const sp = data?.speciesMap[pkmn.speciesId];
     const isNpcPokemon = Boolean(ownerPlayerId?.startsWith('npc:'));
@@ -767,7 +828,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       : isRoomLive
         ? `${ownerPlayerId ?? 'wild'}:${pkmn.instanceId}`
         : pkmn.instanceId;
-    const token: MapToken = {
+    const pos = findSpreadTokenPosition(activeScene, affiliation, extraOccupied);
+    return {
       id: generateMapEntityId('tok'),
       kind: 'pokemon',
       name: pkmn.nickname,
@@ -777,8 +839,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       linkedPokemonRefId: refId,
       speciesId: pkmn.speciesId,
       typePrimary: sp?.types[0],
-      x: 50,
-      y: 50,
+      x: pos.x,
+      y: pos.y,
       size: 1,
       currentHp: Math.max(0, Math.min(maxHp, pkmn.currentHp)),
       maxHp,
@@ -791,6 +853,57 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       initiative: (pkmn.attributes?.dexterity ?? 2) + 8,
       statuses: activeStatusesToTokenCodes(pkmn.statuses),
     };
+  };
+
+  const buildTokenFromTrainer = (
+    trainerName: string,
+    ownerPlayerId: string,
+    affiliation: MapToken['affiliation'],
+    hp: number = 6,
+    will: number = 4,
+    extraOccupied: ReadonlyArray<Pick<MapToken, 'x' | 'y'>> = [],
+  ): MapToken => {
+    const isNpc = ownerPlayerId.startsWith('npc:');
+    const npcId = isNpc ? ownerPlayerId.slice(4) : undefined;
+    const pos = findSpreadTokenPosition(activeScene, affiliation, extraOccupied);
+    return {
+      id: generateMapEntityId('tok'),
+      kind: isNpc ? 'npc' : 'trainer',
+      name: trainerName,
+      affiliation,
+      ...(isNpc
+        ? { linkedNpcId: npcId }
+        : {
+            ownerPlayerId,
+            linkedTrainerPlayerId: ownerPlayerId,
+          }),
+      ownerName: isNpc ? 'Master (PNG)' : trainerName,
+      avatarText: trainerName.slice(0, 2).toUpperCase(),
+      x: pos.x,
+      y: pos.y,
+      size: 1,
+      currentHp: Math.max(1, hp),
+      maxHp: Math.max(1, hp),
+      currentWill: Math.max(0, will),
+      maxWill: Math.max(1, will),
+      movementCells: 4,
+      initiative: 8,
+      statuses: [],
+    };
+  };
+
+  const handleAddTokenFromPokemon = async (
+    pkmn: PokemonInstance,
+    affiliation: MapToken['affiliation'],
+    ownerPlayerId?: string,
+    ownerName?: string,
+  ) => {
+    const token = buildTokenFromPokemon(
+      pkmn,
+      affiliation,
+      ownerPlayerId,
+      ownerName,
+    );
     const ok = await upsertTokenAction(activeScene.id, token);
     if (!ok) {
       showErrorNotice('Impossibile aggiungere il token alla mappa.');
@@ -808,32 +921,13 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     will: number = 4,
     _avatarUrl?: string,
   ) => {
-    const isNpc = ownerPlayerId.startsWith('npc:');
-    const npcId = isNpc ? ownerPlayerId.slice(4) : undefined;
-    const token: MapToken = {
-      id: generateMapEntityId('tok'),
-      kind: isNpc ? 'npc' : 'trainer',
-      name: trainerName,
+    const token = buildTokenFromTrainer(
+      trainerName,
+      ownerPlayerId,
       affiliation,
-      ...(isNpc
-        ? { linkedNpcId: npcId }
-        : {
-            ownerPlayerId,
-            linkedTrainerPlayerId: ownerPlayerId,
-          }),
-      ownerName: isNpc ? 'Master (PNG)' : trainerName,
-      avatarText: trainerName.slice(0, 2).toUpperCase(),
-      x: 45,
-      y: 55,
-      size: 1,
-      currentHp: Math.max(1, hp),
-      maxHp: Math.max(1, hp),
-      currentWill: Math.max(0, will),
-      maxWill: Math.max(1, will),
-      movementCells: 4,
-      initiative: 8,
-      statuses: [],
-    };
+      hp,
+      will,
+    );
     const ok = await upsertTokenAction(activeScene.id, token);
     if (!ok) {
       showErrorNotice('Impossibile aggiungere il token alla mappa.');
@@ -845,14 +939,15 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
 
   const handleAddGenericToken = async () => {
     if (isRoomLive && !isMaster) return;
+    const pos = findSpreadTokenPosition(activeScene, 'enemy');
     const token: MapToken = {
       id: generateMapEntityId('tok'),
       kind: 'marker',
       name: `Segnalino ${activeScene.tokens.length + 1}`,
       affiliation: 'enemy',
       avatarText: `S${activeScene.tokens.length + 1}`,
-      x: 50,
-      y: 50,
+      x: pos.x,
+      y: pos.y,
       size: 1,
       currentHp: 6,
       maxHp: 6,
@@ -866,6 +961,136 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
       return;
     }
     setSelectedTokenId(token.id);
+  };
+
+  const handleDeployTokenGroup = async (group: MapTokenDeployGroup) => {
+    if (!isMaster) return;
+    const placedTrainerIds = new Set<string>();
+    const placedPokemonRefs = new Set<string>();
+    const placedNpcIds = new Set<string>();
+    for (const tok of activeScene.tokens) {
+      if (tok.linkedTrainerPlayerId) {
+        placedTrainerIds.add(tok.linkedTrainerPlayerId);
+      }
+      if (tok.linkedPokemonRefId) {
+        placedPokemonRefs.add(tok.linkedPokemonRefId);
+      }
+      if (tok.linkedNpcId) {
+        placedNpcIds.add(tok.linkedNpcId);
+      }
+    }
+
+    const batch: MapToken[] = [];
+    if (group === 'team') {
+      for (const pl of playersForLibrary) {
+        if (!placedTrainerIds.has(pl.playerId)) {
+          batch.push(
+            buildTokenFromTrainer(
+              pl.trainerName,
+              pl.playerId,
+              'ally',
+              pl.hp,
+              pl.will,
+              batch,
+            ),
+          );
+        }
+        for (const pkmn of pl.team) {
+          if (
+            !placedPokemonRefs.has(`${pl.playerId}:${pkmn.instanceId}`) &&
+            !placedPokemonRefs.has(pkmn.instanceId)
+          ) {
+            batch.push(
+              buildTokenFromPokemon(
+                pkmn,
+                'ally',
+                pl.playerId,
+                pl.trainerName,
+                batch,
+              ),
+            );
+          }
+        }
+      }
+    } else if (group === 'wild') {
+      for (const pkmn of wildRoster) {
+        if (
+          !placedPokemonRefs.has(`wild:${pkmn.instanceId}`) &&
+          !placedPokemonRefs.has(pkmn.instanceId)
+        ) {
+          batch.push(
+            buildTokenFromPokemon(
+              pkmn,
+              'wild',
+              undefined,
+              'Selvatico',
+              batch,
+            ),
+          );
+        }
+      }
+    } else if (group === 'npc') {
+      for (const npc of npcRoster) {
+        if (!placedNpcIds.has(npc.id)) {
+          batch.push(
+            buildTokenFromTrainer(
+              npc.name,
+              `npc:${npc.id}`,
+              'npc',
+              6,
+              4,
+              batch,
+            ),
+          );
+        }
+        for (const pkmn of npc.team ?? []) {
+          if (!placedPokemonRefs.has(`npc:${npc.id}:${pkmn.instanceId}`)) {
+            batch.push(
+              buildTokenFromPokemon(
+                pkmn,
+                'enemy',
+                `npc:${npc.id}`,
+                npc.name,
+                batch,
+              ),
+            );
+          }
+        }
+      }
+    }
+
+    if (batch.length === 0) {
+      showNotice('Tutti i token di questo gruppo sono già in mappa.');
+      return;
+    }
+
+    const ok = await upsertTokensBatchAction(activeScene.id, batch);
+    if (!ok) {
+      showErrorNotice('Impossibile schierare i token sulla mappa.');
+      return;
+    }
+    showNotice(
+      batch.length === 1
+        ? `${batch[0]?.name ?? '1 token'} schierato sulla mappa.`
+        : `${batch.length} token schierati sulla mappa.`,
+    );
+  };
+
+  const handleConfirmClearTokens = async () => {
+    if (!isMaster) return;
+    setClearingTokensBusy(true);
+    try {
+      const ok = await clearTokensAction(activeScene.id);
+      if (!ok) {
+        showErrorNotice('Impossibile svuotare i token della mappa.');
+        return;
+      }
+      setSelectedTokenId(null);
+      setClearTokensConfirmOpen(false);
+      showNotice('Tutti i token rimossi dalla scena.');
+    } finally {
+      setClearingTokensBusy(false);
+    }
   };
 
   const handleAdjustTokenHp = async (token: MapToken, delta: number) => {
@@ -2006,6 +2231,26 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
     void handleAddGenericToken();
   });
 
+  const handleSidebarSetActiveTurn = useStableCallback((tokenId: string) => {
+    void (async () => {
+      const ok = await setActiveTurnAction(tokenId);
+      if (!ok) {
+        showErrorNotice('Impossibile impostare il turno attivo.');
+      }
+    })();
+  });
+
+  const handleSidebarDeployTokenGroup = useStableCallback(
+    (group: MapTokenDeployGroup) => {
+      void handleDeployTokenGroup(group);
+    },
+  );
+
+  const handleSidebarRequestClearTokens = useStableCallback(() => {
+    if (!isMaster || activeScene.tokens.length === 0) return;
+    setClearTokensConfirmOpen(true);
+  });
+
   const handleSidebarAddHotspot = useStableCallback(() => {
     setEditingHotspot(null);
     setNewHotspotCoords({ x: 50, y: 50 });
@@ -2235,6 +2480,24 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             </>
           )}
 
+          {isMaster && (
+            <IconButton
+              label="Turno precedente"
+              labelMode="icon-only"
+              icon={<SkipBack className="h-4 w-4" />}
+              onClick={() => {
+                void (async () => {
+                  const ok = await stepTurnBackwardAction();
+                  if (!ok) {
+                    showErrorNotice('Impossibile tornare al turno precedente.');
+                  }
+                })();
+              }}
+              title="Turno precedente"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+            />
+          )}
+
           <div className="inline-flex min-h-8 items-center gap-1.5 rounded-lg bg-[#3C3C3B] px-2.5 text-[11px] font-bold text-white">
             <span>Round {mapState.round}</span>
             <span className="text-[#BDBDB8]">·</span>
@@ -2253,21 +2516,38 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           </div>
 
           {isMaster && (
-            <button
-              type="button"
-              onClick={() => {
-                void (async () => {
-                  const ok = await advanceTurnAction();
-                  if (!ok) {
-                    showErrorNotice('Impossibile avanzare il turno.');
-                  }
-                })();
-              }}
-              className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#B82525] px-2.5 text-xs font-extrabold text-white hover:bg-[#8C1818]"
-            >
-              <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Prossimo Turno</span>
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  void (async () => {
+                    const ok = await advanceTurnAction();
+                    if (!ok) {
+                      showErrorNotice('Impossibile avanzare il turno.');
+                    }
+                  })();
+                }}
+                className="inline-flex min-h-8 items-center gap-1 rounded-lg bg-[#B82525] px-2.5 text-xs font-extrabold text-white hover:bg-[#8C1818]"
+              >
+                <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Prossimo Turno</span>
+              </button>
+              <IconButton
+                label="Azzera round e turno"
+                labelMode="icon-only"
+                icon={<RotateCcw className="h-4 w-4" />}
+                onClick={() => {
+                  void (async () => {
+                    const ok = await resetTurnsAction();
+                    if (!ok) {
+                      showErrorNotice('Impossibile azzerare i turni.');
+                    }
+                  })();
+                }}
+                title="Azzera round e turno"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+              />
+            </>
           )}
         </div>
       </div>
@@ -2449,6 +2729,7 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             wildRoster={wildRoster}
             npcRoster={npcRoster}
             onSelectToken={setSelectedTokenId}
+            onSetActiveTurn={handleSidebarSetActiveTurn}
             onPatchToken={handleSidebarPatchToken}
             onDuplicateToken={handleSidebarDuplicateToken}
             onAdjustTokenHp={handleSidebarAdjustTokenHp}
@@ -2462,6 +2743,8 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
             onAddTokenFromPokemon={handleSidebarAddTokenFromPokemon}
             onAddTokenFromTrainer={handleSidebarAddTokenFromTrainer}
             onAddGenericToken={handleSidebarAddGenericToken}
+            onDeployTokenGroup={handleSidebarDeployTokenGroup}
+            onRequestClearTokens={handleSidebarRequestClearTokens}
             onClickHotspot={setActiveHotspot}
             onAddHotspot={handleSidebarAddHotspot}
             onEditHotspot={handleSidebarEditHotspot}
@@ -2566,6 +2849,21 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
           />
         )}
       </Suspense>
+
+      <ConfirmAlertDialog
+        open={clearTokensConfirmOpen}
+        title="Svuota Token"
+        description={`Rimuovere tutti i ${activeScene.tokens.length} token dalla mappa "${activeScene.name}" e azzerare il turno attivo?`}
+        confirmLabel="Svuota Token"
+        cancelLabel="Annulla"
+        accentTone="crimson"
+        initialFocus="cancel"
+        busy={clearingTokensBusy}
+        onConfirm={() => {
+          void handleConfirmClearTokens();
+        }}
+        onCancel={() => setClearTokensConfirmOpen(false)}
+      />
 
       {data && inspectedPlayer && (
         <Suspense fallback={null}>
