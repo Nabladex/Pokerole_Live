@@ -44,6 +44,7 @@ vi.mock('../store/useRoomStore', async (importOriginal) => {
 });
 
 import { ArenaTab } from '../components/ArenaTab';
+import { CampaignJournalDialog } from '../components/CampaignJournalDialog';
 import { DiceTray } from '../components/DiceTray';
 import { MapTab } from '../components/MapTab';
 import { MasterTab } from '../components/MasterTab';
@@ -1385,6 +1386,63 @@ describe('i18n language boundary helpers and component contracts', () => {
         createElement(PlayerArenaView, createMinimalPlayerArenaProps()),
       );
       expect(itHtml).toContain('<h1 class="sr-only">Arena di Battaglia</h1>');
+    });
+
+    it('CampaignJournalDialog localizes empty-state Master journal CTA in "en" and "it"', () => {
+      useGameStore.setState({
+        uiRole: 'master',
+        campaignJournal: {
+          pinnedSummary: '',
+          objectives: [],
+          entries: [],
+          updatedAt: 0,
+        },
+      });
+      useRoomStore.setState({
+        roomCode: null,
+        status: 'disconnected',
+        role: null,
+        roomDoc: null,
+      });
+
+      setLanguage('en');
+      const enHtml = renderToStaticMarkup(
+        createElement(CampaignJournalDialog, {
+          open: true,
+          onClose: () => {},
+        }),
+      );
+      expect(enHtml).toContain('Open Journal in Master Panel');
+      expect(enHtml).not.toContain('Apri Diario nel Pannello Master');
+
+      setLanguage('it');
+      const itHtml = renderToStaticMarkup(
+        createElement(CampaignJournalDialog, {
+          open: true,
+          onClose: () => {},
+        }),
+      );
+      expect(itHtml).toContain('Apri Diario nel Pannello Master');
+      expect(itHtml).not.toContain('Open Journal in Master Panel');
+    });
+
+    it('syncs document.title when switching between "en" and "it"', () => {
+      const mockDocument = {
+        documentElement: { lang: '' },
+        title: '',
+      };
+      vi.stubGlobal('document', mockDocument);
+      try {
+        setLanguage('en');
+        expect(mockDocument.documentElement.lang).toBe('en');
+        expect(mockDocument.title).toBe('Pokérole 3.0 — RPG Companion');
+
+        setLanguage('it');
+        expect(mockDocument.documentElement.lang).toBe('it');
+        expect(mockDocument.title).toBe('Pokérole 3.0 — Companion GdR');
+      } finally {
+        vi.unstubAllGlobals();
+      }
     });
   });
 

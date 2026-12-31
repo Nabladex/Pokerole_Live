@@ -299,7 +299,7 @@ export function CampaignJournalDialog({
                   className="pr-btn-primary mt-4 inline-flex min-h-9 items-center gap-1.5 px-4 py-2 text-xs"
                 >
                   <ScrollText className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Apri Diario nel Pannello Master</span>
+                  <span>{t('journal.openInMasterPanel')}</span>
                 </button>
               )}
             </div>

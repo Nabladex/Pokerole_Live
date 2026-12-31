@@ -1,4 +1,7 @@
-import { ensureActiveEnNamespacesLoaded } from './catalogRegistry';
+import {
+  ensureActiveEnNamespacesLoaded,
+  getCatalogMessage,
+} from './catalogRegistry';
 
 export type AppLanguage = 'it' | 'en';
 
@@ -16,7 +19,16 @@ function isAppLanguage(value: string | null | undefined): value is AppLanguage {
 function syncDocumentLanguage(lang: AppLanguage): void {
   if (typeof document !== 'undefined') {
     document.documentElement.lang = lang;
+    document.title = getCatalogMessage(lang, 'app.documentTitle');
   }
+}
+
+function loadEnNamespacesAndSyncTitle(): void {
+  void ensureActiveEnNamespacesLoaded().then(() => {
+    if (currentLanguage === 'en') {
+      syncDocumentLanguage('en');
+    }
+  });
 }
 
 function notifyListeners(): void {
@@ -79,7 +91,7 @@ export function setLanguage(lang: AppLanguage): void {
   }
 
   if (lang === 'en') {
-    void ensureActiveEnNamespacesLoaded();
+    loadEnNamespacesAndSyncTitle();
   }
 
   syncDocumentLanguage(lang);
@@ -104,7 +116,7 @@ export function subscribeLanguage(listener: () => void): () => void {
       if (currentLanguage === next) return;
       currentLanguage = next;
       if (next === 'en') {
-        void ensureActiveEnNamespacesLoaded();
+        loadEnNamespacesAndSyncTitle();
       }
       syncDocumentLanguage(next);
       notifyListeners();
@@ -129,7 +141,7 @@ export function initLanguage(): AppLanguage {
   const initial = getInitialLanguage();
   currentLanguage = initial;
   if (initial === 'en') {
-    void ensureActiveEnNamespacesLoaded();
+    loadEnNamespacesAndSyncTitle();
   }
   syncDocumentLanguage(initial);
   return initial;

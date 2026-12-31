@@ -5,6 +5,7 @@ export const journalItMessages = {
   "journal.closeAriaLabel": "Chiudi diario di campagna",
   "journal.emptyTitle": "Il Diario è ancora vuoto",
   "journal.emptyDescription": "Quando il Master fisserà il luogo attuale, aggiungerà obiettivi o pubblicherà recap e note dal Pannello Master, li troverai qui in tempo reale.",
+  "journal.openInMasterPanel": "Apri Diario nel Pannello Master",
   "journal.pinnedAriaLabel": "Bacheca e luogo attuale",
   "journal.pinnedTitle": "Bacheca / Luogo Attuale",
   "journal.objectivesAriaLabel": "Obiettivi di campagna",

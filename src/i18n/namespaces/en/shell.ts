@@ -1,6 +1,7 @@
 import type { ShellTranslationKey } from '../it/shell';
 
 export const shellEnMessages: Record<ShellTranslationKey, string> = {
+  "app.documentTitle": "Pokérole 3.0 — RPG Companion",
   "lang.switchLabel": "IT EN: Switch language between Italian and English",
   "lang.switchToEn": "Active language: Italian (click to switch to English)",
   "lang.switchToIt": "Active language: English (click to switch to Italian)",
