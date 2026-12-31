@@ -67,6 +67,7 @@ function MasterQuickStartSection({
   };
 
   const handleOpenMasterSetup = (section: 'encounters' | 'npc') => {
+    if (!isMaster) return;
     setPendingMasterSection(section);
     setActiveTab('master');
   };

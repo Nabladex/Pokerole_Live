@@ -119,3 +119,54 @@ describe('Navbar invite URL copy controls', () => {
     expect(navbarSource).toContain('field.value = inviteUrl;');
   });
 });
+
+function getTabButtonTag(html: string, tabId: string): string {
+  const match = html.match(
+    new RegExp(`<button[^>]*id="tab-${tabId}"[^>]*>`),
+  );
+  return match?.[0] ?? '';
+}
+
+describe('Navbar activeTab clamping for Player views', () => {
+  it('renders tab-team as selected with active styling when activeTab is master in local Player mode', () => {
+    useGameStore.setState({
+      ...initialGameState,
+      uiRole: 'player',
+      activeTab: 'master',
+    });
+
+    const html = renderToStaticMarkup(createElement(Navbar, { data: null }));
+    const teamTabTag = getTabButtonTag(html, 'team');
+
+    expect(html).not.toContain('id="tab-master"');
+    expect(teamTabTag).toContain('aria-selected="true"');
+    expect(teamTabTag).toContain('bg-[#B82525]');
+    expect(getTabButtonTag(html, 'arena')).toContain('aria-selected="false"');
+    expect(getTabButtonTag(html, 'map')).toContain('aria-selected="false"');
+    expect(getTabButtonTag(html, 'contest')).toContain('aria-selected="false"');
+  });
+
+  it('renders tab-team as selected with active styling when activeTab is master in Live Room Player mode', () => {
+    useGameStore.setState({
+      ...initialGameState,
+      uiRole: 'master',
+      activeTab: 'master',
+    });
+    useRoomStore.setState({
+      ...initialRoomState,
+      status: 'connected',
+      roomCode: 'PIKA-7K9M-2X4Q-8N3V',
+      role: 'player',
+      isOnline: true,
+    });
+
+    const html = renderToStaticMarkup(createElement(Navbar, { data: null }));
+    const teamTabTag = getTabButtonTag(html, 'team');
+
+    expect(html).not.toContain('id="tab-master"');
+    expect(teamTabTag).toContain('aria-selected="true"');
+    expect(teamTabTag).toContain('bg-[#B82525]');
+    expect(getTabButtonTag(html, 'arena')).toContain('aria-selected="false"');
+    expect(useGameStore.getState().activeTab).toBe('master');
+  });
+});
