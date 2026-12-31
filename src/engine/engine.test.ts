@@ -16735,7 +16735,7 @@ describe('Corebook v3.0 ITA Unified Transformation Combat Resolver & Dynamic Sta
         { strength: 2 },
         { activeTransform: { kind: 'mega' } },
       ),
-    ).toBe(13);
+    ).toBe(14);
 
     const megaDmg = calculateDamagePool(
       {
@@ -21240,7 +21240,7 @@ describe('Corebook v3.0 ITA alignment: Defense caps, Tailwind non-stacking, and 
       { defense: 2, spDefense: 2 },
       { activeTransform: megaTransform },
     );
-    expect(megaDerived.effectiveDefense).toBe(14);
+    expect(megaDerived.effectiveDefense).toBe(16);
     expect(megaDerived.effectiveSpDefense).toBe(14);
 
     const megaCombat = calculateDamagePool(
@@ -28081,6 +28081,454 @@ describe('Canonical vs legacy slug alignment (weather, trapping, abilities)', ()
         (w) => w.includes('zaino pieno') && w.includes('Nuovo Oggetto'),
       ),
     ).toBe(true);
+  });
+});
+
+describe('Centralized stat-modifying abilities in ranks.ts (huge-power, pure-power, solar-power, marvel-scale)', () => {
+  const baseSpecies = speciesMap.charizard;
+  const targetSpecies = speciesMap.bulbasaur;
+  const makeMon = (overrides: Partial<PokemonInstance> = {}): PokemonInstance => {
+    const base = createPokemonFromSpecies(baseSpecies, 'standard', movesMap);
+    return {
+      ...base,
+      attributes: {
+        strength: 4,
+        dexterity: 3,
+        vitality: 4,
+        special: 4,
+        insight: 3,
+      },
+      skills: {
+        ...base.skills,
+        brawl: 2,
+        channel: 2,
+        clash: 2,
+        athletic: 2,
+      },
+      statuses: [],
+      ...overrides,
+    };
+  };
+
+  const strAccPhysMove = {
+    id: 'test-str-phys',
+    name: 'Test Physical',
+    nameIt: 'Test Fisico',
+    type: 'Normal' as const,
+    category: 'Physical' as const,
+    power: 3,
+    accuracyAttributes: ['strength' as const],
+    accuracySkills: ['brawl' as const],
+    damageAttributes: ['strength' as const],
+    target: 'single' as const,
+    priority: 0,
+    effectIt: '',
+  };
+
+  const specAccMove = {
+    id: 'test-spec',
+    name: 'Test Special',
+    nameIt: 'Test Speciale',
+    type: 'Normal' as const,
+    category: 'Special' as const,
+    power: 3,
+    accuracyAttributes: ['special' as const],
+    accuracySkills: ['channel' as const],
+    damageAttributes: ['special' as const],
+    target: 'single' as const,
+    priority: 0,
+    effectIt: '',
+  };
+
+  const foulPlayMove = {
+    id: 'ripicca',
+    name: 'Foul Play',
+    nameIt: 'Ripicca',
+    type: 'Dark' as const,
+    category: 'Physical' as const,
+    power: 3,
+    accuracyAttributes: ['dexterity' as const],
+    accuracySkills: ['brawl' as const],
+    damageAttributes: ['strength' as const],
+    target: 'single' as const,
+    priority: 0,
+    effectIt: '',
+  };
+
+  const foulPlaySpecMove = {
+    ...foulPlayMove,
+    damageAttributes: ['strength' as const, 'special' as const],
+  };
+
+  it('applies huge-power and pure-power rank-scaled Strength bonus across derived stats, skill checks, accuracy, clashes, Foul Play, and damage without double-counting', () => {
+    const fixedRng = () => 0.9; // always 6
+    for (const abilityId of ['huge-power', 'pure-power', 'macroforza', 'forzapura'] as const) {
+      for (const [rank, expectedBonus] of [
+        ['starter', 1],
+        ['advanced', 1],
+        ['expert', 2],
+        ['champion', 2],
+      ] as const) {
+        const mon = makeMon({ abilityId, rank });
+        const expectedStr = 4 + expectedBonus;
+        const rankBonusDice = RANK_CONFIGS[rank].skillRollBonusDice;
+
+        expect(
+          getEffectivePhysicalAttribute(mon, 'strength'),
+          `${abilityId}@${rank} getEffectivePhysicalAttribute`,
+        ).toBe(expectedStr);
+
+        const derived = calculateDerivedStats(mon, baseSpecies, 'videogame');
+        expect(derived.effectiveStrength).toBe(expectedStr);
+        expect(derived.clashPhysicalPool).toBe(expectedStr + 2 + rankBonusDice);
+
+        const skillCheck = rollPokemonSkillCheck(
+          {
+            pokemon: mon,
+            species: baseSpecies,
+            defenseMode: 'videogame',
+            attribute: 'strength',
+            skill: 'athletic',
+          },
+          fixedRng,
+        );
+        expect(skillCheck.attributeValue).toBe(expectedStr);
+        expect(skillCheck.dicePool).toBe(expectedStr + 2 + rankBonusDice);
+
+        const acc = calculateAccuracyPool({
+          attacker: mon,
+          attackerSpecies: baseSpecies,
+          defender: makeMon(),
+          move: strAccPhysMove,
+          actionNumber: 1,
+          defenseMode: 'videogame',
+        });
+        expect(acc.attributeValue).toBe(expectedStr);
+        expect(acc.dicePool).toBe(expectedStr + 2 + rankBonusDice);
+
+        const clash = resolveReaction(
+          'clash',
+          mon,
+          baseSpecies,
+          targetSpecies,
+          1,
+          strAccPhysMove,
+          'videogame',
+          typeChart,
+          { clashMove: strAccPhysMove },
+          fixedRng,
+        );
+        expect(clash.dicePool).toBe(expectedStr + 2 + rankBonusDice);
+
+        const dmg = calculateDamagePool(
+          {
+            attacker: mon,
+            attackerSpecies: baseSpecies,
+            defender: makeMon(),
+            defenderSpecies: targetSpecies,
+            move: strAccPhysMove,
+            defenseMode: 'videogame',
+          },
+          typeChart,
+        );
+        // Must apply bonus exactly once (no double-counting)
+        expect(dmg.attackStatValue).toBe(expectedStr);
+
+        // Foul Play (usesDefenderAttackStat) must use defender's huge-power/pure-power Strength
+        const foulPlayDmg = calculateDamagePool(
+          {
+            attacker: makeMon({ abilityId: 'blaze' }),
+            attackerSpecies: baseSpecies,
+            defender: mon,
+            defenderSpecies: baseSpecies,
+            move: foulPlayMove,
+            defenseMode: 'videogame',
+          },
+          typeChart,
+        );
+        expect(foulPlayDmg.attackStatValue).toBe(expectedStr);
+      }
+    }
+  });
+
+  it('applies solar-power (+2 Special in sunny weather) across derived stats, skill checks, accuracy, clashes, Foul Play, and damage without double-counting', () => {
+    const fixedRng = () => 0.9;
+    const solarMon = makeMon({ abilityId: 'solar-power', rank: 'standard' });
+    const rankBonusDice = RANK_CONFIGS.standard.skillRollBonusDice;
+
+    // Without sun: no bonus
+    expect(getEffectivePhysicalAttribute(solarMon, 'special', undefined, { weather: 'rain' })).toBe(4);
+    expect(
+      calculateDerivedStats(solarMon, baseSpecies, 'videogame', undefined, { weather: 'none' })
+        .effectiveSpecial,
+    ).toBe(4);
+
+    // Sunny and harsh-sunlight both grant +2 Special
+    for (const weather of ['sunny', 'harsh-sunlight'] as const) {
+      expect(getEffectivePhysicalAttribute(solarMon, 'special', undefined, { weather })).toBe(6);
+
+      const derived = calculateDerivedStats(solarMon, baseSpecies, 'videogame', undefined, {
+        weather,
+      });
+      expect(derived.effectiveSpecial).toBe(6);
+      expect(derived.clashSpecialPool).toBe(6 + 2 + rankBonusDice);
+
+      const skillCheck = rollPokemonSkillCheck(
+        {
+          pokemon: solarMon,
+          species: baseSpecies,
+          defenseMode: 'videogame',
+          attribute: 'special',
+          skill: 'channel',
+          weather,
+        },
+        fixedRng,
+      );
+      expect(skillCheck.attributeValue).toBe(6);
+      expect(skillCheck.dicePool).toBe(6 + 2 + rankBonusDice);
+
+      const acc = calculateAccuracyPool({
+        attacker: solarMon,
+        attackerSpecies: baseSpecies,
+        defender: makeMon(),
+        move: specAccMove,
+        actionNumber: 1,
+        defenseMode: 'videogame',
+        weather,
+      });
+      expect(acc.attributeValue).toBe(6);
+      expect(acc.dicePool).toBe(6 + 2 + rankBonusDice);
+
+      const clash = resolveReaction(
+        'clash',
+        solarMon,
+        baseSpecies,
+        targetSpecies,
+        1,
+        specAccMove,
+        'videogame',
+        typeChart,
+        { clashMove: specAccMove, weather },
+        fixedRng,
+      );
+      expect(clash.dicePool).toBe(6 + 2 + rankBonusDice);
+
+      const dmg = calculateDamagePool(
+        {
+          attacker: solarMon,
+          attackerSpecies: baseSpecies,
+          defender: makeMon(),
+          defenderSpecies: targetSpecies,
+          move: specAccMove,
+          defenseMode: 'videogame',
+          weather,
+        },
+        typeChart,
+      );
+      expect(dmg.attackStatValue).toBe(6);
+
+      const foulPlayDmg = calculateDamagePool(
+        {
+          attacker: makeMon({ abilityId: 'blaze' }),
+          attackerSpecies: baseSpecies,
+          defender: solarMon,
+          defenderSpecies: baseSpecies,
+          move: foulPlaySpecMove,
+          defenseMode: 'videogame',
+          weather,
+        },
+        typeChart,
+      );
+      expect(foulPlayDmg.attackStatValue).toBe(6);
+    }
+  });
+
+  it('applies marvel-scale (+2 Defense under permanent status only) in derived stats and mitigation without double-counting, and respects ignoreDefenderAbility (Mold Breaker)', () => {
+    const cleanMarvel = makeMon({ abilityId: 'marvel-scale', statuses: [] });
+    const tempMarvel = makeMon({
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'confusion', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const burnedMarvel = makeMon({
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+
+    const cleanDerived = calculateDerivedStats(cleanMarvel, baseSpecies, 'videogame');
+    const tempDerived = calculateDerivedStats(tempMarvel, baseSpecies, 'videogame');
+    const burnedDerived = calculateDerivedStats(burnedMarvel, baseSpecies, 'videogame');
+    const bypassedDerived = calculateDerivedStats(burnedMarvel, baseSpecies, 'videogame', undefined, {
+      ignoreDefenderAbility: true,
+    });
+
+    expect(tempDerived.effectiveDefense).toBe(cleanDerived.effectiveDefense);
+    expect(burnedDerived.effectiveDefense).toBe(cleanDerived.effectiveDefense + 2);
+    expect(burnedDerived.effectiveSpDefense).toBe(cleanDerived.effectiveSpDefense);
+    expect(bypassedDerived.effectiveDefense).toBe(cleanDerived.effectiveDefense);
+
+    // Physical mitigation applies marvel-scale exactly once (no double-counting)
+    const normalAttacker = makeMon({ abilityId: 'blaze' });
+    const physDmg = calculateDamagePool(
+      {
+        attacker: normalAttacker,
+        attackerSpecies: baseSpecies,
+        defender: burnedMarvel,
+        defenderSpecies: baseSpecies,
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(physDmg.targetDefenseValue).toBe(cleanDerived.effectiveDefense + 2);
+
+    // Special attack uses Sp.Defense (unaffected by marvel-scale)
+    const specDmg = calculateDamagePool(
+      {
+        attacker: normalAttacker,
+        attackerSpecies: baseSpecies,
+        defender: burnedMarvel,
+        defenderSpecies: baseSpecies,
+        move: specAccMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(specDmg.targetDefenseValue).toBe(cleanDerived.effectiveSpDefense);
+
+    // Full-effect bypass ability (Turboblaze / Piroturbina) suppresses marvel-scale in combat
+    const bypassAttacker = makeMon({ abilityId: 'turboblaze' });
+    const bypassDmg = calculateDamagePool(
+      {
+        attacker: bypassAttacker,
+        attackerSpecies: baseSpecies,
+        defender: burnedMarvel,
+        defenderSpecies: baseSpecies,
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(bypassDmg.targetDefenseValue).toBe(cleanDerived.effectiveDefense);
+  });
+
+  it('preserves Unaware (ignores move modifiers only) and Neutralizing Gas suppression for all four abilities', () => {
+    const unawareMon = makeMon({ abilityId: 'unaware' });
+    const gasMon = makeMon({ abilityId: 'gas-reagente' });
+    const hugePowerMon = makeMon({ abilityId: 'huge-power', rank: 'expert' }); // +2 Str
+    const solarPowerMon = makeMon({ abilityId: 'solar-power', rank: 'standard' }); // +2 SpA in sun
+    const burnedMarvelMon = makeMon({
+      abilityId: 'marvel-scale',
+      statuses: [{ id: 'burn1', roundsElapsed: 0, treatmentSuccesses: 0 }],
+    });
+    const baseDefense = calculateDerivedStats(
+      makeMon({ abilityId: 'blaze' }),
+      baseSpecies,
+      'videogame',
+    ).effectiveDefense;
+
+    // Defender Unaware ignores attacker move boosts (+2 Str/+2 SpA), keeps huge-power/solar-power
+    const hugeVsUnaware = calculateDamagePool(
+      {
+        attacker: hugePowerMon,
+        attackerSpecies: baseSpecies,
+        attackerModifiers: { strength: 2 },
+        defender: unawareMon,
+        defenderSpecies: baseSpecies,
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(hugeVsUnaware.attackStatValue).toBe(6); // 4 base + 2 huge-power (move +2 ignored)
+
+    const solarVsUnaware = calculateDamagePool(
+      {
+        attacker: solarPowerMon,
+        attackerSpecies: baseSpecies,
+        attackerModifiers: { special: 2 },
+        defender: unawareMon,
+        defenderSpecies: baseSpecies,
+        move: specAccMove,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+      },
+      typeChart,
+    );
+    expect(solarVsUnaware.attackStatValue).toBe(6); // 4 base + 2 solar-power (move +2 ignored)
+
+    // Attacker Unaware ignores defender move defense boosts (+2 Def), keeps marvel-scale (+2 Def)
+    const unawareVsMarvel = calculateDamagePool(
+      {
+        attacker: unawareMon,
+        attackerSpecies: baseSpecies,
+        defender: burnedMarvelMon,
+        defenderSpecies: baseSpecies,
+        defenderModifiers: { defense: 2 },
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(unawareVsMarvel.targetDefenseValue).toBe(baseDefense + 2);
+
+    // Neutralizing Gas suppresses all four abilities across ranks.ts and combat.ts
+    const gasContext = { opponents: [gasMon] };
+    expect(
+      getEffectivePhysicalAttribute(hugePowerMon, 'strength', undefined, {
+        fieldContext: gasContext,
+      }),
+    ).toBe(4);
+    expect(
+      getEffectivePhysicalAttribute(solarPowerMon, 'special', undefined, {
+        weather: 'sunny',
+        fieldContext: gasContext,
+      }),
+    ).toBe(4);
+    expect(
+      calculateDerivedStats(burnedMarvelMon, baseSpecies, 'videogame', undefined, {
+        fieldContext: gasContext,
+      }).effectiveDefense,
+    ).toBe(baseDefense);
+
+    const hugeVsGas = calculateDamagePool(
+      {
+        attacker: hugePowerMon,
+        attackerSpecies: baseSpecies,
+        defender: gasMon,
+        defenderSpecies: baseSpecies,
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(hugeVsGas.attackStatValue).toBe(4);
+
+    const solarVsGas = calculateDamagePool(
+      {
+        attacker: solarPowerMon,
+        attackerSpecies: baseSpecies,
+        defender: gasMon,
+        defenderSpecies: baseSpecies,
+        move: specAccMove,
+        defenseMode: 'videogame',
+        weather: 'sunny',
+      },
+      typeChart,
+    );
+    expect(solarVsGas.attackStatValue).toBe(4);
+
+    const gasVsMarvel = calculateDamagePool(
+      {
+        attacker: gasMon,
+        attackerSpecies: baseSpecies,
+        defender: burnedMarvelMon,
+        defenderSpecies: baseSpecies,
+        move: strAccPhysMove,
+        defenseMode: 'videogame',
+      },
+      typeChart,
+    );
+    expect(gasVsMarvel.targetDefenseValue).toBe(baseDefense);
   });
 });
 

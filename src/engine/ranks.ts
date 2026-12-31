@@ -1,4 +1,8 @@
-import { getEffectiveAbilityId, type AbilityFieldContext } from './abilities';
+import {
+  getEffectiveAbilityId,
+  getPowerAbilityStrengthBonus,
+  type AbilityFieldContext,
+} from './abilities';
 import { calculateBaseStats } from './baseStats';
 import { rollDicePool, type DiceRollResult } from './dice';
 import {
@@ -240,6 +244,9 @@ export function getEffectivePhysicalAttribute(
     if (effectiveAbility === 'guts' && hasStatusAilment) {
       abilityBonus += 2;
     }
+    if (effectiveAbility === 'huge-power' || effectiveAbility === 'pure-power') {
+      abilityBonus += getPowerAbilityStrengthBonus(pokemon.rank);
+    }
     if (
       (weatherKey === 'sunny' ||
         weatherKey === 'sun' ||
@@ -258,6 +265,15 @@ export function getEffectivePhysicalAttribute(
     if (
       options?.terrain === 'electric' &&
       effectiveAbility === 'motore-adronico'
+    ) {
+      abilityBonus += 2;
+    }
+    if (
+      (weatherKey === 'sunny' ||
+        weatherKey === 'sun' ||
+        weatherKey === 'harsh-sun' ||
+        weatherKey === 'harsh-sunlight') &&
+      effectiveAbility === 'solar-power'
     ) {
       abilityBonus += 2;
     }
@@ -373,12 +389,18 @@ export function calculateDerivedStats(
   const defItem =
     (held?.bonusDefense ?? 0) + evioliteBonus + trainingWeightsDefBonus;
   const defTransform = defenderTransformMods?.defenderDefenseBonus ?? 0;
-  const defAbility =
-    !options?.ignoreDefenderAbility &&
-    options?.terrain === 'grassy' &&
-    effectiveAbility === 'peloderba'
-      ? 2
-      : 0;
+  let defAbility = 0;
+  if (!options?.ignoreDefenderAbility) {
+    if (options?.terrain === 'grassy' && effectiveAbility === 'peloderba') {
+      defAbility += 2;
+    }
+    if (
+      effectiveAbility === 'marvel-scale' &&
+      hasPermanentStatusProblem(pokemon.statuses)
+    ) {
+      defAbility += 2;
+    }
+  }
   // Non-stacking between moves, items, & Gigamax (Corebook p. 78-79, 616)
   const defMod =
     (defMove > 0 || defItem > 0 || defTransform > 0

@@ -5,7 +5,6 @@ import {
   createBattleResolutionContext,
   getDefenderEffectiveAbilityForAttack,
   getEffectiveAbilityId,
-  getPowerAbilityStrengthBonus,
   hasAbility,
   isDamageImmunityBypassAbility,
   isFullEffectBypassAbility,
@@ -67,7 +66,6 @@ import {
 } from './moveFormulas';
 import {
   calculateDerivedStats,
-  clampCombatStat,
   clampDefenseStat,
   getEffectivePhysicalAttribute,
   getPainPenalization,
@@ -123,7 +121,6 @@ import {
 export { resolveHealingZoneAction, resolveShatteredWorldRandomTarget };
 import {
   getConfusionPenaltyIfActive,
-  hasPermanentStatusProblem,
   inflictStatus,
   resolveContactStatusAbilities,
 } from './statuses';
@@ -595,19 +592,6 @@ function getAttributeScore(
         masterOverride: extra?.masterOverride,
       },
     );
-    const ab = getEffectiveAbilityId(pokemon, resolved.fieldContext);
-    if (
-      isSunnyWeather(effectiveWeather) &&
-      attr === 'special' &&
-      ab === 'solar-power'
-    ) {
-      const statCap = resolveCombatStatCap({
-        rank: pokemon.rank,
-        transform: activeTransform,
-        speciesId: species.id,
-      });
-      val = clampCombatStat(val + 2, statCap);
-    }
     if (attr === 'dexterity' && extra?.envChallenge === 'mud') {
       const baseTypes: PokemonType[] =
         activeTransform?.kind === 'terastallize' && activeTransform.teraType
@@ -1502,25 +1486,12 @@ export function resolveReaction(
     const clashAttrKey: PhysicalAttributeKey = isSpecial
       ? 'special'
       : 'strength';
-    let attrVal = getEffectivePhysicalAttribute(
+    const attrVal = getEffectivePhysicalAttribute(
       defender,
       clashAttrKey,
       options?.defenderModifiers,
       statContext,
     );
-    if (
-      isSpecial &&
-      isSunnyWeather(effectiveReactionWeather) &&
-      getEffectiveAbilityId(defender, defenderReactionResolved.fieldContext) ===
-        'solar-power'
-    ) {
-      const defenderStatCap = resolveCombatStatCap({
-        rank: defender.rank,
-        transform: options?.defenderTransform,
-        speciesId: defenderSpecies.id,
-      });
-      attrVal = clampCombatStat(attrVal + 2, defenderStatCap);
-    }
     const skillVal = defender.skills.clash ?? 0;
     dicePool = attrVal + skillVal + rankCfg.skillRollBonusDice;
     label = `${attrVal} ${isSpecial ? 'Speciale' : 'Forza'} + ${skillVal} Contrasto`;
@@ -2310,13 +2281,7 @@ export function calculateDamagePool(
   }
   // Defensive Abilities (Blocco 2): flat final-damage abilities (fur-coat, ice-scales,
   // fluffy) are applied post-roll via resolvePostRollAbilityDamageModifiers.
-  if (
-    !usesSpDefense &&
-    fullEffectDefenderAbility === 'marvel-scale' &&
-    hasPermanentStatusProblem(defender.statuses)
-  ) {
-    targetDefenseValue = clampDefenseStat(targetDefenseValue + 2, defenseCap);
-  }
+  // marvel-scale (+2 Defense under permanent status) is applied in calculateDerivedStats.
 
   const isPurogeloIceImmune =
     move.id.trim().toLowerCase() === 'purogelo' &&
@@ -2410,7 +2375,7 @@ export function calculateDamagePool(
     }
   } else {
     for (const attr of candidateDamageAttrs) {
-      let val = getEffectivePhysicalAttribute(
+      const val = getEffectivePhysicalAttribute(
         attacker,
         attr,
         isDefenderUnaware ? undefined : attackerModifiers,
@@ -2425,24 +2390,6 @@ export function calculateDamagePool(
           masterOverride: input.masterOverride,
         },
       );
-      if (
-        attr === 'strength' &&
-        !isSpecial &&
-        (attackerAb === 'huge-power' || attackerAb === 'pure-power')
-      ) {
-        val = clampCombatStat(
-          val + getPowerAbilityStrengthBonus(attacker.rank),
-          transformMods.attackerStatCap,
-        );
-      }
-      if (
-        attr === 'special' &&
-        isSpecial &&
-        isSunnyWeather(effectiveWeatherAttacker) &&
-        attackerAb === 'solar-power'
-      ) {
-        val = clampCombatStat(val + 2, transformMods.attackerStatCap);
-      }
       if (val > attackStatValue) {
         attackStatValue = val;
         attackStatLabel = ATTRIBUTE_LABELS_IT[attr] ?? attr;
