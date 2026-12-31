@@ -102,8 +102,9 @@ interface PlayerSummarySheetProps {
   isInArena?: boolean;
   sendToArenaDisabled?: boolean;
   sendToArenaTitle?: string;
-  onSendToArena: () => void;
-  onEdit: () => void;
+  onSendToArena?: () => void;
+  onEdit?: () => void;
+  readOnlyBox?: boolean;
   onAdjustHp?: (delta: number) => void;
   onAdjustWill?: (delta: number) => void;
   onApplyStatus?: (
@@ -142,6 +143,7 @@ export function PlayerSummarySheet({
   sendToArenaTitle,
   onSendToArena,
   onEdit,
+  readOnlyBox = false,
   onAdjustHp,
   onAdjustWill,
   onApplyStatus,
@@ -155,6 +157,27 @@ export function PlayerSummarySheet({
   onOpenBag,
 }: PlayerSummarySheetProps) {
   const { t, lang } = useI18n();
+  const effectiveOnAdjustHp = readOnlyBox ? undefined : onAdjustHp;
+  const effectiveOnAdjustWill = readOnlyBox ? undefined : onAdjustWill;
+  const effectiveOnApplyStatus = readOnlyBox ? undefined : onApplyStatus;
+  const effectiveOnRemoveStatus = readOnlyBox ? undefined : onRemoveStatus;
+  const effectiveOnSelectHeldItem = readOnlyBox ? undefined : onSelectHeldItem;
+  const effectiveOnDepositToBox = readOnlyBox ? undefined : onDepositToBox;
+  const effectiveOnSendToArena = readOnlyBox ? undefined : onSendToArena;
+  const effectiveOnEdit = readOnlyBox ? undefined : onEdit;
+  const effectiveOnOpenEvolution = readOnlyBox ? undefined : onOpenEvolution;
+  const effectiveOnOpenMoves = readOnlyBox ? undefined : onOpenMoves;
+  const effectiveOnSetHappiness = readOnlyBox ? undefined : onSetHappiness;
+  const effectiveOnSetLoyalty = readOnlyBox ? undefined : onSetLoyalty;
+  const effectiveOnOpenSkillCheck = readOnlyBox ? undefined : onOpenSkillCheck;
+  const showBagButton = !readOnlyBox;
+  const showActionButtons = Boolean(
+    effectiveOnSendToArena ||
+      showBagButton ||
+      effectiveOnEdit ||
+      (evolutionReadiness?.isReady && effectiveOnOpenEvolution) ||
+      effectiveOnDepositToBox,
+  );
   const [statusPopoverPokemonId, setStatusPopoverPokemonId] = useState<
     string | null
   >(null);
@@ -294,8 +317,8 @@ export function PlayerSummarySheet({
     trainer,
   ]);
   const handlePickHeldItem = (nextHeldItemId: string | undefined) => {
-    if (!onSelectHeldItem) return;
-    const res = onSelectHeldItem(nextHeldItemId, {
+    if (!effectiveOnSelectHeldItem) return;
+    const res = effectiveOnSelectHeldItem(nextHeldItemId, {
       masterOverride: effectiveHeldMasterOverride,
     });
     if (res) {
@@ -443,10 +466,10 @@ export function PlayerSummarySheet({
                 {t('summary.hpShort')}
               </p>
               <div className="mt-0.5 flex items-center justify-center gap-1">
-                {onAdjustHp && (
+                {effectiveOnAdjustHp && (
                   <button
                     type="button"
-                    onClick={() => onAdjustHp(-1)}
+                    onClick={() => effectiveOnAdjustHp(-1)}
                     disabled={clampedHp <= 0}
                     aria-label={t('summary.decreaseHpAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -457,10 +480,10 @@ export function PlayerSummarySheet({
                 <span className="font-mono-num whitespace-nowrap text-xs font-extrabold">
                   {clampedHp}/{safeMaxHp}
                 </span>
-                {onAdjustHp && (
+                {effectiveOnAdjustHp && (
                   <button
                     type="button"
-                    onClick={() => onAdjustHp(1)}
+                    onClick={() => effectiveOnAdjustHp(1)}
                     disabled={clampedHp >= safeMaxHp}
                     aria-label={t('summary.increaseHpAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -475,10 +498,10 @@ export function PlayerSummarySheet({
                 {t('summary.willShort')}
               </p>
               <div className="mt-0.5 flex items-center justify-center gap-1">
-                {onAdjustWill && (
+                {effectiveOnAdjustWill && (
                   <button
                     type="button"
-                    onClick={() => onAdjustWill(-1)}
+                    onClick={() => effectiveOnAdjustWill(-1)}
                     disabled={clampedWill <= 0}
                     aria-label={t('summary.decreaseWillAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -489,10 +512,10 @@ export function PlayerSummarySheet({
                 <span className="font-mono-num whitespace-nowrap text-xs font-extrabold">
                   {clampedWill}/{safeMaxWill}
                 </span>
-                {onAdjustWill && (
+                {effectiveOnAdjustWill && (
                   <button
                     type="button"
-                    onClick={() => onAdjustWill(1)}
+                    onClick={() => effectiveOnAdjustWill(1)}
                     disabled={clampedWill >= safeMaxWill}
                     aria-label={t('summary.increaseWillAria')}
                     className="pr-btn-compact inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-40"
@@ -518,7 +541,7 @@ export function PlayerSummarySheet({
                   ? t('summary.statusCount', { count: statuses.length })
                   : t('summary.statusLabel')}
               </span>
-              {onApplyStatus && (
+              {effectiveOnApplyStatus && (
                 <button
                   ref={addStatusTriggerRef}
                   type="button"
@@ -553,10 +576,10 @@ export function PlayerSummarySheet({
                     >
                       <StatusIcon status={st.id} size={11} className="shrink-0" />
                       <span>{statusLabel}</span>
-                      {onRemoveStatus && (
+                      {effectiveOnRemoveStatus && (
                         <button
                           type="button"
-                          onClick={() => onRemoveStatus(st.id)}
+                          onClick={() => effectiveOnRemoveStatus(st.id)}
                           aria-label={t('summary.removeStatusAria', {
                             status: statusLabel,
                           })}
@@ -571,7 +594,7 @@ export function PlayerSummarySheet({
               )}
             </div>
 
-            {statusPopoverOpen && onApplyStatus && (
+            {statusPopoverOpen && effectiveOnApplyStatus && (
               <div
                 id={statusPopoverId}
                 className="mt-2 space-y-1.5 border-t border-[var(--pr-border)] pt-2"
@@ -595,7 +618,7 @@ export function PlayerSummarySheet({
                       key={statusId}
                       type="button"
                       onClick={() => {
-                        const res = onApplyStatus(statusId);
+                        const res = effectiveOnApplyStatus(statusId);
                         if (res?.applied) {
                           closeStatusPopover(true);
                         }
@@ -629,12 +652,12 @@ export function PlayerSummarySheet({
                       <X className="h-3 w-3" aria-hidden="true" />
                     </button>
                   )}
-                  {blockedOverrideStatusId && onApplyStatus && (
+                  {blockedOverrideStatusId && effectiveOnApplyStatus && (
                     <div className="w-full">
                       <button
                         type="button"
                         onClick={() => {
-                          const res = onApplyStatus(blockedOverrideStatusId, {
+                          const res = effectiveOnApplyStatus(blockedOverrideStatusId, {
                             masterOverride: true,
                           });
                           if (res?.applied) {
@@ -658,7 +681,7 @@ export function PlayerSummarySheet({
           {/* 5 Compact Info Pills */}
           <div className="grid grid-cols-2 gap-1.5 text-[11px]">
             <div className="col-span-2 rounded-lg bg-[var(--pr-surface)] px-2.5 py-1.5 text-[var(--pr-text)]">
-              {onSelectHeldItem ? (
+              {effectiveOnSelectHeldItem ? (
                 <button
                   ref={heldItemTriggerRef}
                   type="button"
@@ -698,7 +721,7 @@ export function PlayerSummarySheet({
                 </div>
               )}
 
-              {heldItemPopoverOpen && onSelectHeldItem && (
+              {heldItemPopoverOpen && effectiveOnSelectHeldItem && (
                 <div
                   id={heldItemPopoverId}
                   className="mt-2 space-y-2 border-t border-[var(--pr-border)] pt-2"
@@ -897,70 +920,77 @@ export function PlayerSummarySheet({
           </div>
 
           {/* Action Buttons */}
+          {showActionButtons && (
           <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <button
-              type="button"
-              disabled={sendToArenaDisabled}
-              title={sendToArenaTitle}
-              onClick={onSendToArena}
-              className="inline-flex min-h-9 min-w-[132px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#232323] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#3C3C3B] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>
-                {isInArena ? t('summary.goToArena') : t('summary.sendToArena')}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const category: ShopOpenEventDetail['category'] =
-                  pokemon.currentHp < derived.maxHp
-                    ? 'healing'
-                    : (pokemon.statuses ?? []).length > 0
-                      ? 'status'
-                      : 'all';
-                const detail: ShopOpenEventDetail = {
-                  tab: 'bag',
-                  category,
-                  contextTitle: null,
-                };
-                if (onOpenBag) {
-                  onOpenBag(detail);
-                } else if (typeof window !== 'undefined') {
-                  window.dispatchEvent(
-                    new CustomEvent(SHOP_OPEN_EVENT, { detail }),
-                  );
-                }
-              }}
-              title={t('summary.bagTitle')}
-              className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-surface)]"
-            >
-              <Backpack className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{t('summary.bag')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onEdit}
-              className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/30 bg-white/95 px-2.5 py-1.5 text-xs font-bold text-[#232323] transition-colors hover:bg-white"
-            >
-              <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{t('summary.edit')}</span>
-            </button>
-            {evolutionReadiness?.isReady && onOpenEvolution && (
+            {effectiveOnSendToArena && (
               <button
                 type="button"
-                onClick={onOpenEvolution}
+                disabled={sendToArenaDisabled}
+                title={sendToArenaTitle}
+                onClick={effectiveOnSendToArena}
+                className="inline-flex min-h-9 min-w-[132px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#232323] px-3 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#3C3C3B] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Swords className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  {isInArena ? t('summary.goToArena') : t('summary.sendToArena')}
+                </span>
+              </button>
+            )}
+            {showBagButton && (
+              <button
+                type="button"
+                onClick={() => {
+                  const category: ShopOpenEventDetail['category'] =
+                    pokemon.currentHp < derived.maxHp
+                      ? 'healing'
+                      : (pokemon.statuses ?? []).length > 0
+                        ? 'status'
+                        : 'all';
+                  const detail: ShopOpenEventDetail = {
+                    tab: 'bag',
+                    category,
+                    contextTitle: null,
+                  };
+                  if (onOpenBag) {
+                    onOpenBag(detail);
+                  } else if (typeof window !== 'undefined') {
+                    window.dispatchEvent(
+                      new CustomEvent(SHOP_OPEN_EVENT, { detail }),
+                    );
+                  }
+                }}
+                title={t('summary.bagTitle')}
+                className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)]/45 bg-[var(--pr-chip-teal-bg)] px-2.5 py-1.5 text-xs font-bold text-[var(--pr-accent-teal-text)] transition-colors hover:bg-[var(--pr-surface)]"
+              >
+                <Backpack className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t('summary.bag')}</span>
+              </button>
+            )}
+            {effectiveOnEdit && (
+              <button
+                type="button"
+                onClick={effectiveOnEdit}
+                className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/30 bg-white/95 px-2.5 py-1.5 text-xs font-bold text-[#232323] transition-colors hover:bg-white"
+              >
+                <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t('summary.edit')}</span>
+              </button>
+            )}
+            {evolutionReadiness?.isReady && effectiveOnOpenEvolution && (
+              <button
+                type="button"
+                onClick={effectiveOnOpenEvolution}
                 className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#D99B26] px-2.5 py-1.5 text-xs font-extrabold text-[#1C1C1B] hover:bg-[#E8B13E]"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t('summary.evolve')}</span>
               </button>
             )}
-            {onDepositToBox && (
+            {effectiveOnDepositToBox && (
               <button
                 type="button"
                 disabled={!canDepositToBox}
-                onClick={onDepositToBox}
+                onClick={effectiveOnDepositToBox}
                 title={t('summary.depositTitle')}
                 aria-label={t('summary.depositTitle')}
                 className="inline-flex min-h-9 min-w-[96px] flex-1 items-center justify-center gap-1 rounded-lg border border-white/30 bg-black/20 px-2.5 py-1.5 text-xs font-bold text-white transition-colors hover:bg-black/35 disabled:cursor-not-allowed disabled:opacity-45"
@@ -970,6 +1000,7 @@ export function PlayerSummarySheet({
               </button>
             )}
           </div>
+          )}
         </div>
 
         {/* Corebook 3.0 Ability Box (matching Stitch bottom-left) */}
@@ -1030,7 +1061,7 @@ export function PlayerSummarySheet({
                   <>
                     <span className="font-display inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-white">
                       <span>{attrLabel}</span>
-                      {onOpenSkillCheck && (
+                      {effectiveOnOpenSkillCheck && (
                         <Dices
                           className="h-3 w-3 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
                           aria-hidden="true"
@@ -1049,13 +1080,13 @@ export function PlayerSummarySheet({
                     />
                   </>
                 );
-                if (onOpenSkillCheck) {
+                if (effectiveOnOpenSkillCheck) {
                   return (
                     <button
                       key={key}
                       type="button"
                       onClick={() =>
-                        onOpenSkillCheck({
+                        effectiveOnOpenSkillCheck({
                           actorKind: 'pokemon',
                           pokemonId: pokemon.instanceId,
                           attribute: key,
@@ -1094,7 +1125,7 @@ export function PlayerSummarySheet({
                   <>
                     <span className="inline-flex min-w-0 items-center gap-1 truncate font-semibold text-white/95">
                       <span className="truncate">{skillLabel}</span>
-                      {onOpenSkillCheck && (
+                      {effectiveOnOpenSkillCheck && (
                         <Dices
                           className="h-2.5 w-2.5 shrink-0 opacity-65 transition-opacity group-hover:opacity-100"
                           aria-hidden="true"
@@ -1113,13 +1144,13 @@ export function PlayerSummarySheet({
                     />
                   </>
                 );
-                if (onOpenSkillCheck) {
+                if (effectiveOnOpenSkillCheck) {
                   return (
                     <button
                       key={key}
                       type="button"
                       onClick={() =>
-                        onOpenSkillCheck({
+                        effectiveOnOpenSkillCheck({
                           actorKind: 'pokemon',
                           pokemonId: pokemon.instanceId,
                           skill: key,
@@ -1151,19 +1182,23 @@ export function PlayerSummarySheet({
             <h3 className="font-display text-sm font-extrabold uppercase tracking-wide text-[var(--pr-text)]">
               {t('summary.knownMovesHeading', { count: knownMoveIds.length })}
             </h3>
-            <button
-              type="button"
-              onClick={onOpenMoves ?? onEdit}
-              className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
-            >
-              <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
-              {t('summary.manage')}
-            </button>
+            {(effectiveOnOpenMoves || effectiveOnEdit) && (
+              <button
+                type="button"
+                onClick={effectiveOnOpenMoves ?? effectiveOnEdit}
+                className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface-alt)] px-2 py-0.5 text-[11px] font-semibold text-[var(--pr-text-muted)] hover:text-[var(--pr-text)]"
+              >
+                <ArrowUpCircle className="h-3 w-3" aria-hidden="true" />
+                {t('summary.manage')}
+              </button>
+            )}
           </div>
 
           {knownMoveIds.length === 0 ? (
             <p className="rounded-xl border border-dashed border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] p-4 text-center text-xs text-[var(--pr-text-muted)]">
-              {t('summary.noMovesHint')}
+              {readOnlyBox
+                ? t('summary.noMovesReadOnly')
+                : t('summary.noMovesHint')}
             </p>
           ) : (
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -1310,7 +1345,7 @@ export function PlayerSummarySheet({
                 <>
                   <span className="font-display inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-white">
                     <span>{socialLabel}</span>
-                    {onOpenSkillCheck && (
+                    {effectiveOnOpenSkillCheck && (
                       <Dices
                         className="h-3 w-3 shrink-0 opacity-70 transition-opacity group-hover:opacity-100"
                         aria-hidden="true"
@@ -1329,13 +1364,13 @@ export function PlayerSummarySheet({
                   />
                 </>
               );
-              if (onOpenSkillCheck) {
+              if (effectiveOnOpenSkillCheck) {
                 return (
                   <button
                     key={key}
                     type="button"
                     onClick={() =>
-                      onOpenSkillCheck({
+                      effectiveOnOpenSkillCheck({
                         actorKind: 'pokemon',
                         pokemonId: pokemon.instanceId,
                         attribute: key,
@@ -1393,11 +1428,13 @@ export function PlayerSummarySheet({
                   value={happiness}
                   max={5}
                   size="sm"
-                  interactive={Boolean(onSetHappiness)}
+                  interactive={Boolean(effectiveOnSetHappiness)}
                   onSelect={
-                    onSetHappiness
+                    effectiveOnSetHappiness
                       ? (nextVal) =>
-                          onSetHappiness(Math.min(5, Math.max(0, nextVal)))
+                          effectiveOnSetHappiness(
+                            Math.min(5, Math.max(0, nextVal)),
+                          )
                       : undefined
                   }
                   ariaLabel={t('summary.happinessLabel')}
@@ -1418,11 +1455,13 @@ export function PlayerSummarySheet({
                   value={loyalty}
                   max={5}
                   size="sm"
-                  interactive={Boolean(onSetLoyalty)}
+                  interactive={Boolean(effectiveOnSetLoyalty)}
                   onSelect={
-                    onSetLoyalty
+                    effectiveOnSetLoyalty
                       ? (nextVal) =>
-                          onSetLoyalty(Math.min(5, Math.max(0, nextVal)))
+                          effectiveOnSetLoyalty(
+                            Math.min(5, Math.max(0, nextVal)),
+                          )
                       : undefined
                   }
                   ariaLabel={t('summary.loyaltyLabel')}
