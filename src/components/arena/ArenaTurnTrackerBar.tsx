@@ -1,8 +1,10 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   Clock,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -71,6 +73,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
     handleAddCombatantToTracker,
     handleRemoveCombatantFromTracker,
     handleAdjustTrackerActions,
+    handleUpdateCombatantInitiative,
     handleDelayActiveTurn,
     handleJumpToTurn,
     handleCompleteTurn,
@@ -89,6 +92,58 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
 
   const { lang, t } = useI18n();
   const italianFallbackLangProps = getItalianFallbackLangProps(lang);
+
+  const [editingInitRefId, setEditingInitRefId] = useState<string | null>(null);
+  const [editingInitDraft, setEditingInitDraft] = useState<{
+    refId: string;
+    baseTotal: number;
+    value: string;
+  } | null>(null);
+
+  const handleToggleInitEditor = (refId: string) => {
+    setEditingInitRefId((prev) => (prev === refId ? null : refId));
+    setEditingInitDraft(null);
+  };
+
+  const handleSelectInitiativeDie = (refId: string, die: number) => {
+    setEditingInitDraft(null);
+    handleUpdateCombatantInitiative(refId, { initiativeDie: die });
+  };
+
+  const handleStepInitiativeTotal = (
+    refId: string,
+    currentTotal: number,
+    delta: number,
+  ) => {
+    setEditingInitDraft(null);
+    handleUpdateCombatantInitiative(refId, {
+      initiativeTotal: currentTotal + delta,
+    });
+  };
+
+  const handleCommitInitiativeInput = (refId: string, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed) {
+      setEditingInitDraft(null);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setEditingInitDraft(null);
+      return;
+    }
+    setEditingInitDraft(null);
+    handleUpdateCombatantInitiative(refId, {
+      initiativeTotal: Math.trunc(parsed),
+    });
+  };
+
+  const handleCloseInitEditor = (refId: string) => {
+    if (editingInitDraft && editingInitDraft.refId === refId) {
+      handleCommitInitiativeInput(refId, editingInitDraft.value);
+    }
+    setEditingInitRefId(null);
+  };
 
   const nextTurnEntry = nextTurnPreview?.nextActiveRefId
     ? sortedTurnEntries.find((e) => e.refId === nextTurnPreview.nextActiveRefId) ??
@@ -251,52 +306,73 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 </button>
               )}
 
-              {masterTurnBanner.phase === 'active_turn' &&
-                (masterTurnBanner.needsAttackerSync &&
-                masterTurnBanner.actorRefId ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (masterTurnBanner.actorRefId) {
-                        handleSelectSlotAsAttacker(masterTurnBanner.actorRefId);
-                        setMasterArenaTab('fight');
-                      }
-                    }}
-                    className="pr-btn-primary text-xs"
-                  >
-                    <span>
-                      {t('masterArena.turnTracker.returnToActor', {
-                        name:
-                          masterTurnBanner.actorName ??
-                          t('masterArena.turnTracker.combatantFallback'),
-                      })}
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={!canAdvanceCurrentTurn}
-                    onClick={handleCompleteTurn}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-45 ${
-                      nextTurnPreview?.shouldEndRound
-                        ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
-                        : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
-                    }`}
-                  >
-                    <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>
-                      {nextTurnPreview?.shouldEndRound
-                        ? t('masterArena.turnTracker.closeRoundArrow', {
-                            round: activeArena.round,
-                          })
-                        : nextTurnEntry
-                          ? t('masterArena.turnTracker.passToNextArrow', {
-                              name: nextTurnEntry.displayName,
+              {masterTurnBanner.phase === 'active_turn' && (
+                <>
+                  {masterTurnBanner.needsAttackerSync &&
+                  masterTurnBanner.actorRefId ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (masterTurnBanner.actorRefId) {
+                          handleSelectSlotAsAttacker(
+                            masterTurnBanner.actorRefId,
+                          );
+                          setMasterArenaTab('fight');
+                        }
+                      }}
+                      className="pr-btn-primary text-xs"
+                    >
+                      <span>
+                        {t('masterArena.turnTracker.returnToActor', {
+                          name:
+                            masterTurnBanner.actorName ??
+                            t('masterArena.turnTracker.combatantFallback'),
+                        })}
+                      </span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!canAdvanceCurrentTurn}
+                      onClick={handleCompleteTurn}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-opacity hover:opacity-90 disabled:opacity-45 ${
+                        nextTurnPreview?.shouldEndRound
+                          ? 'bg-[var(--pr-accent-emerald)] text-[var(--pr-on-emerald)]'
+                          : 'bg-[var(--pr-accent-sky)] text-[var(--pr-on-sky)]'
+                      }`}
+                    >
+                      <SkipForward
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {nextTurnPreview?.shouldEndRound
+                          ? t('masterArena.turnTracker.closeRoundArrow', {
+                              round: activeArena.round,
                             })
-                          : t('masterArena.turnTracker.endTurnArrow')}
-                    </span>
+                          : nextTurnEntry
+                            ? t('masterArena.turnTracker.passToNextArrow', {
+                                name: nextTurnEntry.displayName,
+                              })
+                            : t('masterArena.turnTracker.endTurnArrow')}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleDelayActiveTurn}
+                    disabled={!activeTurnTracker.activeTurnRefId}
+                    className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
+                  >
+                    <Clock
+                      className="h-3.5 w-3.5 text-[var(--pr-accent-gold-text)]"
+                      aria-hidden="true"
+                    />
+                    <span>{t('masterArena.turnTracker.delayTurn')}</span>
                   </button>
-                ))}
+                </>
+              )}
 
               {masterTurnBanner.phase === 'paused' && (
                 <button
@@ -343,18 +419,20 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
 
                   {activeTurnTracker.active && (
                     <>
-                      <button
-                        type="button"
-                        onClick={handleDelayActiveTurn}
-                        disabled={!activeTurnTracker.activeTurnRefId}
-                        className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
-                      >
-                        <Clock
-                          className="h-3 w-3 text-[var(--pr-accent-gold)]"
-                          aria-hidden="true"
-                        />
-                        <span>{t('masterArena.turnTracker.delayTurn')}</span>
-                      </button>
+                      {masterTurnBanner.phase !== 'active_turn' && (
+                        <button
+                          type="button"
+                          onClick={handleDelayActiveTurn}
+                          disabled={!activeTurnTracker.activeTurnRefId}
+                          className="pr-target-min inline-flex items-center gap-1 rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)] disabled:opacity-45"
+                        >
+                          <Clock
+                            className="h-3 w-3 text-[var(--pr-accent-gold)]"
+                            aria-hidden="true"
+                          />
+                          <span>{t('masterArena.turnTracker.delayTurn')}</span>
+                        </button>
+                      )}
 
                       <button
                         type="button"
@@ -698,10 +776,26 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   ) || pkmn.outOfRange.moveNameIt
                 : null;
 
+              const isEditingInit = editingInitRefId === entry.refId;
+              const initEditorId = `turn-init-editor-${idx}`;
+              const isStandardInitFormula =
+                entry.initiativeTotal ===
+                entry.baseInitiative + entry.initiativeDie;
+              const initInputValue =
+                editingInitDraft &&
+                editingInitDraft.refId === entry.refId &&
+                editingInitDraft.baseTotal === entry.initiativeTotal
+                  ? editingInitDraft.value
+                  : String(entry.initiativeTotal);
+
               return (
                 <div
                   key={entry.refId}
-                  className={`flex min-w-[205px] max-w-[240px] shrink-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
+                  className={`flex shrink-0 flex-col justify-between gap-2 rounded-xl border p-2.5 text-xs transition-colors ${
+                    isEditingInit
+                      ? 'min-w-[238px] max-w-[264px]'
+                      : 'min-w-[205px] max-w-[240px]'
+                  } ${
                     isCurrent
                       ? 'border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)]/15 shadow-sm shadow-[var(--pr-accent-emerald)]/10'
                       : isNext
@@ -714,35 +808,37 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                   }`}
                 >
                   <div className="flex items-start justify-between gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => handleJumpToTurn(entry.refId)}
-                      title={
-                        isTrainerEntry
-                          ? t('masterArena.turnTracker.jumpTrainerTitle')
-                          : t('masterArena.turnTracker.jumpCombatantTitle')
-                      }
-                      className="pr-target-min flex min-w-0 flex-1 items-center gap-2 text-left hover:opacity-90"
-                    >
-                      {isTrainerEntry ? (
-                        <AccessibleIconBadge
-                          label={t('masterArena.turnTracker.trainerLabel')}
-                          icon="🧑"
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/20 text-base"
-                        />
-                      ) : sp ? (
-                        <PokemonSprite
-                          species={sp}
-                          typeChart={data.typeChart}
-                          size="sm"
-                        />
-                      ) : (
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-surface-alt)] text-[10px] font-bold text-[var(--pr-text-muted)]">
-                          #{idx + 1}
-                        </span>
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
+                    <div className="flex min-w-0 flex-1 items-start gap-2">
+                      <div className="shrink-0">
+                        {isTrainerEntry ? (
+                          <AccessibleIconBadge
+                            label={t('masterArena.turnTracker.trainerLabel')}
+                            icon="🧑"
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-accent-sky)]/40 bg-[var(--pr-accent-sky)]/20 text-base"
+                          />
+                        ) : sp ? (
+                          <PokemonSprite
+                            species={sp}
+                            typeChart={data.typeChart}
+                            size="sm"
+                          />
+                        ) : (
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--pr-surface-alt)] text-[10px] font-bold text-[var(--pr-text-muted)]">
+                            #{idx + 1}
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <button
+                          type="button"
+                          onClick={() => handleJumpToTurn(entry.refId)}
+                          title={
+                            isTrainerEntry
+                              ? t('masterArena.turnTracker.jumpTrainerTitle')
+                              : t('masterArena.turnTracker.jumpCombatantTitle')
+                          }
+                          className="pr-btn-compact flex max-w-full items-center gap-1 text-left hover:opacity-90"
+                        >
                           <span className="font-mono-num text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
                             #{idx + 1}
                           </span>
@@ -755,14 +851,33 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                           >
                             {entry.displayName}
                           </span>
-                        </div>
-                        <div className="font-mono-num text-[10px] text-[var(--pr-text-muted)]">
-                          {t('masterArena.turnTracker.initShort')}{' '}
-                          <strong className="text-[var(--pr-accent-gold-text)]">
-                            {entry.initiativeTotal}
-                          </strong>{' '}
-                          ({entry.baseInitiative}+{entry.initiativeDie})
-                        </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleInitEditor(entry.refId)}
+                          aria-expanded={isEditingInit}
+                          aria-controls={initEditorId}
+                          title={t('masterArena.turnTracker.editInitiativeTitle')}
+                          className={`pr-btn-compact font-mono-num mt-0.5 inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                            isEditingInit
+                              ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-chip-gold-bg)] text-[var(--pr-accent-gold-text)] shadow-sm'
+                              : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface)] text-[var(--pr-text-muted)] hover:border-[var(--pr-accent-gold)]/70 hover:text-[var(--pr-text)]'
+                          }`}
+                        >
+                          <span>
+                            {t('masterArena.turnTracker.initShort')}{' '}
+                            <strong className="text-[var(--pr-accent-gold-text)]">
+                              {entry.initiativeTotal}
+                            </strong>{' '}
+                            {isStandardInitFormula
+                              ? `(${entry.baseInitiative}+${entry.initiativeDie})`
+                              : `(${t('masterArena.turnTracker.initManualShort')})`}
+                          </span>
+                          <Pencil
+                            className="h-2.5 w-2.5 shrink-0"
+                            aria-hidden="true"
+                          />
+                        </button>
                         {isTrainerEntry && (
                           <div className="font-mono-num text-[10px] text-[var(--pr-accent-sky-text)]">
                             {normSelfTrainer
@@ -789,7 +904,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                           </div>
                         )}
                       </div>
-                    </button>
+                    </div>
 
                     <button
                       type="button"
@@ -804,6 +919,133 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                       <X className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                   </div>
+
+                  {/* Inline Initiative Editor (1d6 quick buttons + manual total override) */}
+                  {isEditingInit && (
+                    <section
+                      id={initEditorId}
+                      aria-label={t('masterArena.turnTracker.initEditorAria', {
+                        name: entry.displayName,
+                      })}
+                      className="space-y-1.5 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-surface)] p-1.5 shadow-sm"
+                    >
+                      <div className="grid grid-cols-6 gap-1">
+                        {([1, 2, 3, 4, 5, 6] as const).map((die) => {
+                          const isSelectedDie =
+                            isStandardInitFormula && entry.initiativeDie === die;
+                          return (
+                            <button
+                              key={die}
+                              type="button"
+                              aria-pressed={isSelectedDie}
+                              aria-label={t(
+                                'masterArena.turnTracker.initDieAria',
+                                { die, name: entry.displayName },
+                              )}
+                              onClick={() =>
+                                handleSelectInitiativeDie(entry.refId, die)
+                              }
+                              className={`pr-btn-compact font-mono-num rounded border px-1 py-0.5 text-[11px] transition-colors ${
+                                isSelectedDie
+                                  ? 'border-[var(--pr-accent-gold)] bg-[var(--pr-accent-gold)] font-bold text-[var(--pr-on-gold)] shadow-sm'
+                                  : 'border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] font-semibold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]'
+                              }`}
+                            >
+                              {die}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-1 pt-0.5">
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] font-bold text-[var(--pr-text)]">
+                            {t('masterArena.turnTracker.initTotalLabel')}
+                          </span>
+                          <input
+                            type="number"
+                            inputMode="numeric"
+                            value={initInputValue}
+                            aria-label={t(
+                              'masterArena.turnTracker.initTotalInputAria',
+                              { name: entry.displayName },
+                            )}
+                            onChange={(e) =>
+                              setEditingInitDraft({
+                                refId: entry.refId,
+                                baseTotal: entry.initiativeTotal,
+                                value: e.target.value,
+                              })
+                            }
+                            onBlur={(e) =>
+                              handleCommitInitiativeInput(
+                                entry.refId,
+                                e.currentTarget.value,
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                handleCommitInitiativeInput(
+                                  entry.refId,
+                                  e.currentTarget.value,
+                                );
+                              } else if (e.key === 'Escape') {
+                                setEditingInitDraft(null);
+                                setEditingInitRefId(null);
+                              }
+                            }}
+                            className="font-mono-num min-h-6 w-12 rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1 py-0.5 text-center text-[11px] font-bold text-[var(--pr-text)]"
+                          />
+                        </div>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleStepInitiativeTotal(
+                                entry.refId,
+                                entry.initiativeTotal,
+                                -1,
+                              )
+                            }
+                            aria-label={t(
+                              'masterArena.turnTracker.initDecreaseAria',
+                              { name: entry.displayName },
+                            )}
+                            className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                          >
+                            -1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleStepInitiativeTotal(
+                                entry.refId,
+                                entry.initiativeTotal,
+                                1,
+                              )
+                            }
+                            aria-label={t(
+                              'masterArena.turnTracker.initIncreaseAria',
+                              { name: entry.displayName },
+                            )}
+                            className="pr-btn-compact font-mono-num rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface-inset)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-text)] hover:bg-[var(--pr-surface-hover)]"
+                          >
+                            +1
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCloseInitEditor(entry.refId)}
+                            className="pr-btn-compact inline-flex items-center gap-0.5 rounded border border-[var(--pr-accent-emerald)] bg-[var(--pr-accent-emerald)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-on-emerald)] hover:opacity-90"
+                          >
+                            <Check className="h-2.5 w-2.5" aria-hidden="true" />
+                            <span>
+                              {t('masterArena.turnTracker.initDoneButton')}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    </section>
+                  )}
 
                   {/* Badge di stato */}
                   <div className="flex flex-wrap items-center gap-1">
