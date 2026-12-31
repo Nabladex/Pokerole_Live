@@ -996,10 +996,14 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     if FLAT_DAMAGE_REDUCTION_RE.search(s):
         return changes
 
+    # Ignore random-stat clauses (e.g. Acupressione: "Aumenta casualmente di 1 ...")
+    if re.search(r"\baument\w*\s+casualmente\b", s):
+        return changes
+
     is_up = bool(re.search(r"\b(aumenta|aumentano|aumentare|incrementa|incrementare)\b", s))
     is_down = bool(re.search(r"\b(riduce|riducono|ridurre|diminuisce|diminuiscono|diminuire|abbassa|abbassare|cala|calare)\b", s))
     m_acc_penalty = re.search(
-        r"\brimuov(?:e|ono|ere)\s+(\d+)\s+success[oi]\s+(?:da|a)\s+tutti\s+i\s+tiri\s+(?:di\s+)?precisione\b",
+        r"\brimuov(?:e|i|ono|ere)\s+(\d+)\s+success[oi]\s+(?:da|a)\s+tutti\s+i\s+tiri\s+(?:di\s+)?precisione\b",
         s,
     )
     if not (is_up or is_down or m_acc_penalty):
@@ -1009,7 +1013,7 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
         # Skip incoming-attack evasion/cover clauses targeting the user (e.g. Barricata)
         if re.search(r"che\s+bersagliano\s+(?:l['’])?utilizzatore", s):
             return []
-        amt = max(1, min(3, int(m_acc_penalty.group(1))))
+        amt = max(1, min(5, int(m_acc_penalty.group(1))))
         if target_hint:
             target = target_hint
         elif re.search(r"bersagli|avversari|nemico|nemici|colpiti", s):
@@ -1038,11 +1042,17 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     else:
         target = "self" if sign > 0 else "foe"
 
+    def _amount_for_pos(text: str, pos: int) -> int:
+        preceding = list(re.finditer(r"(?:di|per)\s+(\d+)", text[:pos]))
+        val = int(preceding[-1].group(1)) if preceding else amt
+        return max(1, min(3, val))
+
     # Match ordered stat names (difesa speciale / dif. sp before difesa)
-    found_stats: list[str] = []
+    found_stats: list[tuple[str, int]] = []
     # Mask out "dif. sp." / "difesa speciale" before matching "difesa" or "speciale"
-    if re.search(r"dif(?:esa)?\.?\s*sp(?:eciale)?\.?", s):
-        found_stats.append("spDefense")
+    m_spdef = re.search(r"dif(?:esa)?\.?\s*sp(?:eciale)?\.?", s)
+    if m_spdef:
+        found_stats.append(("spDefense", _amount_for_pos(s, m_spdef.start())))
         s_masked = re.sub(r"dif(?:esa)?\.?\s*sp(?:eciale)?\.?", " __MASK__ ", s)
     else:
         s_masked = s
@@ -1051,19 +1061,24 @@ def parse_stat_change_phrase(phrase: str, target_hint: str | None = None) -> lis
     # before matching standalone "speciale" as a stat name
     s_masked = MOVE_CATEGORY_SPECIAL_RE.sub(" __CAT__ ", s_masked)
 
-    if re.search(r"\bdifes[ae]\b", s_masked):
-        found_stats.append("defense")
-    if re.search(r"\bforza\b", s_masked):
-        found_stats.append("strength")
-    if re.search(r"\bdestrezza\b", s_masked):
-        found_stats.append("dexterity")
-    if re.search(r"\bspeciale\b", s_masked):
-        found_stats.append("special")
-    if re.search(r"\bprecisione\b", s_masked) and not re.search(r"bassa precisione", s_masked):
-        found_stats.append("accuracy")
+    m_def = re.search(r"\bdifes[ae]\b", s_masked)
+    if m_def:
+        found_stats.append(("defense", _amount_for_pos(s_masked, m_def.start())))
+    m_str = re.search(r"\bforza\b", s_masked)
+    if m_str:
+        found_stats.append(("strength", _amount_for_pos(s_masked, m_str.start())))
+    m_dex = re.search(r"\bdestrezza\b", s_masked)
+    if m_dex:
+        found_stats.append(("dexterity", _amount_for_pos(s_masked, m_dex.start())))
+    m_spe = re.search(r"\bspeciale\b", s_masked)
+    if m_spe:
+        found_stats.append(("special", _amount_for_pos(s_masked, m_spe.start())))
+    m_acc = re.search(r"\bprecisione\b", s_masked)
+    if m_acc and not re.search(r"bassa precisione", s_masked):
+        found_stats.append(("accuracy", _amount_for_pos(s_masked, m_acc.start())))
 
-    for st in found_stats:
-        changes.append({"target": target, "stat": st, "delta": sign * amt})
+    for st, st_amt in found_stats:
+        changes.append({"target": target, "stat": st, "delta": sign * st_amt})
     return changes
 
 
@@ -1079,7 +1094,7 @@ def parse_status_from_text(clause: str) -> str | None:
         return "burn1"
     if re.search(r"paraliz", s):
         return "paralysis"
-    if re.search(r"intossic|avvelenament\w*\s*grav|gravemente\s+avvelenat\w*", s):
+    if re.search(r"intossic|avvelenament\w*\s*grav|gravemente\s+avvelenat\w*|avvelen\w*\s+gravemente", s):
         return "badlyPoisoned"
     if re.search(r"avvelen", s):
         return "poison"
@@ -1141,7 +1156,7 @@ def parse_move_mechanics(
         mech["lowAccuracy"] = low_acc
 
     # Critical / Never Miss / Flags
-    if re.search(r"critico elevato|alto critico", eff_low):
+    if category != "Support" and re.search(r"critico elevato|alto critico", eff_low):
         mech["highCritical"] = True
     if re.search(r"\bbrutto\s+colpo\b", eff_low):
         mech["alwaysCritical"] = True
@@ -1157,13 +1172,24 @@ def parse_move_mechanics(
             mech["isBite"] = True
     if re.search(r"tipo taglio|mossa taglio", eff_low):
         mech["isCutter"] = True
-    if re.search(r"(?:tipo|mossa)\s+(?:sonor|suon)", eff_low):
+    eff_for_sound = re.sub(r'[“"«][^”"»]*[”"»]', "", eff_low)
+    if re.search(r"(?:tipo|mossa)\s+(?:sonor|suon)", eff_for_sound) or norm_key(name_it) in (
+        "boato",
+        "confidenza",
+        "dracofonia",
+        "psicorumore",
+    ):
         mech["isSound"] = True
+    if re.search(r"(?:tipo|mossa)\s+pugno", eff_low) or norm_key(name_it) in ("palmoforza",):
+        mech["isPunch"] = True
     if re.search(r"tipo\s+proiettil|mossa\s+proiettil", eff_low):
         mech["isBullet"] = True
     if re.search(r"tipo polver|mossa polver", eff_low):
         mech["isPowder"] = True
-    if re.search(r"tipo vento|mossa vento", eff_low):
+    if re.search(r"tipo vento|mossa vento", eff_low) or norm_key(name_it) in (
+        "scacciabruma",
+        "ventargenteo",
+    ):
         mech["isWind"] = True
     # Exclude conditional "diventa Danno Letale" clauses (e.g. anti-Dynamax moves pp. 457, 459, 472)
     eff_for_lethal = re.sub(
@@ -1171,7 +1197,7 @@ def parse_move_mechanics(
         "",
         eff_low,
     )
-    if re.search(r"danno letale|danni letali|\bletale\b", eff_for_lethal):
+    if category != "Support" and re.search(r"danno letale|danni letali|\bletale\b", eff_for_lethal):
         mech["isLethal"] = True
 
     # Reactions & Shields
@@ -1258,7 +1284,13 @@ def parse_move_mechanics(
         has_conditional = bool(
             re.search(r"\b(?:non|se|ogni|quando|fino\s+a|massimo)\b", slow)
         )
-        if has_conditional and not re.search(r"\bquando\s+inizia\s+a\s+caricarsi\b", slow):
+        is_on_hit_acc_penalty = bool(
+            re.search(
+                r"^se\s+ha\s+successo,\s+rimuov(?:e|i|ono|ere)\s+\d+\s+success[oi]\s+(?:da|a)\s+tutti\s+i\s+tiri\s+(?:di\s+)?precisione\b",
+                slow,
+            )
+        )
+        if has_conditional and not is_on_hit_acc_penalty and not re.search(r"\bquando\s+inizia\s+a\s+caricarsi\b", slow):
             # Avoid misparsing conditional / explanatory clauses like "se il bersaglio..." unless it's guaranteed status
             if not re.search(r"^(?:paralizza|addormenta|confond[ei]|avvelena|intossica|infligg[ei])", slow):
                 continue
@@ -1266,8 +1298,8 @@ def parse_move_mechanics(
         # Guaranteed status check
         if guaranteed_status is None:
             m_g = re.search(
-                r"\b(infligg[ei]\s+(?:bruciatura(?:\s+di\s+\d+°?\s*grado)?|paralisi|avvelenamento|intossicazione|sonno|congelamento|confusione)|"
-                r"paralizza(?:\s+il\s+bersaglio)?|addormenta(?:\s+il\s+bersaglio)?|confond[ei](?:\s+il\s+bersaglio)?|avvelena(?:\s+il\s+bersaglio)?|"
+                r"\b(infligg[ei]\s+(?:bruciatura(?:\s+di\s+\d+°?\s*grado)?|paralisi|avvelenamento(?:\s+grave)?|intossicazione|sonno|congelamento|confusione)|"
+                r"paralizza(?:\s+il\s+bersaglio)?|addormenta(?:\s+il\s+bersaglio)?|confond[ei](?:\s+il\s+bersaglio)?|avvelena(?:\s+gravemente)?(?:\s+il\s+bersaglio)?|"
                 r"diventa\s+infatuat\w*)\b",
                 slow,
             )

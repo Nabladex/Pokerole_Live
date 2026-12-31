@@ -312,38 +312,6 @@
       "nature"
     ],
     "target": "self",
-    "statChanges": [
-      {
-        "target": "self",
-        "stat": "spDefense",
-        "delta": 1
-      },
-      {
-        "target": "self",
-        "stat": "defense",
-        "delta": 1
-      },
-      {
-        "target": "self",
-        "stat": "strength",
-        "delta": 1
-      },
-      {
-        "target": "self",
-        "stat": "dexterity",
-        "delta": 1
-      },
-      {
-        "target": "self",
-        "stat": "special",
-        "delta": 1
-      },
-      {
-        "target": "self",
-        "stat": "accuracy",
-        "delta": 1
-      }
-    ],
     "effectIt": "Su Sé Stesso. Aumenta casualmente di 1 un'Attributo o un Tratto dell'Utilizzatore (Forza, Destrezza, Speciale, Difesa, Difesa Speciale, Precisione, Elusione). Se questa Mossa viene usata di nuovo, l'incremento precedente verrà rimosso.",
     "flavorIt": "Il Pokémon inizia a premere sui punti di pressione del proprio corpo per sbloccare un potenziale nascosto che non sapeva nemmeno di avere."
   },
@@ -2541,7 +2509,7 @@
       {
         "target": "self",
         "stat": "dexterity",
-        "delta": 1
+        "delta": 2
       }
     ],
     "effectIt": "Su Sé Stesso. Aumenta di 1 la Forza e di 2 la Destrezza dell'Utilizzatore.",
@@ -6064,6 +6032,13 @@
     "highCritical": true,
     "isRanged": true,
     "isLethal": true,
+    "statChanges": [
+      {
+        "target": "foe",
+        "stat": "accuracy",
+        "delta": -5
+      }
+    ],
     "effectIt": "Bersaglio Singolo. Critico Elevato. Danno Letale. Mossa Esclusiva. Se ha successo, rimuovi 5 Successi da tutti i Tiri di Precisione del Bersaglio. Per l'Intera Durata della Scena.",
     "flavorIt": "Con un colpo di artigli, Palkia scompone lo spazio intorno al suo nemico. Chi sopravvive al colpo raramente mantiene la propria forma originale, tantomeno riesce a muoversi come prima."
   },
@@ -6421,7 +6396,6 @@
       "channel"
     ],
     "target": "self",
-    "highCritical": true,
     "effectIt": "Su Sé Stesso. Tutte le Mosse Fisiche e Speciali dell'Utilizzatore ora possiedono l'Effetto Aggiuntivo “Critico Elevato”. Per l'Intera Durata della Scena.",
     "flavorIt": "Il Pokémon concentra tutta la sua attenzione nella lotta per rendere i suoi attacchi molto più precisi."
   },
@@ -8183,7 +8157,6 @@
       "charm"
     ],
     "target": "allies",
-    "highCritical": true,
     "effectIt": "Bersaglia gli Alleati a Portata. Tutte le Mosse Fisiche e Speciali degli Alleati ora possiedono l'Effetto Aggiuntivo “Critico Elevato”. *Se un Alleato è di Tipo Drago, Aumenta di 1 i suoi Forza e Speciale.",
     "flavorIt": "Con un possente ruggito, il Pokémon infiamma lo spirito combattivo dei suoi compagni guidandoli verso la vittoria."
   },
@@ -8949,7 +8922,7 @@
       {
         "dice": 5,
         "descriptionIt": "5 Dadi Opp.: Avvelenare gravemente il bersaglio",
-        "status": "poison"
+        "status": "badlyPoisoned"
       }
     ],
     "effectIt": "Bersaglio Singolo. Mossa Esclusiva. Tira 5 Dadi Opportunità per Avvelenare Gravemente il Bersaglio. A fine Round, se il Bersaglio è stato Avvelenato, Tira la sua Lealtà, se fa meno di 3 successi dal prossimo Round il Bersaglio è Alleato dell'Utilizzatore finché non è curato.",
@@ -9007,6 +8980,13 @@
     "target": "ally",
     "healHp": 5,
     "costsWillPoint": true,
+    "statChanges": [
+      {
+        "target": "foe",
+        "stat": "accuracy",
+        "delta": -1
+      }
+    ],
     "effectIt": "*Bersaglia Un Alleato o L'Utilizzatore. Mossa Esclusiva. Se ha successo, spendi 1 Punto Volontà per attivare l'effetto. Cura Completa. Cura tutti i Problemi di Stato. Rimuove 1 Successo da tutti i Tiri di Precisione di un Avversario.",
     "flavorIt": "Affida la tua fede alla luna. Prega durante i tempi più bui e la sua luce illuminerà il tuo cuore, condurrà gli erranti e disperderà le creature delle ombre."
   },
@@ -16341,7 +16321,6 @@
       "medicine"
     ],
     "target": "ally",
-    "isLethal": true,
     "effectIt": "L'Utilizzatore rianima e/o soccorre un Alleato Svenuto. Il Bersaglio non riceve più Danno Letale ogni ora. Ogni Danno Letale dell'Alleato riduce di 1 i Successi della Riserva di azione di questa Mossa. Questa Mossa può essere utilizzata sul Bersaglio una volta ogni ora.",
     "flavorIt": "Pressione sulla ferita! Massaggio cardiaco! Aspira il veleno! Oggi non perderai proprio nessuno!"
   },
@@ -17333,7 +17312,7 @@
     ],
     "target": "single",
     "lowAccuracy": 2,
-    "guaranteedStatus": "poison",
+    "guaranteedStatus": "badlyPoisoned",
     "effectIt": "Bersaglio Singolo. Bassa Precisione 2. Avvelena Gravemente il Bersaglio.",
     "flavorIt": "Una pericolosa tossina si insinua nel corpo della vittima, consumandone lentamente le forze dall'interno. Ogni istante che passa ne aggrava gli effetti."
   },
@@ -18449,7 +18428,7 @@
       {
         "dice": 5,
         "descriptionIt": "5 Dadi Opp.: Avvelenare gravemente il bersaglio",
-        "status": "poison"
+        "status": "badlyPoisoned"
       }
     ],
     "effectIt": "Bersaglio Singolo. Tipo Morso. Tira 5 Dadi Opportunità per Avvelenare Gravemente il Bersaglio.",
