@@ -9,6 +9,7 @@ import {
   clearSwitchResetVolatiles,
   detectEntryAbilityPrompt,
   getEffectiveAbilityId,
+  removeCombatantFromTracker,
   revertMegaEvolution,
   upsertCombatantInTracker,
 } from '../../engine';
@@ -133,6 +134,7 @@ export interface UseArenaFieldAndSessionParams {
   derived: ArenaDerivedState;
   startBattleRollInitiatives: ReturnType<typeof useArenaTurnTracker>['handleStartBattleRollInitiatives'];
   buildTurnCombatantInput: ReturnType<typeof useArenaTurnTracker>['buildTurnCombatantInput'];
+  buildHpByRefId?: ReturnType<typeof useArenaTurnTracker>['buildHpByRefId'];
   syncTurnTrackerUpdate: ReturnType<typeof useArenaTurnTracker>['syncTurnTrackerUpdate'];
   setLastWildEscapeResult: ReturnType<typeof useArenaCaptureAndEscape>['setLastWildEscapeResult'];
   setBallFetchMsg: ReturnType<typeof useArenaCaptureAndEscape>['setBallFetchMsg'];
@@ -143,6 +145,7 @@ export function useArenaFieldAndSession({
   derived,
   startBattleRollInitiatives,
   buildTurnCombatantInput,
+  buildHpByRefId,
   setLastWildEscapeResult,
   setBallFetchMsg,
   setAddedCaughtMsg,
@@ -569,6 +572,25 @@ export function useArenaFieldAndSession({
     const nextDefenderId =
       defenderRefId === refId ? (nextFoes[0] ?? null) : defenderRefId;
 
+    let nextTracker: TurnTrackerState | undefined;
+    if (
+      activeTurnTracker.active &&
+      activeTurnTracker.entries.some((entry) => entry.refId === refId)
+    ) {
+      nextTracker = removeCombatantFromTracker(
+        activeTurnTracker,
+        refId,
+        buildHpByRefId?.(),
+        { trickRoomActive },
+      );
+    }
+
+    const nextPendingEntryAbilities = pendingEntryAbilities.some(
+      (prompt) => prompt.combatantRefId === refId,
+    )
+      ? pendingEntryAbilities.filter((prompt) => prompt.combatantRefId !== refId)
+      : undefined;
+
     setManualTargetIds(undefined);
     commitBattleFormation({
       allySideIds: nextAllies,
@@ -576,6 +598,10 @@ export function useArenaFieldAndSession({
       battleFormat: battleSides.format,
       attackerId: nextAttackerId,
       defenderId: nextDefenderId,
+      ...(nextTracker ? { turnTracker: nextTracker } : {}),
+      ...(nextPendingEntryAbilities !== undefined
+        ? { pendingEntryAbilities: nextPendingEntryAbilities }
+        : {}),
       logEntry: {
         kind: 'info',
         text: t('arena.field.slotRemovedLog', {
