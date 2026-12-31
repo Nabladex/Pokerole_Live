@@ -5,11 +5,19 @@ import {
   getMegaFormsForSpecies,
   hasAbility,
   stripWildNicknameSuffix,
+  type ArenaTurnBannerState,
   type ArenaTurnBannerTone,
 } from '../../engine';
 import { hasTelepathyAbility } from '../../engine/abilities';
+import type { GameData } from '../../hooks/useGameData';
 import {
   getLanguage,
+  getLocalizedAbilityName,
+  getLocalizedItemName,
+  getLocalizedMoveName,
+  getLocalizedStatModifierLabel,
+  getLocalizedTerrainLabel,
+  getLocalizedWeatherLabel,
   translate,
   type AppLanguage,
 } from '../../i18n';
@@ -19,6 +27,7 @@ import type {
   ItemData,
   MasterSwitchKind,
   MoveData,
+  PendingEntryAbilityPrompt,
   PendingReactionPrompt,
   PokeBallId,
   PokemonInstance,
@@ -543,4 +552,501 @@ export function getReactionChipMeta(
     className:
       'border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)]',
   };
+}
+
+export function resolveTrackedMoveName(
+  data: Pick<GameData, 'movesMap'>,
+  ref: { moveId: string; moveNameIt: string },
+  lang: AppLanguage = getLanguage(),
+): string {
+  const move = data.movesMap[ref.moveId];
+  if (move) {
+    return getLocalizedMoveName(move, lang);
+  }
+  return getLocalizedMoveName(
+    { id: ref.moveId, name: '', nameIt: ref.moveNameIt },
+    lang,
+  );
+}
+
+export function resolvePivotMoveName(
+  data: Pick<GameData, 'moves'>,
+  pivot: { moveNameIt: string },
+  lang: AppLanguage = getLanguage(),
+): string {
+  if (lang === 'en') {
+    const matched = data.moves.find((m) => m.nameIt === pivot.moveNameIt);
+    if (matched) {
+      return getLocalizedMoveName(matched, lang);
+    }
+  }
+  return pivot.moveNameIt;
+}
+
+export function resolvePromptMoveName(
+  data: Pick<GameData, 'movesMap'>,
+  prompt: Pick<PendingReactionPrompt, 'moveId' | 'moveName'>,
+  lang: AppLanguage = getLanguage(),
+): string {
+  const move = data.movesMap[prompt.moveId];
+  if (move) {
+    return getLocalizedMoveName(move, lang);
+  }
+  return getLocalizedMoveName(
+    { id: prompt.moveId, name: '', nameIt: prompt.moveName },
+    lang,
+  );
+}
+
+export function resolvePlayerArenaEntryAbilityCopy(
+  prompt: PendingEntryAbilityPrompt,
+  data: Pick<GameData, 'abilitiesMap' | 'itemsMap'>,
+  lang: AppLanguage = getLanguage(),
+): { abilityName: string; summary: string } {
+  const abilityData = data.abilitiesMap[prompt.abilityId];
+  const abilityName = abilityData
+    ? getLocalizedAbilityName(abilityData, lang)
+    : getLocalizedAbilityName(
+        { id: prompt.abilityId, name: '', nameIt: prompt.abilityNameIt },
+        lang,
+      );
+
+  if (lang === 'it') {
+    return { abilityName, summary: prompt.summaryIt };
+  }
+
+  let summary: string;
+  switch (prompt.effectKind) {
+    case 'weather': {
+      const weather = getLocalizedWeatherLabel(prompt.weather ?? 'none', lang);
+      summary =
+        prompt.weatherRounds !== undefined
+          ? translate(
+              'playerArena.entryAbility.effect.weatherRounds',
+              { weather, rounds: prompt.weatherRounds },
+              lang,
+            )
+          : translate(
+              'playerArena.entryAbility.effect.weatherUntilLeave',
+              { weather },
+              lang,
+            );
+      break;
+    }
+    case 'terrain':
+      summary = translate(
+        'playerArena.entryAbility.effect.terrain',
+        {
+          terrain: getLocalizedTerrainLabel(prompt.terrain ?? 'none', lang),
+          rounds: prompt.terrainRounds ?? 5,
+        },
+        lang,
+      );
+      break;
+    case 'intimidate':
+      summary =
+        prompt.targetRefIds && prompt.targetRefIds.length === 0
+          ? translate(
+              'playerArena.entryAbility.effect.intimidateImmune',
+              undefined,
+              lang,
+            )
+          : translate(
+              'playerArena.entryAbility.effect.intimidate',
+              undefined,
+              lang,
+            );
+      break;
+    case 'download': {
+      const boostedStat = prompt.statBoost?.strength ? 'strength' : 'special';
+      summary = translate(
+        'playerArena.entryAbility.effect.download',
+        { stat: getLocalizedStatModifierLabel(boostedStat, lang) },
+        lang,
+      );
+      break;
+    }
+    case 'intrepid-sword':
+      summary = translate(
+        'playerArena.entryAbility.effect.intrepidSword',
+        undefined,
+        lang,
+      );
+      break;
+    case 'dauntless-shield':
+      summary = translate(
+        'playerArena.entryAbility.effect.dauntlessShield',
+        undefined,
+        lang,
+      );
+      break;
+    case 'pressure':
+      summary = translate(
+        'playerArena.entryAbility.effect.pressure',
+        undefined,
+        lang,
+      );
+      break;
+    case 'frisk': {
+      if (prompt.revealedItemId) {
+        const itemData = data.itemsMap[prompt.revealedItemId];
+        const itemName = itemData
+          ? getLocalizedItemName(itemData, lang)
+          : getLocalizedItemName(
+              { id: prompt.revealedItemId, nameIt: prompt.revealedItemId },
+              lang,
+            );
+        summary = translate(
+          'playerArena.entryAbility.effect.friskRevealed',
+          { item: itemName },
+          lang,
+        );
+      } else {
+        summary = translate(
+          'playerArena.entryAbility.effect.frisk',
+          undefined,
+          lang,
+        );
+      }
+      break;
+    }
+    case 'trace': {
+      if (prompt.copiedAbilityId) {
+        const copiedAbility = data.abilitiesMap[prompt.copiedAbilityId];
+        const copiedName = copiedAbility
+          ? getLocalizedAbilityName(copiedAbility, lang)
+          : getLocalizedAbilityName(
+              {
+                id: prompt.copiedAbilityId,
+                name: '',
+                nameIt: prompt.copiedAbilityId,
+              },
+              lang,
+            );
+        summary = translate(
+          'playerArena.entryAbility.effect.traceCopied',
+          { ability: copiedName },
+          lang,
+        );
+      } else {
+        summary = translate(
+          'playerArena.entryAbility.effect.trace',
+          undefined,
+          lang,
+        );
+      }
+      break;
+    }
+    case 'imposter':
+      summary = translate(
+        'playerArena.entryAbility.effect.imposter',
+        undefined,
+        lang,
+      );
+      break;
+    case 'orichalcum-pulse':
+      summary = translate(
+        'playerArena.entryAbility.effect.orichalcumPulse',
+        undefined,
+        lang,
+      );
+      break;
+    case 'hadron-engine':
+      summary = translate(
+        'playerArena.entryAbility.effect.hadronEngine',
+        undefined,
+        lang,
+      );
+      break;
+  }
+
+  return { abilityName, summary };
+}
+
+export interface ResolvePlayerArenaTurnBannerCopyInput {
+  turnBanner: ArenaTurnBannerState;
+  round: number;
+  isLive: boolean;
+  isMaster: boolean;
+  primaryReactionPrompt?: PendingReactionPrompt | null;
+  blockingStatusLabel?: string | null;
+  data: Pick<GameData, 'movesMap'>;
+  lang?: AppLanguage;
+}
+
+export function resolvePlayerArenaTurnBannerCopy(
+  input: ResolvePlayerArenaTurnBannerCopyInput,
+): { headline: string; subtext: string } {
+  const {
+    turnBanner,
+    round,
+    isLive,
+    isMaster,
+    primaryReactionPrompt,
+    blockingStatusLabel,
+    data,
+    lang = getLanguage(),
+  } = input;
+
+  switch (turnBanner.phase) {
+    case 'no_combatants': {
+      const canDeploy = isMaster || !isLive;
+      return {
+        headline: translate(
+          'playerArena.turnBanner.noCombatantsHeadline',
+          undefined,
+          lang,
+        ),
+        subtext: translate(
+          canDeploy
+            ? 'playerArena.turnBanner.noCombatantsSubtextDeploy'
+            : 'playerArena.turnBanner.noCombatantsSubtextWait',
+          undefined,
+          lang,
+        ),
+      };
+    }
+
+    case 'initiative_needed': {
+      const canStart = turnBanner.actionRequiredByMe;
+      return {
+        headline: translate(
+          canStart
+            ? 'playerArena.turnBanner.initiativeHeadlineStart'
+            : 'playerArena.turnBanner.initiativeHeadlineWait',
+          undefined,
+          lang,
+        ),
+        subtext: translate(
+          canStart
+            ? 'playerArena.turnBanner.initiativeSubtextStart'
+            : 'playerArena.turnBanner.initiativeSubtextWait',
+          undefined,
+          lang,
+        ),
+      };
+    }
+
+    case 'paused': {
+      const canResume = isMaster || !isLive;
+      return {
+        headline: translate(
+          'playerArena.turnBanner.pausedHeadline',
+          undefined,
+          lang,
+        ),
+        subtext: translate(
+          canResume
+            ? 'playerArena.turnBanner.pausedSubtextControl'
+            : 'playerArena.turnBanner.pausedSubtextWait',
+          undefined,
+          lang,
+        ),
+      };
+    }
+
+    case 'reaction_pending': {
+      const defenderName =
+        primaryReactionPrompt?.defenderName ??
+        (turnBanner.actorName
+          ? formatDisplayName(turnBanner.actorName)
+          : translate('playerArena.shell.defenderFallback', undefined, lang));
+      const moveName = primaryReactionPrompt
+        ? resolvePromptMoveName(data, primaryReactionPrompt, lang)
+        : null;
+      const attackerName = primaryReactionPrompt?.attackerName ?? null;
+      const ownerLabel =
+        turnBanner.ownerLabel ||
+        translate('playerArena.shell.defenderFallback', undefined, lang);
+
+      if (turnBanner.actionRequiredByMe) {
+        return {
+          headline:
+            moveName && attackerName
+              ? translate(
+                  'playerArena.turnBanner.reactionHeadlineYou',
+                  { move: moveName, attacker: attackerName },
+                  lang,
+                )
+              : translate('playerArena.banner.reactionYou', undefined, lang),
+          subtext: translate(
+            'playerArena.turnBanner.reactionSubtextYou',
+            { defender: defenderName },
+            lang,
+          ),
+        };
+      }
+
+      if (turnBanner.masterCanOverride) {
+        return {
+          headline: translate(
+            'playerArena.turnBanner.reactionHeadlineWait',
+            { owner: ownerLabel },
+            lang,
+          ),
+          subtext: moveName
+            ? translate(
+                'playerArena.turnBanner.reactionSubtextOverride',
+                { defender: defenderName, move: moveName },
+                lang,
+              )
+            : translate(
+                'playerArena.turnBanner.reactionSubtextOverrideGeneric',
+                { defender: defenderName },
+                lang,
+              ),
+        };
+      }
+
+      return {
+        headline: translate(
+          'playerArena.turnBanner.reactionHeadlineWait',
+          { owner: ownerLabel },
+          lang,
+        ),
+        subtext:
+          moveName && attackerName
+            ? translate(
+                'playerArena.turnBanner.reactionSubtextWait',
+                {
+                  defender: defenderName,
+                  move: moveName,
+                  attacker: attackerName,
+                },
+                lang,
+              )
+            : translate(
+                'playerArena.turnBanner.reactionSubtextWaitGeneric',
+                { defender: defenderName },
+                lang,
+              ),
+      };
+    }
+
+    case 'resolve_hit': {
+      const canResolve = turnBanner.actionRequiredByMe;
+      return {
+        headline: translate(
+          canResolve
+            ? 'playerArena.turnBanner.resolveHitHeadlineReady'
+            : 'playerArena.turnBanner.resolveHitHeadlineWait',
+          undefined,
+          lang,
+        ),
+        subtext: translate(
+          canResolve
+            ? 'playerArena.turnBanner.resolveHitSubtextReady'
+            : 'playerArena.turnBanner.resolveHitSubtextWait',
+          undefined,
+          lang,
+        ),
+      };
+    }
+
+    case 'blocking_status': {
+      const actor = turnBanner.actorName
+        ? formatDisplayName(turnBanner.actorName)
+        : translate('playerArena.turnBanner.combatantFallback', undefined, lang);
+      const status = blockingStatusLabel?.trim();
+      return {
+        headline: translate(
+          'playerArena.turnBanner.blockingHeadline',
+          { actor },
+          lang,
+        ),
+        subtext: status
+          ? translate(
+              'playerArena.turnBanner.blockingSubtext',
+              { status },
+              lang,
+            )
+          : translate(
+              'playerArena.turnBanner.blockingSubtextFallback',
+              undefined,
+              lang,
+            ),
+      };
+    }
+
+    case 'end_round': {
+      const canEnd = turnBanner.actionRequiredByMe;
+      return {
+        headline: translate(
+          'playerArena.turnBanner.endRoundHeadline',
+          { round },
+          lang,
+        ),
+        subtext: translate(
+          canEnd
+            ? 'playerArena.turnBanner.endRoundSubtextControl'
+            : 'playerArena.turnBanner.endRoundSubtextWait',
+          undefined,
+          lang,
+        ),
+      };
+    }
+
+    case 'active_turn':
+    default: {
+      const actor = turnBanner.actorName
+        ? formatDisplayName(turnBanner.actorName)
+        : translate('playerArena.turnBanner.combatantFallback', undefined, lang);
+      const owner =
+        turnBanner.ownerLabel ||
+        translate('playerArena.turnBanner.playerFallback', undefined, lang);
+      const headline = turnBanner.isMyControlledActor
+        ? translate(
+            'playerArena.turnBanner.activeTurnHeadlineYou',
+            { actor, round },
+            lang,
+          )
+        : translate(
+            'playerArena.turnBanner.activeTurnHeadlineOther',
+            { actor, owner },
+            lang,
+          );
+
+      if (!turnBanner.actorRefId) {
+        return {
+          headline,
+          subtext: translate(
+            'playerArena.turnBanner.activeTurnSubtextRoundActive',
+            { round },
+            lang,
+          ),
+        };
+      }
+
+      const parts: string[] = [
+        translate(
+          'playerArena.turnBanner.activeTurnSubtextActions',
+          { used: turnBanner.actionsUsed, max: turnBanner.maxActions },
+          lang,
+        ),
+      ];
+      if (turnBanner.actionsUsed > 0) {
+        parts.push(
+          translate(
+            'playerArena.turnBanner.activeTurnSubtextDiff',
+            { difficulty: turnBanner.nextActionRequiredSuccesses },
+            lang,
+          ),
+        );
+      }
+      if (turnBanner.needsAttackerSync) {
+        parts.push(
+          translate(
+            'playerArena.turnBanner.activeTurnSubtextSync',
+            undefined,
+            lang,
+          ),
+        );
+      }
+
+      return {
+        headline,
+        subtext: parts.join(' · '),
+      };
+    }
+  }
 }
