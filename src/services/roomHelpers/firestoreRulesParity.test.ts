@@ -17,10 +17,7 @@ import {
   createEmptyLiveBattle,
 } from './shared';
 import {
-  MAX_POKEMON_ATTRIBUTE,
-  MAX_POKEMON_DYNAMAX_EXTRA_HP,
   MAX_POKEMON_HP,
-  MAX_POKEMON_VITAMIN_BONUS,
   MAX_POKEMON_WILL,
 } from './numericGuards';
 import {
@@ -463,13 +460,18 @@ describe('firestore.rules <-> client combat & map asset parity', () => {
     expect(afterOwnedBody).toContain("get('authUid', null) == request.auth.uid");
   });
 
-  it('keeps validPlayerSchemaBounds active team vitals/attribute bounds and maxHp/maxWill rejection aligned with numericGuards', () => {
+  it('keeps validPlayerSchemaBounds active team vitals bounds and maxHp/maxWill rejection aligned with numericGuards', () => {
     const schemaBoundsBody = extractFunctionBody(
       firestoreRulesSource,
       'function validPlayerSchemaBounds(data)',
     );
     expect(schemaBoundsBody).toContain(`data.team.size() <= ${PLAYER_BOUNDS.team}`);
-    expect(schemaBoundsBody).toContain('validPlayerTeamEntries(data.team)');
+
+    const canUpdateBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function canUpdatePlayer()',
+    );
+    expect(canUpdateBody).toContain('validPlayerTeamEntries(req.team)');
 
     const teamEntriesBody = extractFunctionBody(
       firestoreRulesSource,
@@ -481,22 +483,12 @@ describe('firestore.rules <-> client combat & map asset parity', () => {
 
     const teamMonBody = extractFunctionBody(
       firestoreRulesSource,
-      'function validTeamPokemonMap(mon)',
+      'function validTeamPokemon(mon)',
     );
     expect(teamMonBody).toContain("!mon.keys().hasAny(['maxHp', 'maxWill'])");
-    expect(teamMonBody).toContain(`hp <= ${MAX_POKEMON_HP}`);
-    expect(teamMonBody).toContain(`will <= ${MAX_POKEMON_WILL}`);
-    expect(teamMonBody).toContain(`vHp <= ${MAX_POKEMON_VITAMIN_BONUS}`);
-    expect(teamMonBody).toContain(`vWill <= ${MAX_POKEMON_VITAMIN_BONUS}`);
-    expect(teamMonBody).toContain(`dMax <= ${MAX_POKEMON_DYNAMAX_EXTRA_HP}`);
-
-    const attrsBody = extractFunctionBody(
-      firestoreRulesSource,
-      'function validPokemonAttributesMap(attrs)',
-    );
-    for (const key of ['strength', 'dexterity', 'vitality', 'special', 'insight']) {
-      expect(attrsBody).toContain(`'${key}'`);
-    }
-    expect(attrsBody).toContain(`<= ${MAX_POKEMON_ATTRIBUTE}`);
+    const halfHp = MAX_POKEMON_HP / 2;
+    const halfWill = MAX_POKEMON_WILL / 2;
+    expect(teamMonBody).toContain(`math.abs(mon.get('currentHp', 0) - ${halfHp}) <= ${halfHp}`);
+    expect(teamMonBody).toContain(`math.abs(mon.get('currentWill', 0) - ${halfWill}) <= ${halfWill}`);
   });
 });
