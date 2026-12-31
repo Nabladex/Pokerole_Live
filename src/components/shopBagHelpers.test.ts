@@ -29,13 +29,19 @@ import {
   formatFreeExpenseOutcomeMessage,
   formatHeldItemOutcomeMessage,
   formatSellOutcomeMessage,
+  formatStoneEvolveOutcomeMessage,
   formatTmOutcomeMessage,
+  formatUndoSaleMessage,
   formatVitaminOutcomeMessage,
   getLocalizedCraftingRecipeCopy,
   getLocalizedExpensePresetLabel,
   matchesShopBagSearch,
+  normalizeEvolutionItemKey,
+  resolveBagStoneEvolutionOptions,
   resolveCraftingSkillKey,
 } from './shopBagHelpers';
+import { getEvolutionReadiness } from '../engine/leveling';
+import type { PokemonSpecies } from '../types';
 
 const EN_OVERLAY: GameDataEnOverlay = {
   species: {},
@@ -356,5 +362,135 @@ describe('shopBagHelpers i18n adapters', () => {
         EN_OVERLAY,
       ),
     ).toBe('Used Potion on Sparky.');
+
+    expect(
+      formatUndoSaleMessage('Poké Ball', 5, 500, 'en', tEn),
+    ).toBe('Sale undone: restored 5× Poké Ball (-₽500).');
+
+    expect(
+      formatStoneEvolveOutcomeMessage(
+        { ok: true, messageIt: 'Sparky si è evoluto in Raichu!' },
+        'Sparky',
+        'Raichu',
+        'Thunder Stone',
+        'en',
+        tEn,
+      ),
+    ).toBe('Sparky evolved into Raichu (Thunder Stone consumed)!');
+    expect(
+      formatStoneEvolveOutcomeMessage(
+        { ok: false, messageIt: 'Errore evoluzione' },
+        'Sparky',
+        'Raichu',
+        'Thunder Stone',
+        'en',
+        tEn,
+      ),
+    ).toBe('Unable to evolve Sparky with Thunder Stone.');
+  });
+
+  it('resolves Evolution Stone targets for selected and other party members', () => {
+    expect(normalizeEvolutionItemKey(' Oval Stone ')).toBe('pietraovale');
+    expect(normalizeEvolutionItemKey('Pietratuono')).toBe('pietratuono');
+
+    const pikachu: PokemonSpecies = {
+      id: 'pikachu',
+      dexNumber: 25,
+      name: 'Pikachu',
+      types: ['Electric'],
+      baseHp: 4,
+      attributes: {
+        strength: { min: 1, max: 4 },
+        dexterity: { min: 2, max: 5 },
+        vitality: { min: 1, max: 4 },
+        special: { min: 2, max: 5 },
+        insight: { min: 1, max: 4 },
+      },
+      abilities: ['static'],
+      suggestedRank: 'starter',
+      evolutiveStage: 'Second',
+      descriptionIt: 'Topo Elettrico.',
+      heightM: 0.4,
+      weightKg: 6,
+      evolutionInfoIt: 'Evolve con Pietratuono',
+      learnset: [],
+    };
+    const raichu: PokemonSpecies = {
+      ...pikachu,
+      id: 'raichu',
+      dexNumber: 26,
+      name: 'Raichu',
+      evolutiveStage: 'Final',
+      evolutionInfoIt: '',
+    };
+    const charmander: PokemonSpecies = {
+      ...pikachu,
+      id: 'charmander',
+      dexNumber: 4,
+      name: 'Charmander',
+      types: ['Fire'],
+      evolutiveStage: 'First',
+      evolutionInfoIt: 'Medio',
+    };
+    const pokedex = [pikachu, raichu, charmander];
+    const pkmn1 = {
+      instanceId: 'p1',
+      speciesId: 'charmander',
+      nickname: 'Blaze',
+      rank: 'starter',
+      happiness: 2,
+      loyalty: 2,
+      trainingPoints: 0,
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    } as unknown as PokemonInstance;
+    const pkmn2 = {
+      instanceId: 'p2',
+      speciesId: 'pikachu',
+      nickname: 'Sparky',
+      rank: 'starter',
+      happiness: 2,
+      loyalty: 2,
+      trainingPoints: 0,
+      attributes: { strength: 2, dexterity: 2, vitality: 2, special: 2, insight: 2 },
+    } as unknown as PokemonInstance;
+    const trainer = { inventory: { pietratuono: 1 } };
+    const readinessByPokemonId = {
+      p1: getEvolutionReadiness(pkmn1, charmander, pokedex, trainer),
+      p2: getEvolutionReadiness(pkmn2, pikachu, pokedex, trainer),
+    };
+
+    // When Charmander is selected, Pikachu shows up in otherEligible
+    const whenOtherSelected = resolveBagStoneEvolutionOptions(
+      'pietratuono',
+      [pkmn1, pkmn2],
+      'p1',
+      readinessByPokemonId,
+    );
+    expect(whenOtherSelected.selectedTargets).toEqual([]);
+    expect(whenOtherSelected.otherEligible).toHaveLength(1);
+    expect(whenOtherSelected.otherEligible[0]?.pokemon.instanceId).toBe('p2');
+    expect(whenOtherSelected.otherEligible[0]?.targetSpecies.id).toBe('raichu');
+
+    // When Pikachu is selected, Raichu shows up in selectedTargets
+    const whenPikachuSelected = resolveBagStoneEvolutionOptions(
+      'pietratuono',
+      [pkmn1, pkmn2],
+      'p2',
+      readinessByPokemonId,
+    );
+    expect(whenPikachuSelected.selectedTargets.map((s) => s.id)).toEqual([
+      'raichu',
+    ]);
+    expect(whenPikachuSelected.otherEligible).toEqual([]);
+
+    // Non-matching stone returns empty
+    const wrongStone = resolveBagStoneEvolutionOptions(
+      'pietrafocaia',
+      [pkmn1, pkmn2],
+      'p2',
+      readinessByPokemonId,
+    );
+    expect(wrongStone.selectedTargets).toEqual([]);
+    expect(wrongStone.otherEligible).toEqual([]);
   });
 });

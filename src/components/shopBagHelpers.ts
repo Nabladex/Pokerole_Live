@@ -1,4 +1,5 @@
 import type { CraftingRecipe, FreeExpensePreset, TradeResult } from '../engine';
+import type { EvolutionReadinessResult } from '../engine/leveling';
 import type { SyncHeldItemResult } from '../engine/heldItems';
 import {
   formatLocalizedNumber,
@@ -11,7 +12,7 @@ import {
   type TranslationKey,
   type TranslationParams,
 } from '../i18n';
-import type { ItemData } from '../types';
+import type { ItemData, PokemonInstance, PokemonSpecies } from '../types';
 
 export type CraftingTrainerSkillKey = 'crafts' | 'medicine' | 'nature';
 
@@ -427,5 +428,125 @@ export function formatConsumableOutcomeMessage(
     : t('shopBag.outcome.itemUsedFailed', {
         item: itemName,
         pokemon: pokemonName,
+      });
+}
+
+export function normalizeEvolutionItemKey(raw?: string | null): string {
+  const norm = (raw ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+  return norm === 'oval-stone' ? 'pietraovale' : norm;
+}
+
+export interface BagStoneEvolutionMatches {
+  selectedTargets: PokemonSpecies[];
+  otherEligible: Array<{
+    pokemon: PokemonInstance;
+    targetSpecies: PokemonSpecies;
+  }>;
+}
+
+/**
+ * Resolves which target evolutions are available for a given Evolution Stone
+ * across the trainer's party using precomputed `getEvolutionReadiness` results.
+ */
+export function resolveBagStoneEvolutionOptions(
+  stoneItemId: string,
+  team: readonly PokemonInstance[],
+  selectedPokemonId: string | null | undefined,
+  readinessByPokemonId: Record<string, EvolutionReadinessResult>,
+): BagStoneEvolutionMatches {
+  const normStoneId = normalizeEvolutionItemKey(stoneItemId);
+  if (!normStoneId) {
+    return { selectedTargets: [], otherEligible: [] };
+  }
+
+  const selectedTargets: PokemonSpecies[] = [];
+  const otherEligible: Array<{
+    pokemon: PokemonInstance;
+    targetSpecies: PokemonSpecies;
+  }> = [];
+
+  for (const pkmn of team) {
+    const readiness = readinessByPokemonId[pkmn.instanceId];
+    if (!readiness || !readiness.isReady) continue;
+
+    let matchingTargets = readiness.readyOptions
+      .filter(
+        (opt) =>
+          Boolean(opt.requiredStoneItemId) &&
+          normalizeEvolutionItemKey(opt.requiredStoneItemId) === normStoneId,
+      )
+      .map((opt) => opt.targetSpecies);
+
+    // Handle species that accept multiple owned stones where `getEvolutionReadiness`
+    // tagged `readyOptions` with only the first owned stone ID.
+    if (
+      matchingTargets.length === 0 &&
+      readiness.triggerKind === 'stone' &&
+      readiness.acceptedStoneItemIds.some(
+        (id) => normalizeEvolutionItemKey(id) === normStoneId,
+      )
+    ) {
+      matchingTargets = readiness.readyOptions.map((opt) => opt.targetSpecies);
+    }
+
+    if (matchingTargets.length === 0) continue;
+
+    const dedupedTargets: PokemonSpecies[] = [];
+    const seenTargetIds = new Set<string>();
+    for (const target of matchingTargets) {
+      if (seenTargetIds.has(target.id)) continue;
+      seenTargetIds.add(target.id);
+      dedupedTargets.push(target);
+    }
+
+    if (pkmn.instanceId === selectedPokemonId) {
+      selectedTargets.push(...dedupedTargets);
+    } else if (dedupedTargets[0]) {
+      otherEligible.push({
+        pokemon: pkmn,
+        targetSpecies: dedupedTargets[0],
+      });
+    }
+  }
+
+  return { selectedTargets, otherEligible };
+}
+
+export function formatUndoSaleMessage(
+  itemName: string,
+  qty: number,
+  payout: number,
+  lang: AppLanguage,
+  t: ShopBagTranslateFn,
+): string {
+  return t('shopBag.outcome.sellUndone', {
+    qty: Number.isFinite(qty) ? Math.floor(qty) : 0,
+    item: itemName,
+    total: formatLocalizedNumber(
+      Number.isFinite(payout) ? payout : 0,
+      undefined,
+      lang,
+    ),
+  });
+}
+
+export function formatStoneEvolveOutcomeMessage(
+  res: { ok: boolean; messageIt: string },
+  pokemonName: string,
+  targetSpeciesName: string,
+  stoneName: string,
+  lang: AppLanguage,
+  t: ShopBagTranslateFn,
+): string {
+  if (lang === 'it') return res.messageIt;
+  return res.ok
+    ? t('shopBag.outcome.stoneEvolveSuccess', {
+        pokemon: pokemonName,
+        species: targetSpeciesName,
+        stone: stoneName,
+      })
+    : t('shopBag.outcome.stoneEvolveFailed', {
+        pokemon: pokemonName,
+        stone: stoneName,
       });
 }
