@@ -685,8 +685,15 @@ describe('roomHelpers state normalizers', () => {
       const synced = syncPokemonsAcrossRoomDoc(
         doc,
         [
-          { ...playerPkmn, currentHp: 2 },
-          { ...wildPkmn, currentHp: 1 },
+          {
+            ownerKind: 'player',
+            playerId: 'p1',
+            pokemon: { ...playerPkmn, currentHp: 2 },
+          },
+          {
+            ownerKind: 'wild_or_npc',
+            pokemon: { ...wildPkmn, currentHp: 1 },
+          },
         ],
         'patch-1',
         2000,
@@ -698,6 +705,113 @@ describe('roomHelpers state normalizers', () => {
       expect(synced.wildRoster[0].currentHp).toBe(1);
       expect(synced.npcRoster[0].team[0].currentHp).toBe(1);
       expect(synced.firestoreFields['players.p1.lastPatchId']).toBe('patch-1');
+    });
+
+    it('syncPokemonsAcrossRoomDoc isolates colliding instanceIds across players, wildRoster, and npcRoster', () => {
+      const attackerMon = makeTestPokemon('shared-mon-1', 'AttackerMon', {
+        currentHp: 8,
+      });
+      const victimMon = makeTestPokemon('shared-mon-1', 'VictimPikachu', {
+        currentHp: 10,
+      });
+      const wildMon = makeTestPokemon('shared-mon-1', 'WildBoss', {
+        currentHp: 12,
+        isWild: true,
+      });
+      const npcMon = makeTestPokemon('shared-mon-1', 'NpcAce', {
+        currentHp: 14,
+        isWild: true,
+      });
+      const doc = makeTestRoomDoc({
+        players: {
+          plr_attacker: {
+            playerId: 'plr_attacker',
+            trainerName: 'Attacker',
+            trainerRank: 'starter',
+            role: 'player',
+            team: [attackerMon],
+            joinedAt: 1000,
+            updatedAt: 1000,
+            lastPatchId: 'init',
+          },
+          plr_victim: {
+            playerId: 'plr_victim',
+            trainerName: 'Victim',
+            trainerRank: 'starter',
+            role: 'player',
+            team: [victimMon],
+            joinedAt: 1000,
+            updatedAt: 1000,
+            lastPatchId: 'init',
+          },
+        },
+        wildRoster: [wildMon],
+        npcRoster: [
+          {
+            id: 'npc-1',
+            name: 'Rocket',
+            title: 'Capo',
+            rank: 'starter',
+            team: [npcMon],
+          },
+        ],
+      });
+
+      // Player-scoped update touches ONLY plr_attacker
+      const playerSynced = syncPokemonsAcrossRoomDoc(
+        doc,
+        [
+          {
+            ownerKind: 'player',
+            playerId: 'plr_attacker',
+            pokemon: { ...attackerMon, nickname: 'AttackerUpdated', currentHp: 3 },
+          },
+        ],
+        'patch-player',
+        2000,
+      );
+      expect(playerSynced.dirtyPlayerIds).toEqual(['plr_attacker']);
+      expect(playerSynced.wildDirty).toBe(false);
+      expect(playerSynced.npcDirty).toBe(false);
+      expect(playerSynced.players.plr_attacker.team[0].nickname).toBe(
+        'AttackerUpdated',
+      );
+      expect(playerSynced.players.plr_attacker.team[0].currentHp).toBe(3);
+      expect(playerSynced.players.plr_victim.team[0].nickname).toBe(
+        'VictimPikachu',
+      );
+      expect(playerSynced.players.plr_victim.team[0].currentHp).toBe(10);
+      expect(playerSynced.wildRoster[0].nickname).toBe('WildBoss');
+      expect(playerSynced.wildRoster[0].currentHp).toBe(12);
+      expect(playerSynced.npcRoster[0].team[0].nickname).toBe('NpcAce');
+      expect(playerSynced.npcRoster[0].team[0].currentHp).toBe(14);
+      expect(playerSynced.firestoreFields['players.plr_victim.team']).toBeUndefined();
+      expect(playerSynced.firestoreFields.wildRoster).toBeUndefined();
+      expect(playerSynced.firestoreFields.npcRoster).toBeUndefined();
+
+      // Wild/NPC-scoped update touches ONLY wildRoster and npcRoster
+      const wildSynced = syncPokemonsAcrossRoomDoc(
+        doc,
+        [
+          {
+            ownerKind: 'wild_or_npc',
+            pokemon: { ...wildMon, nickname: 'WildUpdated', currentHp: 5 },
+          },
+        ],
+        'patch-wild',
+        3000,
+      );
+      expect(wildSynced.dirtyPlayerIds).toEqual([]);
+      expect(wildSynced.wildDirty).toBe(true);
+      expect(wildSynced.npcDirty).toBe(true);
+      expect(wildSynced.players.plr_attacker.team[0].nickname).toBe('AttackerMon');
+      expect(wildSynced.players.plr_attacker.team[0].currentHp).toBe(8);
+      expect(wildSynced.players.plr_victim.team[0].nickname).toBe('VictimPikachu');
+      expect(wildSynced.players.plr_victim.team[0].currentHp).toBe(10);
+      expect(wildSynced.wildRoster[0].nickname).toBe('WildUpdated');
+      expect(wildSynced.wildRoster[0].currentHp).toBe(5);
+      expect(wildSynced.npcRoster[0].team[0].nickname).toBe('WildUpdated');
+      expect(wildSynced.npcRoster[0].team[0].currentHp).toBe(5);
     });
 
     it('normalizeRoomDocument normalizes malformed sceneClock and preserves undefined on legacy docs', () => {

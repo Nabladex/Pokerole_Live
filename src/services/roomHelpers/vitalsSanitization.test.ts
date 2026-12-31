@@ -448,16 +448,23 @@ describe('Centralized vitals sanitization and boundary clamping', () => {
         roomDoc,
         [
           {
-            ...playerMon,
-            currentHp: Number.NaN,
-            currentWill: -4,
-            substituteHp: Number.POSITIVE_INFINITY,
+            ownerKind: 'player',
+            playerId: 'plr_alice',
+            pokemon: {
+              ...playerMon,
+              currentHp: Number.NaN,
+              currentWill: -4,
+              substituteHp: Number.POSITIVE_INFINITY,
+            },
           },
           {
-            ...wildMon,
-            currentHp: 999,
-            currentWill: Number.NEGATIVE_INFINITY,
-            trappedRounds: -2,
+            ownerKind: 'wild_or_npc',
+            pokemon: {
+              ...wildMon,
+              currentHp: 999,
+              currentWill: Number.NEGATIVE_INFINITY,
+              trappedRounds: -2,
+            },
           },
         ],
         'patch-sync-1',

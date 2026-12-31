@@ -115,6 +115,7 @@ import {
   incrementTurnTrackerActionsForRef,
 } from './combatReactions';
 import {
+  getScopedSyncEntryKey,
   normalizeArenaState,
   normalizeBattlefieldState,
   normalizePendingEntryAbilities,
@@ -123,7 +124,10 @@ import {
   normalizeStringIdArray,
   normalizeTurnEntry,
   normalizeTurnTracker,
+  resolveScopedSyncEntryInRoomDoc,
+  scopedSyncEntryFromRefId,
   syncPokemonsAcrossRoomDoc,
+  type ScopedPokemonSyncEntry,
 } from './normalize';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
@@ -1348,54 +1352,101 @@ export function resolveCombatHitResolutionState(params: {
   };
 }
 
+function collectActiveArenaRefIds(arena: ArenaState): string[] {
+  const sides = resolveBattleSides(arena);
+  const refs = new Set<string>(sides.allActiveIds);
+  if (arena.attackerId) refs.add(arena.attackerId);
+  if (arena.defenderId) refs.add(arena.defenderId);
+  for (const entry of arena.turnTracker?.entries ?? []) {
+    if (entry.refId) refs.add(entry.refId);
+  }
+  return Array.from(refs);
+}
+
 function collectBatonPassUnlockedPokemonsInRoomDoc(
   roomDoc: RoomDocument,
-  updatedList: PokemonInstance[],
-): PokemonInstance[] {
-  const faintedIds = new Set(
-    updatedList
-      .filter((p) => p.currentHp <= 0)
-      .map((p) => p.instanceId),
-  );
-  if (faintedIds.size === 0) return updatedList;
+  updatedEntries: ScopedPokemonSyncEntry[],
+): ScopedPokemonSyncEntry[] {
+  const faintedByScope = new Map<string, Set<string>>();
+  for (const entry of updatedEntries) {
+    if (entry.pokemon.currentHp > 0) continue;
+    const scopeKey =
+      entry.ownerKind === 'player' ? `player:${entry.playerId}` : 'wild_or_npc';
+    let set = faintedByScope.get(scopeKey);
+    if (!set) {
+      set = new Set<string>();
+      faintedByScope.set(scopeKey, set);
+    }
+    set.add(entry.pokemon.instanceId);
+  }
+  if (faintedByScope.size === 0) return updatedEntries;
 
-  const byId = new Map<string, PokemonInstance>();
-  for (const p of updatedList) {
+  const byScopedKey = new Map<string, ScopedPokemonSyncEntry>();
+  for (const entry of updatedEntries) {
+    const scopeKey =
+      entry.ownerKind === 'player' ? `player:${entry.playerId}` : 'wild_or_npc';
+    const faintedInScope = faintedByScope.get(scopeKey);
+    const p = entry.pokemon;
     if (
       p.batonPassBoostLockRecipientId &&
-      faintedIds.has(p.batonPassBoostLockRecipientId)
+      faintedInScope?.has(p.batonPassBoostLockRecipientId)
     ) {
       const unlocked: PokemonInstance = { ...p };
       delete unlocked.batonPassBoostLockRecipientId;
-      byId.set(unlocked.instanceId, unlocked);
+      const nextEntry: ScopedPokemonSyncEntry =
+        entry.ownerKind === 'player'
+          ? { ownerKind: 'player', playerId: entry.playerId, pokemon: unlocked }
+          : { ownerKind: 'wild_or_npc', pokemon: unlocked };
+      byScopedKey.set(getScopedSyncEntryKey(nextEntry), nextEntry);
     } else {
-      byId.set(p.instanceId, p);
+      byScopedKey.set(getScopedSyncEntryKey(entry), entry);
     }
   }
 
-  const scanRoster = (list?: PokemonInstance[]) => {
+  const scanScopedRoster = (
+    list: PokemonInstance[] | undefined,
+    scope:
+      | { ownerKind: 'player'; playerId: string }
+      | { ownerKind: 'wild_or_npc' },
+  ) => {
+    const scopeKey =
+      scope.ownerKind === 'player' ? `player:${scope.playerId}` : 'wild_or_npc';
+    const faintedInScope = faintedByScope.get(scopeKey);
+    if (!faintedInScope || faintedInScope.size === 0) return;
     for (const p of list ?? []) {
+      const entryKey =
+        scope.ownerKind === 'player'
+          ? `player:${scope.playerId}:${p.instanceId}`
+          : `wild_or_npc:${p.instanceId}`;
       if (
-        !byId.has(p.instanceId) &&
+        !byScopedKey.has(entryKey) &&
         p.batonPassBoostLockRecipientId &&
-        faintedIds.has(p.batonPassBoostLockRecipientId)
+        faintedInScope.has(p.batonPassBoostLockRecipientId)
       ) {
         const unlocked: PokemonInstance = { ...p };
         delete unlocked.batonPassBoostLockRecipientId;
-        byId.set(unlocked.instanceId, unlocked);
+        const nextEntry: ScopedPokemonSyncEntry =
+          scope.ownerKind === 'player'
+            ? {
+                ownerKind: 'player',
+                playerId: scope.playerId,
+                pokemon: unlocked,
+              }
+            : { ownerKind: 'wild_or_npc', pokemon: unlocked };
+        byScopedKey.set(entryKey, nextEntry);
       }
     }
   };
 
-  for (const entry of Object.values(roomDoc.players ?? {})) {
-    scanRoster(entry.team);
+  for (const [pid, entry] of Object.entries(roomDoc.players ?? {})) {
+    scanScopedRoster(entry.team, { ownerKind: 'player', playerId: pid });
   }
-  scanRoster(roomDoc.wildRoster);
+  scanScopedRoster(roomDoc.wildRoster, { ownerKind: 'wild_or_npc' });
   for (const npc of roomDoc.npcRoster ?? []) {
-    scanRoster(npc.team);
+    scanScopedRoster(npc.team, { ownerKind: 'wild_or_npc' });
   }
 
-  return Array.from(byId.values());
+  return Array.from(byScopedKey.values());
 }
 
 export function applyCombatHitResolutionInRoomDoc(
@@ -1418,18 +1469,58 @@ export function applyCombatHitResolutionInRoomDoc(
     now,
   });
 
-  const baseUpdatedList: PokemonInstance[] = [
-    ...(resolved.attackerPokemon ? [resolved.attackerPokemon] : []),
-    ...(resolved.defenderPokemon ? [resolved.defenderPokemon] : []),
-    ...(payload.extraUpdatedPokemons ?? []),
-  ];
-  const updatedList = collectBatonPassUnlockedPokemonsInRoomDoc(
+  const attackerSide = payload.attackerSide ?? 'attacker';
+  const attackerRefId =
+    attackerSide === 'attacker'
+      ? normalizedDoc.arena.attackerId
+      : normalizedDoc.arena.defenderId;
+  const defenderRefId =
+    attackerSide === 'attacker'
+      ? normalizedDoc.arena.defenderId
+      : normalizedDoc.arena.attackerId;
+  const activeRefs = collectActiveArenaRefIds(normalizedDoc.arena);
+
+  const baseUpdatedEntries: ScopedPokemonSyncEntry[] = [];
+  const usedKeys = new Set<string>();
+  const pushScoped = (entry: ScopedPokemonSyncEntry | null) => {
+    if (!entry) return;
+    usedKeys.add(getScopedSyncEntryKey(entry));
+    baseUpdatedEntries.push(entry);
+  };
+  if (resolved.attackerPokemon) {
+    pushScoped(
+      scopedSyncEntryFromRefId(attackerRefId, resolved.attackerPokemon) ??
+        resolveScopedSyncEntryInRoomDoc(
+          normalizedDoc,
+          resolved.attackerPokemon,
+          activeRefs,
+          usedKeys,
+        ),
+    );
+  }
+  if (resolved.defenderPokemon) {
+    pushScoped(
+      scopedSyncEntryFromRefId(defenderRefId, resolved.defenderPokemon) ??
+        resolveScopedSyncEntryInRoomDoc(
+          normalizedDoc,
+          resolved.defenderPokemon,
+          activeRefs,
+          usedKeys,
+        ),
+    );
+  }
+  for (const extra of payload.extraUpdatedPokemons ?? []) {
+    pushScoped(
+      resolveScopedSyncEntryInRoomDoc(normalizedDoc, extra, activeRefs, usedKeys),
+    );
+  }
+  const updatedEntries = collectBatonPassUnlockedPokemonsInRoomDoc(
     normalizedDoc,
-    baseUpdatedList,
+    baseUpdatedEntries,
   );
   const syncRes = syncPokemonsAcrossRoomDoc(
     normalizedDoc,
-    updatedList,
+    updatedEntries,
     patchId,
     now,
   );
@@ -1587,11 +1678,16 @@ export function applyCombatantSwitchInRoomDoc(
   );
 
   // 1. Outgoing volatile reset + incoming hazard/berry Pokémon updates
-  const toSyncById = new Map<string, PokemonInstance>();
+  const toSyncByScopedKey = new Map<string, ScopedPokemonSyncEntry>();
+  const setScopedSync = (entry: ScopedPokemonSyncEntry | null) => {
+    if (!entry) return;
+    toSyncByScopedKey.set(getScopedSyncEntryKey(entry), entry);
+  };
   if (payload.updatedOutgoingPokemon) {
-    toSyncById.set(
-      payload.updatedOutgoingPokemon.instanceId,
-      normalizePokemonInstance(payload.updatedOutgoingPokemon),
+    const normalizedOut = normalizePokemonInstance(payload.updatedOutgoingPokemon);
+    setScopedSync(
+      scopedSyncEntryFromRefId(outgoingRefId, normalizedOut) ??
+        resolveScopedSyncEntryInRoomDoc(normalizedDoc, normalizedOut, [outgoingRefId]),
     );
   } else if (isActuallyChanging && outgoingRefId) {
     const combatants = buildRoomCombatants(normalizedDoc, '');
@@ -1619,21 +1715,31 @@ export function applyCombatantSwitchInRoomDoc(
           outOfRange: null,
         };
         delete cleaned.dynamaxExtraHp;
-        toSyncById.set(cleaned.instanceId, normalizePokemonInstance(cleaned));
+        const normalizedCleaned = normalizePokemonInstance(cleaned);
+        setScopedSync(
+          scopedSyncEntryFromRefId(outgoing.refId, normalizedCleaned) ??
+            scopedSyncEntryFromRefId(outgoingRefId, normalizedCleaned) ??
+            resolveScopedSyncEntryInRoomDoc(normalizedDoc, normalizedCleaned, [
+              outgoingRefId,
+            ]),
+        );
       }
     }
   }
   if (payload.updatedIncomingPokemon) {
-    toSyncById.set(
-      payload.updatedIncomingPokemon.instanceId,
-      normalizePokemonInstance(payload.updatedIncomingPokemon),
+    const normalizedIn = normalizePokemonInstance(payload.updatedIncomingPokemon);
+    setScopedSync(
+      scopedSyncEntryFromRefId(payload.nextRefId, normalizedIn) ??
+        resolveScopedSyncEntryInRoomDoc(normalizedDoc, normalizedIn, [
+          payload.nextRefId,
+        ]),
     );
   }
 
-  const updatedList = Array.from(toSyncById.values());
+  const updatedEntries = Array.from(toSyncByScopedKey.values());
   const syncRes =
-    updatedList.length > 0
-      ? syncPokemonsAcrossRoomDoc(normalizedDoc, updatedList, patchId, now)
+    updatedEntries.length > 0
+      ? syncPokemonsAcrossRoomDoc(normalizedDoc, updatedEntries, patchId, now)
       : {
           wildRoster: normalizedDoc.wildRoster,
           firestoreFields: {} as Record<string, unknown>,
@@ -1906,15 +2012,24 @@ export function deployNpcReplacementInRoomDoc(
   const nextPokemon = normalizePokemonInstance(
     payload.updatedNextPokemon ?? cleanPokemonOnSwitchOut(member),
   );
-  const toSync: PokemonInstance[] = [nextPokemon];
+  const toSync: ScopedPokemonSyncEntry[] = [
+    { ownerKind: 'wild_or_npc', pokemon: nextPokemon },
+  ];
+  const nextScopeKey = `wild_or_npc:${nextPokemon.instanceId}`;
   if (payload.replacedCombatantRefId) {
     const combatants = buildRoomCombatants(normalizedDoc, '');
     const outgoing = resolveRoomCombatant(
       combatants,
       payload.replacedCombatantRefId,
     );
-    if (outgoing && outgoing.pokemon.instanceId !== nextPokemon.instanceId) {
-      toSync.push(cleanPokemonOnSwitchOut(outgoing.pokemon));
+    if (outgoing) {
+      const cleanedOut = cleanPokemonOnSwitchOut(outgoing.pokemon);
+      const outgoingEntry =
+        scopedSyncEntryFromRefId(outgoing.refId, cleanedOut) ??
+        scopedSyncEntryFromRefId(payload.replacedCombatantRefId, cleanedOut);
+      if (outgoingEntry && getScopedSyncEntryKey(outgoingEntry) !== nextScopeKey) {
+        toSync.push(outgoingEntry);
+      }
     }
   }
   const syncRes = syncPokemonsAcrossRoomDoc(
@@ -2543,6 +2658,7 @@ export function applyEndOfRoundTickInArena(params: {
 
 export interface EndRoundCommitPayload {
   updatedPokemons?: PokemonInstance[];
+  scopedUpdatedPokemons?: ScopedPokemonSyncEntry[];
   attackerDexterityDelta?: number;
   defenderDexterityDelta?: number;
   battlefieldPatch?: Partial<BattlefieldState>;
@@ -2753,9 +2869,33 @@ export function applyEndRoundCommitInRoomDoc(
     now,
   });
 
+  const activeRefs = collectActiveArenaRefIds(normalizedDoc.arena);
+  const endRoundEntries: ScopedPokemonSyncEntry[] = [];
+  const usedKeys = new Set<string>();
+  if (payload.scopedUpdatedPokemons?.length) {
+    for (const entry of payload.scopedUpdatedPokemons) {
+      if (!entry?.pokemon?.instanceId) continue;
+      usedKeys.add(getScopedSyncEntryKey(entry));
+      endRoundEntries.push(entry);
+    }
+  } else {
+    for (const mon of payload.updatedPokemons ?? []) {
+      const scoped = resolveScopedSyncEntryInRoomDoc(
+        normalizedDoc,
+        mon,
+        activeRefs,
+        usedKeys,
+      );
+      if (scoped) {
+        usedKeys.add(getScopedSyncEntryKey(scoped));
+        endRoundEntries.push(scoped);
+      }
+    }
+  }
+
   const syncRes = syncPokemonsAcrossRoomDoc(
     normalizedDoc,
-    payload.updatedPokemons ?? [],
+    endRoundEntries,
     patchId,
     now,
   );
@@ -3035,16 +3175,51 @@ export function applyMultiTargetCombatHitInRoomDoc(
   });
 
   const basePokemonsToSync: PokemonInstance[] = [];
-  if (res.updatedAttacker) basePokemonsToSync.push(res.updatedAttacker);
-  basePokemonsToSync.push(...res.updatedTargets);
-  const pokemonsToSync = collectBatonPassUnlockedPokemonsInRoomDoc(
+  const baseScopedToSync: ScopedPokemonSyncEntry[] = [];
+  const activeRefs = collectActiveArenaRefIds(normalizedDoc.arena);
+  const usedKeys = new Set<string>();
+  if (res.updatedAttacker) {
+    basePokemonsToSync.push(res.updatedAttacker);
+    const atkEntry =
+      scopedSyncEntryFromRefId(payload.attackerRefId, res.updatedAttacker) ??
+      resolveScopedSyncEntryInRoomDoc(
+        normalizedDoc,
+        res.updatedAttacker,
+        activeRefs,
+        usedKeys,
+      );
+    if (atkEntry) {
+      usedKeys.add(getScopedSyncEntryKey(atkEntry));
+      baseScopedToSync.push(atkEntry);
+    }
+  }
+  let targetIdx = 0;
+  for (const target of payload.targetResolutions) {
+    if (!target.updatedPokemon) continue;
+    const updatedTarget = res.updatedTargets[targetIdx++];
+    if (!updatedTarget) continue;
+    basePokemonsToSync.push(updatedTarget);
+    const targetEntry =
+      scopedSyncEntryFromRefId(target.targetRefId, updatedTarget) ??
+      resolveScopedSyncEntryInRoomDoc(
+        normalizedDoc,
+        updatedTarget,
+        activeRefs,
+        usedKeys,
+      );
+    if (targetEntry) {
+      usedKeys.add(getScopedSyncEntryKey(targetEntry));
+      baseScopedToSync.push(targetEntry);
+    }
+  }
+  const scopedToSync = collectBatonPassUnlockedPokemonsInRoomDoc(
     normalizedDoc,
-    basePokemonsToSync,
+    baseScopedToSync,
   );
 
   const syncRes =
-    pokemonsToSync.length > 0
-      ? syncPokemonsAcrossRoomDoc(normalizedDoc, pokemonsToSync, patchId, now)
+    scopedToSync.length > 0
+      ? syncPokemonsAcrossRoomDoc(normalizedDoc, scopedToSync, patchId, now)
       : { firestoreFields: {} };
 
   const liveBattleFields = buildLiveBattlePatchFirestoreFields(
@@ -3394,6 +3569,9 @@ export function deployMultiKoReplacementsInRoomDoc(
 
   const findNpcPokemonByRef = (refId: string): PokemonInstance | undefined => {
     const parsed = parseCombatantRef(refId);
+    if (parsed && parsed.ownerId !== 'wild' && parsed.ownerId !== 'npc') {
+      return undefined;
+    }
     const targetId = parsed?.instanceId ?? refId;
     for (const npc of normalizedDoc.npcRoster ?? []) {
       const found = (npc.team ?? []).find((m) => m.instanceId === targetId);
@@ -3402,9 +3580,10 @@ export function deployMultiKoReplacementsInRoomDoc(
     return undefined;
   };
 
-  const incomingInstanceIds = new Set<string>();
+  const incomingScopedKeys = new Set<string>();
   const npcReplacementsToEnsureInWild: PokemonInstance[] = [];
-  const outgoingCleaned: PokemonInstance[] = [];
+  const outgoingCleanedEntries: ScopedPokemonSyncEntry[] = [];
+  const incomingEntries: ScopedPokemonSyncEntry[] = [];
 
   for (const rep of payload.replacements) {
     const parsedRep = parseCombatantRef(rep.replacementRefId);
@@ -3412,7 +3591,11 @@ export function deployMultiKoReplacementsInRoomDoc(
       rep.updatedReplacementPokemon?.instanceId ??
       parsedRep?.instanceId ??
       rep.replacementRefId;
-    incomingInstanceIds.add(repInstanceId);
+    const repScopeKey =
+      parsedRep && parsedRep.ownerId !== 'wild' && parsedRep.ownerId !== 'npc'
+        ? `player:${parsedRep.ownerId}:${repInstanceId}`
+        : `wild_or_npc:${repInstanceId}`;
+    incomingScopedKeys.add(repScopeKey);
 
     const npcMon = findNpcPokemonByRef(rep.replacementRefId);
     if (npcMon) {
@@ -3420,6 +3603,20 @@ export function deployMultiKoReplacementsInRoomDoc(
         rep.updatedReplacementPokemon ?? cleanPokemonOnSwitchOut(npcMon),
       );
       npcReplacementsToEnsureInWild.push(canonicalIncoming);
+      incomingEntries.push({
+        ownerKind: 'wild_or_npc',
+        pokemon: canonicalIncoming,
+      });
+    } else if (rep.updatedReplacementPokemon) {
+      const normalizedRep = normalizePokemonInstance(
+        rep.updatedReplacementPokemon,
+      );
+      const entry =
+        scopedSyncEntryFromRefId(rep.replacementRefId, normalizedRep) ??
+        resolveScopedSyncEntryInRoomDoc(normalizedDoc, normalizedRep, [
+          rep.replacementRefId,
+        ]);
+      if (entry) incomingEntries.push(entry);
     }
   }
 
@@ -3428,28 +3625,37 @@ export function deployMultiKoReplacementsInRoomDoc(
       rep.outgoingPokemon ??
       resolveRoomCombatant(combatants, rep.replacedRefId)?.pokemon ??
       findNpcPokemonByRef(rep.replacedRefId);
-    if (outgoingMon && !incomingInstanceIds.has(outgoingMon.instanceId)) {
-      outgoingCleaned.push(cleanPokemonOnSwitchOut(outgoingMon));
+    if (outgoingMon) {
+      const cleanedOut = cleanPokemonOnSwitchOut(outgoingMon);
+      const outEntry =
+        scopedSyncEntryFromRefId(rep.replacedRefId, cleanedOut) ??
+        resolveScopedSyncEntryInRoomDoc(normalizedDoc, cleanedOut, [
+          rep.replacedRefId,
+        ]);
+      if (
+        outEntry &&
+        !incomingScopedKeys.has(getScopedSyncEntryKey(outEntry))
+      ) {
+        outgoingCleanedEntries.push(outEntry);
+      }
     }
   }
 
-  const combinedById = new Map<string, PokemonInstance>();
-  for (const p of outgoingCleaned) {
-    combinedById.set(p.instanceId, p);
+  const combinedByScopedKey = new Map<string, ScopedPokemonSyncEntry>();
+  for (const entry of outgoingCleanedEntries) {
+    combinedByScopedKey.set(getScopedSyncEntryKey(entry), entry);
   }
-  for (const p of npcReplacementsToEnsureInWild) {
-    combinedById.set(p.instanceId, p);
+  for (const entry of incomingEntries) {
+    combinedByScopedKey.set(getScopedSyncEntryKey(entry), entry);
   }
-  for (const p of res.updatedPokemons) {
-    combinedById.set(p.instanceId, p);
-  }
-  const allUpdatedPokemons = Array.from(combinedById.values());
+  const allUpdatedEntries = Array.from(combinedByScopedKey.values());
+  const allUpdatedPokemons = allUpdatedEntries.map((e) => e.pokemon);
 
   const syncRes =
-    allUpdatedPokemons.length > 0
+    allUpdatedEntries.length > 0
       ? syncPokemonsAcrossRoomDoc(
           normalizedDoc,
-          allUpdatedPokemons,
+          allUpdatedEntries,
           patchId,
           now,
         )

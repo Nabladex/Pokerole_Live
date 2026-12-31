@@ -34,12 +34,16 @@ import type {
   WeatherId,
 } from '../../types';
 import {
+  getScopedSyncEntryKey,
   normalizeArenaState,
   normalizePendingEntryAbilities,
   normalizePendingEntryAbility,
   normalizeRoomDocument,
   normalizeStringIdArray,
+  resolveScopedSyncEntryInRoomDoc,
+  scopedSyncEntryFromRefId,
   syncPokemonsAcrossRoomDoc,
+  type ScopedPokemonSyncEntry,
 } from './normalize';
 import {
   buildRoomCombatants,
@@ -1245,33 +1249,75 @@ export function applyEntryAbilityPromptInRoomDoc(
     };
   }
 
-  const updatedList: PokemonInstance[] = [];
-  const seenUpdatedIds = new Set<string>();
-  const pushUpdated = (mon: PokemonInstance | undefined) => {
-    if (!mon || seenUpdatedIds.has(mon.instanceId)) return;
-    seenUpdatedIds.add(mon.instanceId);
-    updatedList.push(mon);
+  const updatedEntries: ScopedPokemonSyncEntry[] = [];
+  const seenScopedKeys = new Set<string>();
+  const pushUpdated = (entry: ScopedPokemonSyncEntry | null) => {
+    if (!entry) return;
+    const key = getScopedSyncEntryKey(entry);
+    if (seenScopedKeys.has(key)) return;
+    seenScopedKeys.add(key);
+    updatedEntries.push(entry);
   };
+  const resolvedActorRef =
+    prompt?.combatantRefId ||
+    (prompt?.side === 'defender'
+      ? normalizedDoc.arena.defenderId
+      : normalizedDoc.arena.attackerId);
+  const resolvedTargetRef =
+    prompt?.targetRefId ||
+    normalizeStringIdArray(prompt?.targetRefIds)[0] ||
+    (prompt?.side === 'defender'
+      ? normalizedDoc.arena.attackerId
+      : normalizedDoc.arena.defenderId);
+  const activeTerrainRefs = [
+    resolvedActorRef,
+    resolvedTargetRef,
+    ...Object.keys(resolvedOptions.activePokemonsByRef ?? {}),
+    ...Object.keys(resolvedOptions.opponentPokemonsByRef ?? {}),
+  ];
   if (
     res.updatedActorPokemon &&
     res.updatedActorPokemon !== resolvedOptions.actorPokemon
   ) {
-    pushUpdated(res.updatedActorPokemon);
+    pushUpdated(
+      scopedSyncEntryFromRefId(resolvedActorRef, res.updatedActorPokemon) ??
+        resolveScopedSyncEntryInRoomDoc(
+          normalizedDoc,
+          res.updatedActorPokemon,
+          activeTerrainRefs,
+          seenScopedKeys,
+        ),
+    );
   }
   if (
     res.updatedOpponentPokemon &&
     res.updatedOpponentPokemon !== resolvedOptions.opponentPokemon
   ) {
-    pushUpdated(res.updatedOpponentPokemon);
+    pushUpdated(
+      scopedSyncEntryFromRefId(resolvedTargetRef, res.updatedOpponentPokemon) ??
+        resolveScopedSyncEntryInRoomDoc(
+          normalizedDoc,
+          res.updatedOpponentPokemon,
+          activeTerrainRefs,
+          seenScopedKeys,
+        ),
+    );
   }
   for (const mon of res.updatedTerrainPokemons ?? []) {
-    pushUpdated(mon);
+    pushUpdated(
+      resolveScopedSyncEntryInRoomDoc(
+        normalizedDoc,
+        mon,
+        activeTerrainRefs,
+        seenScopedKeys,
+      ),
+    );
   }
   const syncRes =
-    updatedList.length > 0
+    updatedEntries.length > 0
       ? syncPokemonsAcrossRoomDoc(
           normalizedDoc,
-          updatedList,
+          updatedEntries,
           generatePatchId(),
           now,
         )

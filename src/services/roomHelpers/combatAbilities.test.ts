@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { PendingEntryAbilityPrompt } from '../../types';
-import { makeTestPokemon } from '../firestoreTestHarness';
+import { makeTestPokemon, makeTestRoomDoc } from '../firestoreTestHarness';
 import {
+  applyEntryAbilityPromptInRoomDoc,
   applyStatDeltaMapWithAbilities,
   clearNegativeModifiers,
   cloneModifierChannels,
@@ -154,6 +155,81 @@ describe('roomHelpers/combatAbilities', () => {
       });
       expect(overridden.attackerModifiers.strength).toBe(1);
       expect(overrideLogs.some((l) => l.includes('Override Master'))).toBe(true);
+    });
+  });
+
+  describe('applyEntryAbilityPromptInRoomDoc', () => {
+    it('isolates colliding instanceIds across players and wildRoster when resolving Pressure', () => {
+      const aliceMon = makeTestPokemon('shared-1', 'AliceLead', {
+        abilityId: 'pressure',
+        currentWill: 5,
+      });
+      const bobMon = makeTestPokemon('shared-1', 'BobVictim', {
+        currentWill: 5,
+      });
+      const wildMon = makeTestPokemon('shared-1', 'WildBoss', {
+        isWild: true,
+        currentWill: 5,
+        attributes: {
+          strength: 2,
+          dexterity: 2,
+          vitality: 4,
+          special: 2,
+          insight: 4,
+        },
+      });
+
+      const doc = makeTestRoomDoc();
+      doc.players = {
+        plr_alice: {
+          ...doc.players.plr_alice,
+          team: [aliceMon],
+        },
+        plr_bob: {
+          playerId: 'plr_bob',
+          trainerName: 'Bob',
+          trainerRank: 'starter',
+          role: 'player',
+          team: [bobMon],
+          joinedAt: 1000,
+          updatedAt: 1000,
+          lastPatchId: 'init-bob',
+        },
+      };
+      doc.wildRoster = [wildMon];
+      doc.arena = {
+        ...createEmptyArenaState(),
+        battleStatus: 'active',
+        attackerId: 'plr_alice:shared-1',
+        defenderId: 'wild:shared-1',
+        pendingEntryAbilities: [
+          {
+            id: 'ea-pressure-1',
+            combatantRefId: 'plr_alice:shared-1',
+            targetRefId: 'wild:shared-1',
+            pokemonId: 'shared-1',
+            pokemonName: 'AliceLead',
+            side: 'attacker',
+            abilityId: 'pressure',
+            abilityNameIt: 'Pressione',
+            effectKind: 'pressure',
+            summaryIt: 'Riduce Volontà avversaria',
+          },
+        ],
+      };
+
+      const res = applyEntryAbilityPromptInRoomDoc(
+        doc,
+        'ea-pressure-1',
+        undefined,
+        1700000040000,
+      );
+
+      expect(res.applied).toBe(true);
+      expect(res.firestoreFields['players.plr_alice.team']).toBeUndefined();
+      expect(res.firestoreFields['players.plr_bob.team']).toBeUndefined();
+      const nextWild = res.firestoreFields.wildRoster as typeof doc.wildRoster;
+      expect(nextWild[0].currentWill).toBe(2);
     });
   });
 });

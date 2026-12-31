@@ -2043,14 +2043,163 @@ export function normalizeMasterRequest(raw: unknown): MasterActionRequest | null
   };
 }
 
+export type ScopedPokemonSyncEntry =
+  | {
+      ownerKind: 'player';
+      playerId: string;
+      pokemon: PokemonInstance;
+    }
+  | {
+      ownerKind: 'wild_or_npc';
+      pokemon: PokemonInstance;
+    };
+
+export function getScopedSyncEntryKey(entry: ScopedPokemonSyncEntry): string {
+  return entry.ownerKind === 'player'
+    ? `player:${entry.playerId}:${entry.pokemon.instanceId}`
+    : `wild_or_npc:${entry.pokemon.instanceId}`;
+}
+
+export function scopedSyncEntryFromRefId(
+  refId: string | null | undefined,
+  pokemon: PokemonInstance,
+): ScopedPokemonSyncEntry | null {
+  if (!pokemon || typeof pokemon.instanceId !== 'string' || !pokemon.instanceId) {
+    return null;
+  }
+  const parsed = parseCombatantRef(refId ?? null);
+  if (!parsed) return null;
+  if (parsed.ownerId === 'wild' || parsed.ownerId === 'npc') {
+    return { ownerKind: 'wild_or_npc', pokemon };
+  }
+  if (parsed.ownerId === 'trainer') return null;
+  return {
+    ownerKind: 'player',
+    playerId: parsed.ownerId,
+    pokemon,
+  };
+}
+
+export function resolveScopedSyncEntryInRoomDoc(
+  roomDoc: RoomDocument,
+  pokemon: PokemonInstance,
+  preferredRefIds?: readonly (string | null | undefined)[],
+  usedKeys?: ReadonlySet<string>,
+): ScopedPokemonSyncEntry | null {
+  if (!pokemon || typeof pokemon.instanceId !== 'string' || !pokemon.instanceId) {
+    return null;
+  }
+  const targetId = pokemon.instanceId;
+
+  const findStoredPokemonForEntry = (
+    entry: ScopedPokemonSyncEntry,
+  ): PokemonInstance | undefined => {
+    if (entry.ownerKind === 'player') {
+      const playerEntry = roomDoc.players?.[entry.playerId];
+      if (!playerEntry || !Array.isArray(playerEntry.team)) return undefined;
+      return playerEntry.team.find((m) => m.instanceId === targetId);
+    }
+    const wildMatch = (roomDoc.wildRoster ?? []).find(
+      (w) => w.instanceId === targetId,
+    );
+    if (wildMatch) return wildMatch;
+    for (const npc of roomDoc.npcRoster ?? []) {
+      const npcMatch = (npc.team ?? []).find((m) => m.instanceId === targetId);
+      if (npcMatch) return npcMatch;
+    }
+    return undefined;
+  };
+
+  if (preferredRefIds && preferredRefIds.length > 0) {
+    const candidates: ScopedPokemonSyncEntry[] = [];
+    const seenKeys = new Set<string>();
+    for (const refId of preferredRefIds) {
+      const parsed = parseCombatantRef(refId ?? null);
+      if (!parsed || parsed.instanceId !== targetId) continue;
+      const entry = scopedSyncEntryFromRefId(refId, pokemon);
+      if (!entry) continue;
+      const key = getScopedSyncEntryKey(entry);
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      candidates.push(entry);
+    }
+    if (candidates.length === 1) {
+      return candidates[0] ?? null;
+    }
+    if (candidates.length > 1) {
+      const unused = usedKeys
+        ? candidates.filter((c) => !usedKeys.has(getScopedSyncEntryKey(c)))
+        : candidates;
+      const pool = unused.length > 0 ? unused : candidates;
+      const wantWild = Boolean(pokemon.isWild);
+      const byWildFlag = pool.filter(
+        (c) => (c.ownerKind === 'wild_or_npc') === wantWild,
+      );
+      const wildPool = byWildFlag.length > 0 ? byWildFlag : pool;
+      if (wildPool.length === 1) return wildPool[0] ?? null;
+      const bySpecies = wildPool.filter((c) => {
+        const stored = findStoredPokemonForEntry(c);
+        return stored && stored.speciesId === pokemon.speciesId;
+      });
+      if (bySpecies.length === 1) return bySpecies[0] ?? null;
+      const byNickname = (bySpecies.length > 0 ? bySpecies : wildPool).find(
+        (c) => {
+          const stored = findStoredPokemonForEntry(c);
+          return stored && stored.nickname === pokemon.nickname;
+        },
+      );
+      return byNickname ?? bySpecies[0] ?? wildPool[0] ?? null;
+    }
+  }
+
+  const checkWildOrNpc = (): ScopedPokemonSyncEntry | null => {
+    const inWild = (roomDoc.wildRoster ?? []).some(
+      (w) => w.instanceId === targetId,
+    );
+    const inNpc = (roomDoc.npcRoster ?? []).some((npc) =>
+      (npc.team ?? []).some((m) => m.instanceId === targetId),
+    );
+    return inWild || inNpc ? { ownerKind: 'wild_or_npc', pokemon } : null;
+  };
+
+  const checkPlayers = (): ScopedPokemonSyncEntry | null => {
+    const matchingPlayers: ScopedPokemonSyncEntry[] = [];
+    for (const [pid, entry] of Object.entries(roomDoc.players ?? {})) {
+      if ((entry.team ?? []).some((m) => m.instanceId === targetId)) {
+        matchingPlayers.push({
+          ownerKind: 'player',
+          playerId: pid,
+          pokemon,
+        });
+      }
+    }
+    if (matchingPlayers.length === 0) return null;
+    if (matchingPlayers.length === 1) return matchingPlayers[0] ?? null;
+    const unused = usedKeys
+      ? matchingPlayers.filter((c) => !usedKeys.has(getScopedSyncEntryKey(c)))
+      : matchingPlayers;
+    const pool = unused.length > 0 ? unused : matchingPlayers;
+    const bySpecies = pool.find((c) => {
+      const stored = findStoredPokemonForEntry(c);
+      return stored && stored.speciesId === pokemon.speciesId;
+    });
+    return bySpecies ?? pool[0] ?? null;
+  };
+
+  if (pokemon.isWild) {
+    return checkWildOrNpc() ?? checkPlayers();
+  }
+  return checkPlayers() ?? checkWildOrNpc();
+}
+
 /**
- * Aggiorna uno o più PokemonInstance ovunque compaiano in RoomDocument:
- * `players[pid].team`, `wildRoster` e `npcRoster[].team`, mantenendo coerenti
- * eventuali copie omonime per `instanceId` tra `npcRoster` e `wildRoster`.
+ * Aggiorna uno o più PokemonInstance nel solo dominio proprietario dichiarato
+ * (`players[pid].team` per entry `player`, oppure `wildRoster` + `npcRoster[].team`
+ * per entry `wild_or_npc`), impedendo overwrite cross-owner su `instanceId` omonimi.
  */
 export function syncPokemonsAcrossRoomDoc(
   roomDoc: RoomDocument,
-  updatedPokemons: readonly PokemonInstance[],
+  updatedEntries: readonly ScopedPokemonSyncEntry[],
   patchId: string = generatePatchId(),
   now: number = Date.now(),
 ): {
@@ -2062,10 +2211,36 @@ export function syncPokemonsAcrossRoomDoc(
   npcDirty: boolean;
   firestoreFields: Record<string, unknown>;
 } {
-  const byId = new Map<string, PokemonInstance>();
-  for (const p of updatedPokemons) {
-    if (p && typeof p.instanceId === 'string' && p.instanceId.length > 0) {
-      byId.set(p.instanceId, p);
+  const playerUpdatesByPid = new Map<string, Map<string, PokemonInstance>>();
+  const wildOrNpcById = new Map<string, PokemonInstance>();
+
+  for (const entry of updatedEntries) {
+    if (
+      !entry ||
+      !entry.pokemon ||
+      typeof entry.pokemon.instanceId !== 'string' ||
+      entry.pokemon.instanceId.length === 0
+    ) {
+      continue;
+    }
+    if (entry.ownerKind === 'player') {
+      if (
+        typeof entry.playerId !== 'string' ||
+        entry.playerId.length === 0 ||
+        entry.playerId === 'wild' ||
+        entry.playerId === 'npc' ||
+        entry.playerId === 'trainer'
+      ) {
+        continue;
+      }
+      let perPlayer = playerUpdatesByPid.get(entry.playerId);
+      if (!perPlayer) {
+        perPlayer = new Map<string, PokemonInstance>();
+        playerUpdatesByPid.set(entry.playerId, perPlayer);
+      }
+      perPlayer.set(entry.pokemon.instanceId, entry.pokemon);
+    } else if (entry.ownerKind === 'wild_or_npc') {
+      wildOrNpcById.set(entry.pokemon.instanceId, entry.pokemon);
     }
   }
 
@@ -2082,7 +2257,7 @@ export function syncPokemonsAcrossRoomDoc(
   let npcDirty = false;
   const firestoreFields: Record<string, unknown> = {};
 
-  if (byId.size === 0) {
+  if (playerUpdatesByPid.size === 0 && wildOrNpcById.size === 0) {
     return {
       players,
       wildRoster,
@@ -2094,7 +2269,10 @@ export function syncPokemonsAcrossRoomDoc(
     };
   }
 
-  for (const [pid, entry] of Object.entries(players)) {
+  for (const [pid, byId] of playerUpdatesByPid.entries()) {
+    if (!Object.prototype.hasOwnProperty.call(players, pid)) continue;
+    const entry = players[pid];
+    if (!entry) continue;
     const team = Array.isArray(entry.team) ? entry.team : [];
     let changed = false;
     const nextTeam = team.map((member) => {
@@ -2118,32 +2296,34 @@ export function syncPokemonsAcrossRoomDoc(
     }
   }
 
-  wildRoster = wildRoster.map((w) => {
-    const replacement = byId.get(w.instanceId);
-    if (!replacement) return w;
-    wildDirty = true;
-    return clampPokemonCombatVitals(w, replacement);
-  });
-  if (wildDirty) {
-    firestoreFields.wildRoster = wildRoster;
-  }
-
-  npcRoster = npcRoster.map((npc) => {
-    let changed = false;
-    const nextTeam = (npc.team ?? []).map((member) => {
-      const replacement = byId.get(member.instanceId);
-      if (!replacement) return member;
-      changed = true;
-      return clampPokemonCombatVitals(member, replacement);
+  if (wildOrNpcById.size > 0) {
+    wildRoster = wildRoster.map((w) => {
+      const replacement = wildOrNpcById.get(w.instanceId);
+      if (!replacement) return w;
+      wildDirty = true;
+      return clampPokemonCombatVitals(w, replacement);
     });
-    if (changed) {
-      npcDirty = true;
-      return { ...npc, team: nextTeam };
+    if (wildDirty) {
+      firestoreFields.wildRoster = wildRoster;
     }
-    return npc;
-  });
-  if (npcDirty) {
-    firestoreFields.npcRoster = npcRoster;
+
+    npcRoster = npcRoster.map((npc) => {
+      let changed = false;
+      const nextTeam = (npc.team ?? []).map((member) => {
+        const replacement = wildOrNpcById.get(member.instanceId);
+        if (!replacement) return member;
+        changed = true;
+        return clampPokemonCombatVitals(member, replacement);
+      });
+      if (changed) {
+        npcDirty = true;
+        return { ...npc, team: nextTeam };
+      }
+      return npc;
+    });
+    if (npcDirty) {
+      firestoreFields.npcRoster = npcRoster;
+    }
   }
 
   return {

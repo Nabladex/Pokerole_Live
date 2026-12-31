@@ -1298,4 +1298,181 @@ describe('Transactional intent guard and retry settlement reset', () => {
     ]);
     expect(fs.deleteDocPaths).toEqual([]);
   });
+
+  it('rejects bare colliding refId and isolates prefixed colliding refId in arena_patch_pokemon intents', async () => {
+    const roomCode = 'GUARD-COLLISION-ISO';
+    const baseRoom = buildFreshRoomDocument({
+      roomCode,
+      hostId: 'plr_master',
+      masterUid: 'uid-master',
+      trainerName: 'Master',
+      trainerRank: 'starter',
+      defenseMode: 'videogame',
+      patchId: 'init-master',
+      now: 1000,
+    });
+    const attackerMon = {
+      ...makePokemon('target-mon-1', 'AttackerMon'),
+      currentHp: 10,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 6,
+        special: 2,
+        insight: 2,
+      },
+    };
+    const victimMon = {
+      ...makePokemon('target-mon-1', 'VictimPikachu'),
+      currentHp: 10,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 6,
+        special: 2,
+        insight: 2,
+      },
+    };
+    const wildMon = {
+      ...makePokemon('target-mon-1', 'WildBoss'),
+      isWild: true,
+      currentHp: 12,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 8,
+        special: 2,
+        insight: 2,
+      },
+    };
+    const npcMon = {
+      ...makePokemon('target-mon-1', 'NpcAce'),
+      isWild: true,
+      currentHp: 14,
+      attributes: {
+        strength: 2,
+        dexterity: 2,
+        vitality: 10,
+        special: 2,
+        insight: 2,
+      },
+    };
+
+    baseRoom.players = {
+      plr_master: baseRoom.players.plr_master,
+      plr_attacker: {
+        playerId: 'plr_attacker',
+        authUid: 'uid-attacker',
+        trainerName: 'Attacker',
+        trainerRank: 'starter',
+        role: 'player',
+        team: [attackerMon],
+        joinedAt: 1000,
+        updatedAt: 1000,
+        lastPatchId: 'init-atk',
+      },
+      plr_victim: {
+        playerId: 'plr_victim',
+        authUid: 'uid-victim',
+        trainerName: 'Victim',
+        trainerRank: 'starter',
+        role: 'player',
+        team: [victimMon],
+        joinedAt: 1000,
+        updatedAt: 1000,
+        lastPatchId: 'init-vic',
+      },
+    };
+    baseRoom.wildRoster = [wildMon];
+    baseRoom.npcRoster = [
+      {
+        id: 'npc-1',
+        name: 'Boss',
+        title: 'Capo',
+        rank: 'starter',
+        team: [npcMon],
+      },
+    ];
+    baseRoom.arena.battleStatus = 'active';
+    baseRoom.arena.attackerId = 'plr_attacker:target-mon-1';
+    baseRoom.arena.defenderId = 'wild:target-mon-1';
+
+    // Scenario A: bare colliding refId must be rejected with zero room writes
+    const bareIntent: RoomIntentDocument = {
+      id: 'int-collision-bare',
+      kind: 'arena_patch_pokemon',
+      playerId: 'plr_attacker',
+      authUid: 'uid-attacker',
+      status: 'pending',
+      createdAt: 4001,
+      payload: {
+        refId: 'target-mon-1',
+        patch: { nickname: 'CANARY_OVERWRITE', currentHp: 0 },
+      },
+    };
+
+    const fsBare = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: baseRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${bareIntent.id}`]: bareIntent as unknown as Record<
+        string,
+        unknown
+      >,
+    });
+
+    const bareRes = await validateAndApplyRoomIntent(
+      roomCode,
+      bareIntent,
+      structuredClone(baseRoom),
+    );
+    expect(bareRes.ok).toBe(false);
+    expect(fsBare.txWritePaths).toEqual([]);
+    const roomAfterBare = fsBare.getRoom(roomCode);
+    expect(roomAfterBare.players.plr_attacker.team[0].nickname).toBe('AttackerMon');
+    expect(roomAfterBare.players.plr_victim.team[0].nickname).toBe('VictimPikachu');
+    expect(roomAfterBare.players.plr_victim.team[0].currentHp).toBe(10);
+    expect(roomAfterBare.wildRoster[0].nickname).toBe('WildBoss');
+    expect(roomAfterBare.wildRoster[0].currentHp).toBe(12);
+    expect(roomAfterBare.npcRoster?.[0].team[0].nickname).toBe('NpcAce');
+    expect(roomAfterBare.npcRoster?.[0].team[0].currentHp).toBe(14);
+
+    // Scenario B: prefixed colliding refId updates ONLY plr_attacker's team
+    const prefixedIntent: RoomIntentDocument = {
+      id: 'int-collision-prefixed',
+      kind: 'arena_patch_pokemon',
+      playerId: 'plr_attacker',
+      authUid: 'uid-attacker',
+      status: 'pending',
+      createdAt: 4002,
+      payload: {
+        refId: 'plr_attacker:target-mon-1',
+        patch: { nickname: 'CANARY_OVERWRITE', currentHp: 0 },
+      },
+    };
+
+    const fsPrefixed = createInMemoryFirestore({
+      [`rooms/${roomCode}`]: baseRoom as unknown as Record<string, unknown>,
+      [`rooms/${roomCode}/intents/${prefixedIntent.id}`]:
+        prefixedIntent as unknown as Record<string, unknown>,
+    });
+
+    const prefixedRes = await validateAndApplyRoomIntent(
+      roomCode,
+      prefixedIntent,
+      structuredClone(baseRoom),
+    );
+    expect(prefixedRes).toEqual({ ok: true });
+    const roomAfterPrefixed = fsPrefixed.getRoom(roomCode);
+    expect(roomAfterPrefixed.players.plr_attacker.team[0].nickname).toBe(
+      'CANARY_OVERWRITE',
+    );
+    expect(roomAfterPrefixed.players.plr_attacker.team[0].currentHp).toBe(0);
+    expect(roomAfterPrefixed.players.plr_victim.team[0].nickname).toBe(
+      'VictimPikachu',
+    );
+    expect(roomAfterPrefixed.players.plr_victim.team[0].currentHp).toBe(10);
+    expect(roomAfterPrefixed.wildRoster[0].nickname).toBe('WildBoss');
+    expect(roomAfterPrefixed.wildRoster[0].currentHp).toBe(12);
+    expect(roomAfterPrefixed.npcRoster?.[0].team[0].nickname).toBe('NpcAce');
+    expect(roomAfterPrefixed.npcRoster?.[0].team[0].currentHp).toBe(14);
+  });
 });
