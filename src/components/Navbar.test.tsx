@@ -170,3 +170,44 @@ describe('Navbar activeTab clamping for Player views', () => {
     expect(useGameStore.getState().activeTab).toBe('master');
   });
 });
+
+describe('Navbar help navigation shop context reset', () => {
+  it('defines openDefaultShop to reset tab, category, context title, and bump open token', () => {
+    const helperMatch = navbarSource.match(
+      /const openDefaultShop = useCallback\(\(\) => \{([\s\S]*?)\}, \[\]\);/,
+    );
+    expect(helperMatch).not.toBeNull();
+    const helperBody = helperMatch?.[1] ?? '';
+    expect(helperBody).toContain("setShopInitialTab('bag');");
+    expect(helperBody).toContain("setShopInitialCategory('all');");
+    expect(helperBody).toContain('setShopContextTitle(null);');
+    expect(helperBody).toContain('setShopOpenToken((n) => n + 1);');
+    expect(helperBody).toContain('setShopOpen(true);');
+  });
+
+  it('routes handleHelpNavigate case shop and top bar button through openDefaultShop', () => {
+    const helpCaseMatch = navbarSource.match(
+      /case 'shop':([\s\S]*?)break;/,
+    );
+    expect(helpCaseMatch).not.toBeNull();
+    const helpCaseBody = helpCaseMatch?.[1] ?? '';
+    expect(helpCaseBody).toContain('openDefaultShop();');
+    expect(helpCaseBody).not.toContain('setShopOpen(true)');
+
+    expect(navbarSource).toContain('onClick={openDefaultShop}');
+  });
+
+  it('keeps contextual SHOP_OPEN_EVENT handling intact in handleOpenShop', () => {
+    const openShopMatch = navbarSource.match(
+      /const handleOpenShop = \(event: Event\) => \{([\s\S]*?)\};/,
+    );
+    expect(openShopMatch).not.toBeNull();
+    const openShopBody = openShopMatch?.[1] ?? '';
+    expect(openShopBody).toContain("setShopInitialTab(detail?.tab ?? 'shop');");
+    expect(openShopBody).toContain("setShopInitialCategory(detail?.category ?? 'all');");
+    expect(openShopBody).toContain('setShopContextTitle(detail?.contextTitle ?? null);');
+    expect(openShopBody).toContain('setShopOpenToken((n) => n + 1);');
+    expect(openShopBody).toContain('setShopOpen(true);');
+  });
+});
+
