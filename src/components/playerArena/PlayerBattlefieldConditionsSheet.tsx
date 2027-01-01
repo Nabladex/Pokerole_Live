@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
 import {
   getLocalizedCoverLabel,
@@ -378,6 +378,19 @@ export function PlayerBattlefieldConditionBar({
   );
 }
 
+// oxlint-disable-next-line react/only-export-components -- Exported helper for unit testing close-state sync
+export function syncBattlefieldConditionsSheetCloseState(
+  open: boolean,
+  hasAnyCondition: boolean,
+  onClose: () => void,
+): boolean {
+  if (open && !hasAnyCondition) {
+    onClose();
+    return true;
+  }
+  return false;
+}
+
 export function PlayerBattlefieldConditionsSheet({
   battlefield,
   activeWeather,
@@ -389,12 +402,25 @@ export function PlayerBattlefieldConditionsSheet({
 }: PlayerBattlefieldConditionsSheetProps) {
   const { t, lang } = useI18n();
   const titleId = useId();
+  const onCloseRef = useRef(onClose);
   const summary = summarizeConditions(
     battlefield,
     activeWeather,
     trickRoomActive,
   );
   const effectiveOpen = open && summary.hasAnyCondition;
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    syncBattlefieldConditionsSheetCloseState(
+      open,
+      summary.hasAnyCondition,
+      () => onCloseRef.current(),
+    );
+  }, [open, summary.hasAnyCondition]);
 
   const { dialogRef, requestClose, handleCancel, handleClose } = useModalDialog(
     {
