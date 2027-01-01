@@ -41,6 +41,14 @@ import {
   clampPokemonCombatVitals,
 } from './roomHelpers/normalize';
 import {
+  MAX_MAP_PING_COLOR_LENGTH,
+  MAX_MAP_PING_ID_LENGTH,
+  MAX_MAP_PING_MAP_ID_LENGTH,
+  MAX_MAP_PING_SENDER_NAME_LENGTH,
+  MAX_MAP_TOKEN_ID_LENGTH,
+  checkMapSceneTokenCap,
+} from './roomHelpers/map';
+import {
   MAX_COMBAT_ACTIONS,
   MAX_COMBAT_ROUND,
 } from './roomHelpers/numericGuards';
@@ -6390,7 +6398,12 @@ export async function validateAndApplyRoomIntent(
                 if (!scene) {
                   return { ok: false, reason: 'Scena mappa non trovata.' };
                 }
-                const existingToken = scene.tokens.find((t) => t.id === token.id);
+                const normalizedTokenId = token.id
+                  .trim()
+                  .slice(0, MAX_MAP_TOKEN_ID_LENGTH);
+                const existingToken = scene.tokens.find(
+                  (t) => t.id === normalizedTokenId,
+                );
                 if (existingToken && existingToken.ownerPlayerId !== intent.playerId) {
                   return { ok: false, reason: 'Token non posseduto dal giocatore.' };
                 }
@@ -6405,6 +6418,16 @@ export async function validateAndApplyRoomIntent(
                     reason:
                       'Solo il Master può modificare la visibilità di un token.',
                   };
+                }
+                if (!existingToken) {
+                  const capError = checkMapSceneTokenCap(scene, {
+                    isExistingToken: false,
+                    actorRole: 'player',
+                    ownerPlayerId: intent.playerId,
+                  });
+                  if (capError) {
+                    return { ok: false, reason: capError };
+                  }
                 }
                 return { ok: true };
               }),
@@ -6494,7 +6517,9 @@ export async function validateAndApplyRoomIntent(
           return reject('Payload ping mappa non valido.');
         }
         const mapId =
-          typeof rawPing.mapId === 'string' ? rawPing.mapId.trim() : '';
+          typeof rawPing.mapId === 'string'
+            ? rawPing.mapId.trim().slice(0, MAX_MAP_PING_MAP_ID_LENGTH)
+            : '';
         if (!mapId) {
           return reject('Scena mappa non trovata per il ping.');
         }
@@ -6508,13 +6533,13 @@ export async function validateAndApplyRoomIntent(
         }
         const pingId =
           typeof rawPing.id === 'string' && rawPing.id.trim()
-            ? rawPing.id.trim()
-            : generateMapEntityId('ping');
+            ? rawPing.id.trim().slice(0, MAX_MAP_PING_ID_LENGTH)
+            : generateMapEntityId('ping').slice(0, MAX_MAP_PING_ID_LENGTH);
         const pingX = clampPercent(rawPing.x);
         const pingY = clampPercent(rawPing.y);
         const pingColor =
           typeof rawPing.color === 'string' && rawPing.color.trim()
-            ? rawPing.color.trim()
+            ? rawPing.color.trim().slice(0, MAX_MAP_PING_COLOR_LENGTH)
             : '#D99B26';
         const pingCreatedAt =
           typeof rawPing.createdAt === 'number' &&
@@ -6539,7 +6564,9 @@ export async function validateAndApplyRoomIntent(
               mapId,
               x: pingX,
               y: pingY,
-              senderName: txActor?.trainerName?.trim() || 'Allenatore',
+              senderName: (
+                txActor?.trainerName?.trim() || 'Allenatore'
+              ).slice(0, MAX_MAP_PING_SENDER_NAME_LENGTH),
               color: pingColor,
               createdAt: pingCreatedAt,
             };

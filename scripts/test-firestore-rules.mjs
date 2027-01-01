@@ -228,23 +228,72 @@ test('scoped intents allow valid non-master intent creation and block forged int
       authUid: PLAYER1_UID,
       status: 'pending',
       createdAt: 2000,
-      payload: { mapId: 'map-1', x: 2, y: 3, label: 'Ash', color: '#D99B26' },
+      payload: {
+        ping: {
+          id: 'ping-1',
+          mapId: 'map-1',
+          x: 20,
+          y: 30,
+          senderName: 'Ash',
+          color: '#D99B26',
+          createdAt: 2000,
+        },
+      },
     }),
   );
 
-  for (const kind of ['map_token_patch', 'map_token_upsert', 'map_token_remove']) {
-    await assertSucceeds(
-      setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-ok-${kind}`), {
-        intentId: `intent-ok-${kind}`,
-        kind,
-        playerId: 'player-1',
-        authUid: PLAYER1_UID,
-        status: 'pending',
-        createdAt: 2001,
-        payload: { mapId: 'map-1', tokenId: 'tok-p1' },
-      }),
-    );
-  }
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-map_token_patch'), {
+      intentId: 'intent-ok-map_token_patch',
+      kind: 'map_token_patch',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 2001,
+      payload: {
+        mapId: 'map-1',
+        tokenId: 'tok-p1',
+        tokenPatch: { x: 40, y: 50, notes: 'In posizione' },
+      },
+    }),
+  );
+
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-map_token_upsert'), {
+      intentId: 'intent-ok-map_token_upsert',
+      kind: 'map_token_upsert',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 2001,
+      payload: {
+        mapId: 'map-1',
+        token: {
+          id: 'tok-p1',
+          kind: 'trainer',
+          name: 'Ash',
+          affiliation: 'ally',
+          ownerPlayerId: 'player-1',
+          x: 40,
+          y: 50,
+          statuses: ['scottatura'],
+          notes: 'Pronto alla lotta',
+        },
+      },
+    }),
+  );
+
+  await assertSucceeds(
+    setDoc(doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-ok-map_token_remove'), {
+      intentId: 'intent-ok-map_token_remove',
+      kind: 'map_token_remove',
+      playerId: 'player-1',
+      authUid: PLAYER1_UID,
+      status: 'pending',
+      createdAt: 2001,
+      payload: { mapId: 'map-1', tokenId: 'tok-p1' },
+    }),
+  );
 
   // Master-only map intent kinds are rejected for non-Master players
   for (const badKind of ['map_fog_clear', 'map_scene_upsert', 'map_advance_turn']) {
@@ -327,7 +376,17 @@ test('Master CAN update root room fields, manage player subcollection docs, and 
       authUid: PLAYER1_UID,
       status: 'pending',
       createdAt: 3002,
-      payload: {},
+      payload: {
+        ping: {
+          id: 'ping-master-proc',
+          mapId: 'map-1',
+          x: 50,
+          y: 50,
+          senderName: 'Ash',
+          color: '#D99B26',
+          createdAt: 3002,
+        },
+      },
     }),
   );
 
@@ -2815,6 +2874,189 @@ test('validPlayerSchemaBounds rejects team entries with maxHp/maxWill or out-of-
       team: [validMon()],
     }),
   );
+});
+
+test('validPlayerMapIntent rejects oversized map token fields, oversized statuses, unexpected keys, and oversized map_ping fields', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+
+  const makeMapIntent = (id, kind, payload) => ({
+    id,
+    kind,
+    playerId: 'player-1',
+    authUid: PLAYER1_UID,
+    status: 'pending',
+    createdAt: 12000,
+    payload,
+  });
+
+  const baseToken = {
+    id: 'tok-p1-valid',
+    kind: 'trainer',
+    name: 'Ash',
+    affiliation: 'ally',
+    ownerPlayerId: 'player-1',
+    ownerName: 'Ash Ketchum',
+    linkedPokemonRefId: 'player-1:mon-1',
+    linkedTrainerPlayerId: 'player-1',
+    customImageUrl: 'data:image/webp;base64,AAAA',
+    speciesId: 'pikachu',
+    typePrimary: 'Elettro',
+    avatarText: 'AK',
+    color: '#D99B26',
+    x: 25,
+    y: 75,
+    size: 1,
+    currentHp: 10,
+    maxHp: 12,
+    currentWill: 4,
+    maxWill: 5,
+    movementCells: 6,
+    initiative: 8,
+    statuses: Array.from({ length: 12 }, (_, i) => `st_${i}`),
+    auraRadiusCells: 2,
+    auraColor: '#3B82F6',
+    hiddenFromPlayers: false,
+    notes: 'A'.repeat(500),
+  };
+
+  // Valid boundary upsert, patch (including null clears), remove, and ping succeed
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-map-bounds-upsert-ok'),
+      makeMapIntent('intent-map-bounds-upsert-ok', 'map_token_upsert', {
+        mapId: 'map-1',
+        token: baseToken,
+      }),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-map-bounds-patch-ok'),
+      makeMapIntent('intent-map-bounds-patch-ok', 'map_token_patch', {
+        mapId: 'map-1',
+        tokenId: 'tok-p1-valid',
+        tokenPatch: {
+          notes: null,
+          auraColor: null,
+          auraRadiusCells: null,
+          statuses: ['bruciatura'],
+        },
+      }),
+    ),
+  );
+  await assertSucceeds(
+    setDoc(
+      doc(p1Db, 'rooms', ROOM_CODE, 'intents', 'intent-map-bounds-ping-ok'),
+      makeMapIntent('intent-map-bounds-ping-ok', 'map_ping', {
+        ping: {
+          id: 'ping-bounds-ok',
+          mapId: 'map-1',
+          x: 10,
+          y: 20,
+          senderName: 'A'.repeat(80),
+          color: '#D99B26',
+          createdAt: 12000,
+        },
+      }),
+    ),
+  );
+
+  // Oversized notes (100000 chars and 501 chars) on upsert & patch fail
+  for (const [label, notesLen] of [
+    ['notes-501', 501],
+    ['notes-100k', 100_000],
+  ]) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-upsert-${label}`),
+        makeMapIntent(`intent-map-upsert-${label}`, 'map_token_upsert', {
+          mapId: 'map-1',
+          token: { ...baseToken, notes: 'A'.repeat(notesLen) },
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-patch-${label}`),
+        makeMapIntent(`intent-map-patch-${label}`, 'map_token_patch', {
+          mapId: 'map-1',
+          tokenId: 'tok-p1-valid',
+          tokenPatch: { notes: 'A'.repeat(notesLen) },
+        }),
+      ),
+    );
+  }
+
+  // Oversized statuses (>12 entries or >32 chars per status) on upsert & patch fail
+  const tooManyStatuses = Array.from({ length: 13 }, (_, i) => `status_${i}`);
+  const hugeStatuses = Array.from({ length: 500 }, (_, i) => `status_${i}`);
+  const overlongStatusItem = ['ok', 'S'.repeat(33)];
+  for (const [label, statuses] of [
+    ['statuses-13', tooManyStatuses],
+    ['statuses-500', hugeStatuses],
+    ['status-item-33', overlongStatusItem],
+  ]) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-upsert-${label}`),
+        makeMapIntent(`intent-map-upsert-${label}`, 'map_token_upsert', {
+          mapId: 'map-1',
+          token: { ...baseToken, statuses },
+        }),
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-patch-${label}`),
+        makeMapIntent(`intent-map-patch-${label}`, 'map_token_patch', {
+          mapId: 'map-1',
+          tokenId: 'tok-p1-valid',
+          tokenPatch: { statuses },
+        }),
+      ),
+    );
+  }
+
+  // Oversized labels/colors/customImageUrl and extra keys fail
+  const badUpsertTokens = [
+    ['id-129', { ...baseToken, id: 'i'.repeat(129) }],
+    ['name-81', { ...baseToken, name: 'n'.repeat(81) }],
+    ['ownerName-81', { ...baseToken, ownerName: 'o'.repeat(81) }],
+    ['avatarText-33', { ...baseToken, avatarText: 'a'.repeat(33) }],
+    ['color-33', { ...baseToken, color: '#'.repeat(33) }],
+    ['auraColor-33', { ...baseToken, auraColor: '#'.repeat(33) }],
+    ['customImageUrl-16001', { ...baseToken, customImageUrl: 'x'.repeat(16001) }],
+    ['extra-key', { ...baseToken, injectedBlob: 'boom' }],
+    ['npc-kind', { ...baseToken, kind: 'npc' }],
+    ['hidden-true', { ...baseToken, hiddenFromPlayers: true }],
+  ];
+  for (const [label, badToken] of badUpsertTokens) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-bad-tok-${label}`),
+        makeMapIntent(`intent-map-bad-tok-${label}`, 'map_token_upsert', {
+          mapId: 'map-1',
+          token: badToken,
+        }),
+      ),
+    );
+  }
+
+  // Oversized map_ping fields and extra keys fail
+  const badPings = [
+    ['senderName-81', { id: 'p1', mapId: 'map-1', x: 10, y: 20, senderName: 'S'.repeat(81), color: '#D99B26', createdAt: 12000 }],
+    ['color-33', { id: 'p1', mapId: 'map-1', x: 10, y: 20, senderName: 'Ash', color: 'C'.repeat(33), createdAt: 12000 }],
+    ['mapId-129', { id: 'p1', mapId: 'm'.repeat(129), x: 10, y: 20, senderName: 'Ash', color: '#D99B26', createdAt: 12000 }],
+    ['extra-ping-key', { id: 'p1', mapId: 'map-1', x: 10, y: 20, senderName: 'Ash', color: '#D99B26', createdAt: 12000, blob: 'x' }],
+  ];
+  for (const [label, badPing] of badPings) {
+    await assertFails(
+      setDoc(
+        doc(p1Db, 'rooms', ROOM_CODE, 'intents', `intent-map-bad-ping-${label}`),
+        makeMapIntent(`intent-map-bad-ping-${label}`, 'map_ping', { ping: badPing }),
+      ),
+    );
+  }
 });
 
 

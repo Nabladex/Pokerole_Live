@@ -1251,6 +1251,198 @@ service cloud.firestore {
         );
       }
 
+      function validMapTokenStatusEntries(statuses) {
+        let n = statuses.size();
+        return n <= 12
+          && (n <= 0 || (statuses[0] is string && statuses[0].size() <= 32))
+          && (n <= 1 || (statuses[1] is string && statuses[1].size() <= 32))
+          && (n <= 2 || (statuses[2] is string && statuses[2].size() <= 32))
+          && (n <= 3 || (statuses[3] is string && statuses[3].size() <= 32))
+          && (n <= 4 || (statuses[4] is string && statuses[4].size() <= 32))
+          && (n <= 5 || (statuses[5] is string && statuses[5].size() <= 32))
+          && (n <= 6 || (statuses[6] is string && statuses[6].size() <= 32))
+          && (n <= 7 || (statuses[7] is string && statuses[7].size() <= 32))
+          && (n <= 8 || (statuses[8] is string && statuses[8].size() <= 32))
+          && (n <= 9 || (statuses[9] is string && statuses[9].size() <= 32))
+          && (n <= 10 || (statuses[10] is string && statuses[10].size() <= 32))
+          && (n <= 11 || (statuses[11] is string && statuses[11].size() <= 32));
+      }
+
+      function validMapTokenStatuses(statuses) {
+        return statuses is list && validMapTokenStatusEntries(statuses);
+      }
+
+      function validMapStr(v, maxLen, allowNull) {
+        return (v is string && v.size() <= maxLen) || (allowNull && v == null);
+      }
+
+      function validPlayerMapTokenFields(tok, isPatch) {
+        return tok is map
+          && tok.keys().hasOnly([
+            'id',
+            'kind',
+            'name',
+            'affiliation',
+            'ownerPlayerId',
+            'ownerName',
+            'linkedPokemonRefId',
+            'linkedTrainerPlayerId',
+            'linkedNpcId',
+            'customImageUrl',
+            'speciesId',
+            'typePrimary',
+            'avatarText',
+            'color',
+            'x',
+            'y',
+            'size',
+            'currentHp',
+            'maxHp',
+            'currentWill',
+            'maxWill',
+            'movementCells',
+            'initiative',
+            'statuses',
+            'auraRadiusCells',
+            'auraColor',
+            'hiddenFromPlayers',
+            'notes'
+          ])
+          && (
+            isPatch
+              ? (!('id' in tok) || (tok.id is string && tok.id.size() > 0 && tok.id.size() <= 128))
+              : ('id' in tok && tok.id is string && tok.id.size() > 0 && tok.id.size() <= 128)
+          )
+          && (
+            isPatch
+              ? (!('name' in tok) || (tok.name is string && tok.name.size() > 0 && tok.name.size() <= 80))
+              : ('name' in tok && tok.name is string && tok.name.size() > 0 && tok.name.size() <= 80)
+          )
+          && (
+            isPatch
+              ? (
+                  !('ownerPlayerId' in tok)
+                  || (
+                    tok.ownerPlayerId is string
+                    && tok.ownerPlayerId == request.resource.data.playerId
+                    && tok.ownerPlayerId.size() <= 128
+                  )
+                )
+              : (
+                  'ownerPlayerId' in tok
+                  && tok.ownerPlayerId is string
+                  && tok.ownerPlayerId == request.resource.data.playerId
+                  && tok.ownerPlayerId.size() <= 128
+                )
+          )
+          && (!('kind' in tok) || tok.kind in ['pokemon', 'trainer'])
+          && (!('affiliation' in tok) || tok.affiliation in ['ally', 'wild'])
+          && (!('hiddenFromPlayers' in tok) || tok.hiddenFromPlayers == false)
+          && (!('linkedNpcId' in tok) || (isPatch && tok.linkedNpcId == null))
+          && validMapStr(tok.get('ownerName', ''), 80, isPatch)
+          && validMapStr(tok.get('linkedPokemonRefId', ''), 128, isPatch)
+          && validMapStr(tok.get('linkedTrainerPlayerId', ''), 128, isPatch)
+          && validMapStr(tok.get('customImageUrl', ''), 16000, isPatch)
+          && validMapStr(tok.get('speciesId', ''), 128, isPatch)
+          && validMapStr(tok.get('typePrimary', ''), 32, isPatch)
+          && validMapStr(tok.get('avatarText', ''), 32, isPatch)
+          && validMapStr(tok.get('color', ''), 32, isPatch)
+          && validMapStr(tok.get('auraColor', ''), 32, isPatch)
+          && validMapStr(tok.get('notes', ''), 500, isPatch)
+          && tok.get('x', 0) is number
+          && tok.get('y', 0) is number
+          && tok.get('size', 0) is number
+          && tok.get('currentHp', 0) is number
+          && tok.get('maxHp', 0) is number
+          && (tok.get('currentWill', 0) is number || (isPatch && tok.currentWill == null))
+          && (tok.get('maxWill', 0) is number || (isPatch && tok.maxWill == null))
+          && tok.get('movementCells', 0) is number
+          && tok.get('initiative', 0) is number
+          && (tok.get('auraRadiusCells', 0) is number || (isPatch && tok.auraRadiusCells == null))
+          && (!('statuses' in tok) || validMapTokenStatuses(tok.statuses));
+      }
+
+      function validPlayerMapIntent() {
+        let kind = request.resource.data.kind;
+        let payload = request.resource.data.payload;
+        return kind == 'map_token_upsert'
+          ? (
+            payload.keys().hasOnly(['mapId', 'token'])
+            && 'mapId' in payload
+            && payload.mapId is string
+            && payload.mapId.size() > 0
+            && payload.mapId.size() <= 128
+            && 'token' in payload
+            && validPlayerMapTokenFields(payload.token, false)
+          )
+          : kind == 'map_token_patch'
+            ? (
+              payload.keys().hasOnly(['mapId', 'tokenId', 'tokenPatch'])
+              && 'mapId' in payload
+              && payload.mapId is string
+              && payload.mapId.size() > 0
+              && payload.mapId.size() <= 128
+              && 'tokenId' in payload
+              && payload.tokenId is string
+              && payload.tokenId.size() > 0
+              && payload.tokenId.size() <= 128
+              && 'tokenPatch' in payload
+              && validPlayerMapTokenFields(payload.tokenPatch, true)
+            )
+            : kind == 'map_token_remove'
+              ? (
+                payload.keys().hasOnly(['mapId', 'tokenId'])
+                && 'mapId' in payload
+                && payload.mapId is string
+                && payload.mapId.size() > 0
+                && payload.mapId.size() <= 128
+                && 'tokenId' in payload
+                && payload.tokenId is string
+                && payload.tokenId.size() > 0
+                && payload.tokenId.size() <= 128
+              )
+              : kind == 'map_ping'
+                ? (
+                  payload.keys().hasOnly(['ping'])
+                  && 'ping' in payload
+                  && payload.ping is map
+                  && payload.ping.keys().hasOnly([
+                    'id',
+                    'mapId',
+                    'x',
+                    'y',
+                    'senderName',
+                    'color',
+                    'createdAt'
+                  ])
+                  && 'mapId' in payload.ping
+                  && payload.ping.mapId is string
+                  && payload.ping.mapId.size() > 0
+                  && payload.ping.mapId.size() <= 128
+                  && 'x' in payload.ping
+                  && payload.ping.x is number
+                  && 'y' in payload.ping
+                  && payload.ping.y is number
+                  && (
+                    !('id' in payload.ping)
+                    || (payload.ping.id is string && payload.ping.id.size() > 0 && payload.ping.id.size() <= 128)
+                  )
+                  && (
+                    !('senderName' in payload.ping)
+                    || (payload.ping.senderName is string && payload.ping.senderName.size() <= 80)
+                  )
+                  && (
+                    !('color' in payload.ping)
+                    || (payload.ping.color is string && payload.ping.color.size() <= 32)
+                  )
+                  && (
+                    !('createdAt' in payload.ping)
+                    || payload.ping.createdAt is number
+                  )
+                )
+                : true;
+      }
+
       // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
       match /intents/{intentId} {
         function isSubcollectionPlayerUnbound(pid) {
@@ -1301,55 +1493,63 @@ service cloud.firestore {
             && resource.data.authUid == request.auth.uid
           );
 
-        allow create: if isSignedIn()
-          && !isParentRoomLegacyUnbound()
-          && parentRoomData().hostId is string
-          && request.resource.data.keys().hasOnly([
-            'id',
-            'intentId',
-            'kind',
-            'playerId',
-            'authUid',
-            'status',
-            'payload',
-            'createdAt'
-          ])
-          && 'authUid' in request.resource.data
-          && request.resource.data.authUid is string
-          && request.resource.data.authUid == request.auth.uid
-          && 'playerId' in request.resource.data
-          && request.resource.data.playerId is string
-          && request.resource.data.playerId != parentRoomData().hostId
-          && 'kind' in request.resource.data
-          && request.resource.data.kind is string
-          && isAllowedPlayerIntentKind(request.resource.data.kind)
-          && 'payload' in request.resource.data
-          && request.resource.data.payload is map
-          && request.resource.data.payload.keys().size() <= 20
-          && (
-            isUnboundSeatReclaimIntent()
-            || (
-              request.resource.data.kind != 'reclaim_player_seat'
-              && exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId))
-              && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.resource.data.playerId)).data.authUid == request.auth.uid
+        function canCreateIntent() {
+          let data = request.resource.data;
+          let kind = data.get('kind', null);
+          let roomExists = parentRoomExists();
+          let room = roomExists ? parentRoomData() : {};
+          return isSignedIn()
+            && roomExists
+            && room.get('masterUid', null) != null
+            && room.hostId is string
+            && data.keys().hasOnly([
+              'id',
+              'intentId',
+              'kind',
+              'playerId',
+              'authUid',
+              'status',
+              'payload',
+              'createdAt'
+            ])
+            && data.get('authUid', null) == request.auth.uid
+            && data.get('playerId', null) is string
+            && data.playerId != room.hostId
+            && kind is string
+            && isAllowedPlayerIntentKind(kind)
+            && data.get('payload', null) is map
+            && data.payload.keys().size() <= 20
+            && (
+              kind == 'reclaim_player_seat'
+                ? isUnboundSeatReclaimIntent()
+                : (
+                  exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(data.playerId))
+                  && get(/databases/$(database)/documents/rooms/$(roomCode)/players/$(data.playerId)).data.authUid == request.auth.uid
+                )
             )
-          )
-          && (
-            !request.resource.data.kind.matches('^map_.*')
-            || request.resource.data.kind in [
-              'map_token_patch',
-              'map_token_upsert',
-              'map_token_remove',
-              'map_ping'
-            ]
-          )
-          && validPlayerArenaIntent()
-          && validPlayerLiveBattlePatchIntent()
-          && validPlayerClaimCapturedWildIntent()
-          && validPlayerAttemptWildCaptureIntent()
-          && validPlayerGeneralIntent()
-          && request.resource.data.status == 'pending'
-          && request.resource.data.createdAt is number;
+            && (
+              kind in [
+                'map_token_patch',
+                'map_token_upsert',
+                'map_token_remove',
+                'map_ping'
+              ]
+                ? validPlayerMapIntent()
+                : kind.matches('^arena_.*')
+                  ? validPlayerArenaIntent()
+                  : kind == 'live_battle_patch'
+                    ? validPlayerLiveBattlePatchIntent()
+                    : kind == 'claim_captured_wild'
+                      ? validPlayerClaimCapturedWildIntent()
+                      : kind == 'attempt_wild_capture'
+                        ? validPlayerAttemptWildCaptureIntent()
+                        : validPlayerGeneralIntent()
+            )
+            && request.resource.data.status == 'pending'
+            && data.createdAt is number;
+        }
+
+        allow create: if canCreateIntent();
 
         allow update, delete: if isParentRoomMaster();
       }
