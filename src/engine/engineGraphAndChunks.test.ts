@@ -345,6 +345,7 @@ describe('src/engine acyclic module graph & chunk isolation guards', () => {
     const nonCombatChunks = [
       'TrainerDialog',
       'ShopBagDialog',
+      'SkillCheckDialog',
       'MapTab',
       'MasterItemRestDialog',
       'MasterPlayerInspectorDialog',
@@ -375,6 +376,23 @@ describe('src/engine acyclic module graph & chunk isolation guards', () => {
       expect(
         combatDeps,
         `${chunkFile} must not statically import combat engine chunks`,
+      ).toEqual([]);
+    }
+
+    // TeamTab, ShopBagDialog, and SkillCheckDialog must stay detached from combat, encounter, map, and room-players chunks.
+    const nonCombatDetachedChunkRe =
+      /^(?:engine-combat|room-combat|room-players|encounters|moveFormulas|combatItemStancePipeline|map|mapImage)-/i;
+    for (const prefix of ['TeamTab', 'ShopBagDialog', 'SkillCheckDialog']) {
+      const chunkFile = jsFiles.find((file) => file.startsWith(`${prefix}-`));
+      expect(chunkFile, `Missing chunk ${prefix}-*.js`).toBeDefined();
+      if (!chunkFile) continue;
+      const closure = [...computeStaticImportClosure(chunkFile, importGraph)];
+      const forbiddenDeps = closure.filter((dep) =>
+        nonCombatDetachedChunkRe.test(dep),
+      );
+      expect(
+        forbiddenDeps,
+        `${chunkFile} must not statically import combat, encounter, map, or room-players chunks`,
       ).toEqual([]);
     }
   });

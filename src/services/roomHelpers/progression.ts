@@ -51,7 +51,7 @@ import {
 import {
   addCaughtOrObtainedPokemonToLists,
   type CaughtPokemonDestination,
-} from './players';
+} from './pcBoxLists';
 import {
   DEFAULT_ROOM_PLAYER_MONEY,
   PLAYER_BOUNDS,
