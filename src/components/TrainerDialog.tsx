@@ -271,11 +271,6 @@ export function TrainerDialog({
     if (!liveSelf) return base;
     return {
       ...base,
-      badges:
-        typeof liveSelf.badges === 'number' ? liveSelf.badges : base.badges,
-      badgeList:
-        liveSelf.badgeList !== undefined ? liveSelf.badgeList : base.badgeList,
-      ribbons: liveSelf.ribbons !== undefined ? liveSelf.ribbons : base.ribbons,
       pokedex: liveSelf.pokedex !== undefined ? liveSelf.pokedex : base.pokedex,
     };
   }, [rawTrainer, liveSelf]);
@@ -334,7 +329,7 @@ export function TrainerDialog({
     if (awardBusyRef.current) return;
     const trimmed = newBadgeName.trim();
     if (!trimmed) return;
-    if (isRoomLive) {
+    if (isRoomLive && isMaster) {
       awardBusyRef.current = true;
       setAwardBusy(true);
       try {
@@ -361,7 +356,7 @@ export function TrainerDialog({
     if (awardBusyRef.current) return;
     const trimmed = newRibbonName.trim();
     if (!trimmed) return;
-    if (isRoomLive) {
+    if (isRoomLive && isMaster) {
       awardBusyRef.current = true;
       setAwardBusy(true);
       try {
