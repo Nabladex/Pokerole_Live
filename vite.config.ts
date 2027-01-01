@@ -433,7 +433,7 @@ export default defineConfig({
             {
               name: 'room-shared',
               priority: 20,
-              test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/]shared\.ts$/,
+              test: /[\\/]src[\\/]services[\\/]roomHelpers[\\/](?:shared|pcBoxLists)\.ts$/,
             },
             {
               name: 'engine-combat',

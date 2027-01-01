@@ -7,7 +7,7 @@ import {
   swapTeamAndPcBoxPokemon,
   withdrawPokemonFromPcBox as withdrawPokemonFromPcBoxHelper,
   type CaughtPokemonDestination,
-} from '../../services/roomHelpers/players';
+} from '../../services/roomHelpers/pcBoxLists';
 import type { CombatLogEntry, PokemonInstance } from '../../types';
 import { useGameStore } from '../useGameStore';
 

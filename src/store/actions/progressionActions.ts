@@ -29,7 +29,7 @@ import { markSpeciesCaught, normalizeTrainer } from '../../engine/trainer';
 import {
   addCaughtOrObtainedPokemonToLists,
   type CaughtPokemonDestination,
-} from '../../services/roomHelpers/players';
+} from '../../services/roomHelpers/pcBoxLists';
 import { PLAYER_BOUNDS } from '../../services/roomHelpers/shared';
 import type {
   ExtendedCheckContribution,
