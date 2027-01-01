@@ -378,4 +378,228 @@ describe('findPreEvolutionSpecies lazy reverse index', () => {
       'vulpix',
     ]);
   });
+
+  it('matches multi-word names, punctuation, and accented Unicode names via 3-char prefix index', () => {
+    const source = makeSpecies({
+      id: 'synth-source',
+      dexNumber: 9100,
+      name: 'SynthSource',
+      evolutiveStage: 'First',
+      evolutionInfoIt:
+        "Evolve in Ho-Oh, Farfetch'd, Mr. Mime, Flabébé, Nidoran♀ o Ninetales di Alola.",
+    });
+    const ninetalesAlola = makeSpecies({
+      id: 'ninetales-alola',
+      dexNumber: 9101,
+      name: 'Ninetales di Alola',
+      evolutiveStage: 'Final',
+    });
+    const mrMime = makeSpecies({
+      id: 'mr-mime',
+      dexNumber: 9102,
+      name: 'Mr. Mime',
+      evolutiveStage: 'Final',
+    });
+    const farfetchd = makeSpecies({
+      id: 'farfetchd',
+      dexNumber: 9103,
+      name: "Farfetch'd",
+      evolutiveStage: 'Final',
+    });
+    const hoOh = makeSpecies({
+      id: 'ho-oh',
+      dexNumber: 9104,
+      name: 'Ho-Oh',
+      evolutiveStage: 'Final',
+    });
+    const flabebe = makeSpecies({
+      id: 'flabebe',
+      dexNumber: 9105,
+      name: 'Flabébé',
+      evolutiveStage: 'Final',
+    });
+    const nidoranF = makeSpecies({
+      id: 'nidoran-f',
+      dexNumber: 9106,
+      name: 'Nidoran♀',
+      evolutiveStage: 'Final',
+    });
+    const shortName = makeSpecies({
+      id: 'ab-short',
+      dexNumber: 9107,
+      name: 'Ab',
+      evolutiveStage: 'Final',
+    });
+
+    const syntheticPokedex: PokemonSpecies[] = [
+      source,
+      ninetalesAlola,
+      mrMime,
+      farfetchd,
+      hoOh,
+      flabebe,
+      nidoranF,
+      shortName,
+    ];
+
+    // Results must preserve exact pokedex order regardless of order inside evolutionInfoIt
+    expect(findEvolutionCandidates(source, syntheticPokedex).map((sp) => sp.id)).toEqual([
+      'ninetales-alola',
+      'mr-mime',
+      'farfetchd',
+      'ho-oh',
+      'flabebe',
+      'nidoran-f',
+    ]);
+  });
+
+  it('handles overlapping substrings, duplicate IDs, and the 8-candidate cap in exact pokedex order', () => {
+    const overlapSource = makeSpecies({
+      id: 'overlap-source',
+      dexNumber: 9200,
+      name: 'OverlapSource',
+      evolutiveStage: 'First',
+      evolutionInfoIt: 'Può evolvere in Mewtwo o in Beta oppure Alpha.',
+    });
+    const mew = makeSpecies({
+      id: 'mew',
+      dexNumber: 9201,
+      name: 'Mew',
+      evolutiveStage: 'Final',
+    });
+    const mewtwo = makeSpecies({
+      id: 'mewtwo',
+      dexNumber: 9202,
+      name: 'Mewtwo',
+      evolutiveStage: 'Final',
+    });
+    const dupFirst = makeSpecies({
+      id: 'dup-species',
+      dexNumber: 9203,
+      name: 'Alpha',
+      evolutiveStage: 'Final',
+    });
+    const dupSecond = makeSpecies({
+      id: 'dup-species',
+      dexNumber: 9204,
+      name: 'Beta',
+      evolutiveStage: 'Final',
+    });
+
+    const overlapPokedex: PokemonSpecies[] = [
+      overlapSource,
+      mew,
+      mewtwo,
+      dupFirst,
+      dupSecond,
+    ];
+
+    // Mew is a substring of Mewtwo, and dupFirst (Alpha) must win over dupSecond (Beta)
+    // even though Beta appears earlier in evolutionInfoIt.
+    const overlapResult = findEvolutionCandidates(overlapSource, overlapPokedex);
+    expect(overlapResult.map((sp) => sp.name)).toEqual(['Mew', 'Mewtwo', 'Alpha']);
+
+    // 8-candidate cap: 10 matching names listed in reverse order in evolutionInfoIt
+    // must still return the first 8 entries in pokedex order.
+    const tenTargets = Array.from({ length: 10 }, (_, idx) =>
+      makeSpecies({
+        id: `cap-target-${idx}`,
+        dexNumber: 9301 + idx,
+        name: `Target${idx}Mon`,
+        evolutiveStage: 'Final',
+      }),
+    );
+    const capSource = makeSpecies({
+      id: 'cap-source',
+      dexNumber: 9300,
+      name: 'CapSource',
+      evolutiveStage: 'First',
+      evolutionInfoIt: [...tenTargets]
+        .reverse()
+        .map((sp) => sp.name)
+        .join(', '),
+    });
+    const capPokedex: PokemonSpecies[] = [capSource, ...tenTargets];
+
+    expect(findEvolutionCandidates(capSource, capPokedex).map((sp) => sp.id)).toEqual(
+      tenTargets.slice(0, 8).map((sp) => sp.id),
+    );
+  });
+
+  it('produces identical findEvolutionCandidates output to linear substring scan across all 1,239 species', () => {
+    const sharedPokedex = [...pokedex];
+    const nonMegaEntries = sharedPokedex
+      .filter((sp) => !sp.id.startsWith('mega-') && sp.name.length >= 3)
+      .map((sp) => ({ species: sp, nameLower: sp.name.toLowerCase() }));
+
+    for (const sp of sharedPokedex) {
+      if (sp.evolutiveStage === 'Unknown') continue;
+      const infoLower = (sp.evolutionInfoIt ?? '').toLowerCase();
+      if (infoLower.length < 3) continue;
+
+      const expectedDirectIds: string[] = [];
+      const seen = new Set<string>([sp.id]);
+      for (const entry of nonMegaEntries) {
+        if (seen.has(entry.species.id)) continue;
+        if (infoLower.includes(entry.nameLower)) {
+          expectedDirectIds.push(entry.species.id);
+          seen.add(entry.species.id);
+        }
+      }
+      if (expectedDirectIds.length === 0) continue;
+
+      const actualIds = findEvolutionCandidates(sp, sharedPokedex).map((c) => c.id);
+      expect(actualIds).toEqual(expectedDirectIds.slice(0, 8));
+    }
+  });
+
+  it('builds the cold reverse index quickly with linear scaling across 1x, 2x, and 3x datasets', () => {
+    const charizard = pokedex.find((sp) => sp.id === 'charizard');
+    expect(charizard).toBeDefined();
+    if (!charizard) return;
+
+    const buildScaled = (factor: number): PokemonSpecies[] => {
+      const scaled: PokemonSpecies[] = [];
+      for (let copy = 0; copy < factor; copy++) {
+        for (const sp of pokedex) {
+          scaled.push(
+            copy === 0
+              ? { ...sp }
+              : {
+                  ...sp,
+                  id: `${sp.id}-copy${copy}`,
+                  name: `${sp.name} Copy${copy}`,
+                  dexNumber: sp.dexNumber + copy * 10000,
+                },
+          );
+        }
+      }
+      return scaled;
+    };
+
+    const oneX = buildScaled(1);
+    const twoX = buildScaled(2);
+    const threeX = buildScaled(3);
+
+    const start1 = performance.now();
+    const res1 = findPreEvolutionSpecies(charizard, oneX);
+    const elapsed1 = performance.now() - start1;
+
+    const start2 = performance.now();
+    const res2 = findPreEvolutionSpecies(charizard, twoX);
+    const elapsed2 = performance.now() - start2;
+
+    const start3 = performance.now();
+    const res3 = findPreEvolutionSpecies(charizard, threeX);
+    const elapsed3 = performance.now() - start3;
+
+    expect(res1.map((sp) => sp.id)).toEqual(['charmeleon-tipo', 'charmander']);
+    expect(res2.map((sp) => sp.id)).toEqual(['charmeleon-tipo', 'charmander']);
+    expect(res3.map((sp) => sp.id)).toEqual(['charmeleon-tipo', 'charmander']);
+
+    // Generous ceiling to avoid CI flakiness while catching O(N^2) regressions
+    expect(elapsed1).toBeLessThan(250);
+    expect(elapsed2).toBeLessThan(500);
+    expect(elapsed3).toBeLessThan(750);
+  });
 });
