@@ -1251,6 +1251,220 @@ service cloud.firestore {
         );
       }
 
+      function validMapTokenStatusItem(statuses, idx) {
+        return statuses.size() <= idx
+          || (statuses[idx] is string && statuses[idx].size() <= 32);
+      }
+
+      function validMapTokenStatuses(statuses) {
+        return statuses is list
+          && statuses.size() <= 12
+          && validMapTokenStatusItem(statuses, 0)
+          && validMapTokenStatusItem(statuses, 1)
+          && validMapTokenStatusItem(statuses, 2)
+          && validMapTokenStatusItem(statuses, 3)
+          && validMapTokenStatusItem(statuses, 4)
+          && validMapTokenStatusItem(statuses, 5)
+          && validMapTokenStatusItem(statuses, 6)
+          && validMapTokenStatusItem(statuses, 7)
+          && validMapTokenStatusItem(statuses, 8)
+          && validMapTokenStatusItem(statuses, 9)
+          && validMapTokenStatusItem(statuses, 10)
+          && validMapTokenStatusItem(statuses, 11);
+      }
+
+      function validOptionalMapTokenString(tok, key, maxLen, allowNull) {
+        return !(key in tok)
+          || (allowNull && tok[key] == null)
+          || (tok[key] is string && tok[key].size() <= maxLen);
+      }
+
+      function validOptionalMapTokenNumber(tok, key, allowNull) {
+        return !(key in tok)
+          || (allowNull && tok[key] == null)
+          || tok[key] is number;
+      }
+
+      function validPlayerMapTokenFields(tok, isPatch) {
+        return tok is map
+          && tok.keys().hasOnly([
+            'id',
+            'kind',
+            'name',
+            'affiliation',
+            'ownerPlayerId',
+            'ownerName',
+            'linkedPokemonRefId',
+            'linkedTrainerPlayerId',
+            'linkedNpcId',
+            'customImageUrl',
+            'speciesId',
+            'typePrimary',
+            'avatarText',
+            'color',
+            'x',
+            'y',
+            'size',
+            'currentHp',
+            'maxHp',
+            'currentWill',
+            'maxWill',
+            'movementCells',
+            'initiative',
+            'statuses',
+            'auraRadiusCells',
+            'auraColor',
+            'hiddenFromPlayers',
+            'notes'
+          ])
+          && (
+            isPatch
+              ? (!('id' in tok) || (tok.id is string && tok.id.size() > 0 && tok.id.size() <= 128))
+              : ('id' in tok && tok.id is string && tok.id.size() > 0 && tok.id.size() <= 128)
+          )
+          && (
+            isPatch
+              ? (!('name' in tok) || (tok.name is string && tok.name.size() > 0 && tok.name.size() <= 80))
+              : ('name' in tok && tok.name is string && tok.name.size() > 0 && tok.name.size() <= 80)
+          )
+          && (
+            isPatch
+              ? (
+                  !('ownerPlayerId' in tok)
+                  || (
+                    tok.ownerPlayerId is string
+                    && tok.ownerPlayerId == request.resource.data.playerId
+                    && tok.ownerPlayerId.size() <= 128
+                  )
+                )
+              : (
+                  'ownerPlayerId' in tok
+                  && tok.ownerPlayerId is string
+                  && tok.ownerPlayerId == request.resource.data.playerId
+                  && tok.ownerPlayerId.size() <= 128
+                )
+          )
+          && (!('kind' in tok) || (tok.kind is string && tok.kind in ['pokemon', 'trainer']))
+          && (!('affiliation' in tok) || (tok.affiliation is string && tok.affiliation in ['ally', 'wild']))
+          && (!('hiddenFromPlayers' in tok) || tok.hiddenFromPlayers == false)
+          && (!('linkedNpcId' in tok) || (isPatch && tok.linkedNpcId == null))
+          && validOptionalMapTokenString(tok, 'ownerName', 80, isPatch)
+          && validOptionalMapTokenString(tok, 'linkedPokemonRefId', 128, isPatch)
+          && validOptionalMapTokenString(tok, 'linkedTrainerPlayerId', 128, isPatch)
+          && validOptionalMapTokenString(tok, 'customImageUrl', 16000, isPatch)
+          && validOptionalMapTokenString(tok, 'speciesId', 128, isPatch)
+          && validOptionalMapTokenString(tok, 'typePrimary', 32, isPatch)
+          && validOptionalMapTokenString(tok, 'avatarText', 32, isPatch)
+          && validOptionalMapTokenString(tok, 'color', 32, isPatch)
+          && validOptionalMapTokenString(tok, 'auraColor', 32, isPatch)
+          && validOptionalMapTokenString(tok, 'notes', 500, isPatch)
+          && validOptionalMapTokenNumber(tok, 'x', false)
+          && validOptionalMapTokenNumber(tok, 'y', false)
+          && validOptionalMapTokenNumber(tok, 'size', false)
+          && validOptionalMapTokenNumber(tok, 'currentHp', false)
+          && validOptionalMapTokenNumber(tok, 'maxHp', false)
+          && validOptionalMapTokenNumber(tok, 'currentWill', isPatch)
+          && validOptionalMapTokenNumber(tok, 'maxWill', isPatch)
+          && validOptionalMapTokenNumber(tok, 'movementCells', false)
+          && validOptionalMapTokenNumber(tok, 'initiative', false)
+          && validOptionalMapTokenNumber(tok, 'auraRadiusCells', isPatch)
+          && (!('statuses' in tok) || validMapTokenStatuses(tok.statuses));
+      }
+
+      function validPlayerMapIntent() {
+        let kind = request.resource.data.kind;
+        let hasPayload = 'payload' in request.resource.data
+          && request.resource.data.payload is map;
+        let payload = hasPayload ? request.resource.data.payload : {};
+        return (
+          kind != 'map_token_upsert'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['mapId', 'token'])
+            && 'mapId' in payload
+            && payload.mapId is string
+            && payload.mapId.size() > 0
+            && payload.mapId.size() <= 128
+            && 'token' in payload
+            && validPlayerMapTokenFields(payload.token, false)
+          )
+        )
+        && (
+          kind != 'map_token_patch'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['mapId', 'tokenId', 'tokenPatch'])
+            && 'mapId' in payload
+            && payload.mapId is string
+            && payload.mapId.size() > 0
+            && payload.mapId.size() <= 128
+            && 'tokenId' in payload
+            && payload.tokenId is string
+            && payload.tokenId.size() > 0
+            && payload.tokenId.size() <= 128
+            && 'tokenPatch' in payload
+            && validPlayerMapTokenFields(payload.tokenPatch, true)
+          )
+        )
+        && (
+          kind != 'map_token_remove'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['mapId', 'tokenId'])
+            && 'mapId' in payload
+            && payload.mapId is string
+            && payload.mapId.size() > 0
+            && payload.mapId.size() <= 128
+            && 'tokenId' in payload
+            && payload.tokenId is string
+            && payload.tokenId.size() > 0
+            && payload.tokenId.size() <= 128
+          )
+        )
+        && (
+          kind != 'map_ping'
+          || (
+            hasPayload
+            && payload.keys().hasOnly(['ping'])
+            && 'ping' in payload
+            && payload.ping is map
+            && payload.ping.keys().hasOnly([
+              'id',
+              'mapId',
+              'x',
+              'y',
+              'senderName',
+              'color',
+              'createdAt'
+            ])
+            && 'mapId' in payload.ping
+            && payload.ping.mapId is string
+            && payload.ping.mapId.size() > 0
+            && payload.ping.mapId.size() <= 128
+            && 'x' in payload.ping
+            && payload.ping.x is number
+            && 'y' in payload.ping
+            && payload.ping.y is number
+            && (
+              !('id' in payload.ping)
+              || (payload.ping.id is string && payload.ping.id.size() > 0 && payload.ping.id.size() <= 128)
+            )
+            && (
+              !('senderName' in payload.ping)
+              || (payload.ping.senderName is string && payload.ping.senderName.size() <= 80)
+            )
+            && (
+              !('color' in payload.ping)
+              || (payload.ping.color is string && payload.ping.color.size() <= 32)
+            )
+            && (
+              !('createdAt' in payload.ping)
+              || payload.ping.createdAt is number
+            )
+          )
+        );
+      }
+
       // Subcollection intenti mediati dal Master per azioni condivise dei giocatori
       match /intents/{intentId} {
         function isSubcollectionPlayerUnbound(pid) {
@@ -1343,6 +1557,7 @@ service cloud.firestore {
               'map_ping'
             ]
           )
+          && validPlayerMapIntent()
           && validPlayerArenaIntent()
           && validPlayerLiveBattlePatchIntent()
           && validPlayerClaimCapturedWildIntent()

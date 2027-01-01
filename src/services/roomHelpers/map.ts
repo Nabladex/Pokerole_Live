@@ -37,6 +37,61 @@ import { isSafeRecordKey } from './shared';
 const SAFE_MAP_ASSET_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 const DANGEROUS_ASSET_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+export const MAX_PLAYER_MAP_TOKENS_PER_SCENE = 12;
+export const MAX_MAP_TOKENS_PER_SCENE = 80;
+export const MAX_MAP_TOKEN_ID_LENGTH = 128;
+export const MAX_MAP_TOKEN_NAME_LENGTH = 80;
+export const MAX_MAP_TOKEN_OWNER_ID_LENGTH = 128;
+export const MAX_MAP_TOKEN_OWNER_NAME_LENGTH = 80;
+export const MAX_MAP_TOKEN_LINK_ID_LENGTH = 128;
+export const MAX_MAP_TOKEN_TYPE_LENGTH = 32;
+export const MAX_MAP_TOKEN_AVATAR_TEXT_LENGTH = 32;
+export const MAX_MAP_TOKEN_COLOR_LENGTH = 32;
+export const MAX_MAP_TOKEN_NOTES_LENGTH = 500;
+export const MAX_MAP_TOKEN_STATUSES = 12;
+export const MAX_MAP_TOKEN_STATUS_LENGTH = 32;
+export const MAX_MAP_PING_ID_LENGTH = 128;
+export const MAX_MAP_PING_MAP_ID_LENGTH = 128;
+export const MAX_MAP_PING_SENDER_NAME_LENGTH = 80;
+export const MAX_MAP_PING_COLOR_LENGTH = 32;
+
+function clampNonEmptyString(
+  value: unknown,
+  maxLength: number,
+  options?: { trim?: boolean },
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = options?.trim ? value.trim() : value;
+  if (!normalized) return undefined;
+  const sliced = normalized.slice(0, maxLength);
+  return options?.trim ? sliced.trim() || undefined : sliced || undefined;
+}
+
+export function checkMapSceneTokenCap(
+  scene: Pick<RoomMapScene, 'tokens'>,
+  options: {
+    isExistingToken: boolean;
+    actorRole?: 'master' | 'player';
+    ownerPlayerId?: string | null;
+  },
+): string | null {
+  if (options.isExistingToken) {
+    return null;
+  }
+  if (scene.tokens.length >= MAX_MAP_TOKENS_PER_SCENE) {
+    return `Limite massimo di ${MAX_MAP_TOKENS_PER_SCENE} token per scena raggiunto.`;
+  }
+  if (options.actorRole === 'player' && options.ownerPlayerId) {
+    const ownedCount = scene.tokens.filter(
+      (t) => t.ownerPlayerId === options.ownerPlayerId,
+    ).length;
+    if (ownedCount >= MAX_PLAYER_MAP_TOKENS_PER_SCENE) {
+      return `Limite massimo di ${MAX_PLAYER_MAP_TOKENS_PER_SCENE} token per giocatore in questa scena raggiunto.`;
+    }
+  }
+  return null;
+}
+
 export function isValidMapAssetId(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -523,9 +578,11 @@ export function createDefaultRoomMapState(
 export function normalizeToken(raw: unknown): MapToken | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const obj = raw as Record<string, unknown>;
-  const id = typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : '';
+  const id =
+    clampNonEmptyString(obj.id, MAX_MAP_TOKEN_ID_LENGTH, { trim: true }) ?? '';
   const name =
-    typeof obj.name === 'string' && obj.name.trim() ? obj.name.trim() : '';
+    clampNonEmptyString(obj.name, MAX_MAP_TOKEN_NAME_LENGTH, { trim: true }) ??
+    '';
   if (!id || !name) return null;
 
   const kind: MapTokenKind =
@@ -552,7 +609,11 @@ export function normalizeToken(raw: unknown): MapToken | null {
       ? Math.max(1, Math.min(MAX_MAP_TOKEN_WILL, Math.round(obj.maxWill)))
       : undefined;
   const statuses = Array.isArray(obj.statuses)
-    ? obj.statuses.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+    ? obj.statuses
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .slice(0, MAX_MAP_TOKEN_STATUSES)
+        .map((s) => s.trim().slice(0, MAX_MAP_TOKEN_STATUS_LENGTH).trim())
+        .filter((s) => s.length > 0)
     : [];
 
   const sanitizedCustomImageUrl = sanitizeImageUrl(obj.customImageUrl, {
@@ -560,39 +621,63 @@ export function normalizeToken(raw: unknown): MapToken | null {
     maxDataUrlBytes: MAX_AVATAR_DATA_URL_BYTES,
   });
 
+  const ownerPlayerId = clampNonEmptyString(
+    obj.ownerPlayerId,
+    MAX_MAP_TOKEN_OWNER_ID_LENGTH,
+  );
+  const ownerName = clampNonEmptyString(
+    obj.ownerName,
+    MAX_MAP_TOKEN_OWNER_NAME_LENGTH,
+  );
+  const linkedPokemonRefId = clampNonEmptyString(
+    obj.linkedPokemonRefId,
+    MAX_MAP_TOKEN_LINK_ID_LENGTH,
+  );
+  const linkedTrainerPlayerId = clampNonEmptyString(
+    obj.linkedTrainerPlayerId,
+    MAX_MAP_TOKEN_LINK_ID_LENGTH,
+  );
+  const linkedNpcId = clampNonEmptyString(
+    obj.linkedNpcId,
+    MAX_MAP_TOKEN_LINK_ID_LENGTH,
+  );
+  const speciesId = clampNonEmptyString(
+    obj.speciesId,
+    MAX_MAP_TOKEN_LINK_ID_LENGTH,
+  );
+  const typePrimary = clampNonEmptyString(
+    obj.typePrimary,
+    MAX_MAP_TOKEN_TYPE_LENGTH,
+  );
+  const avatarText = clampNonEmptyString(
+    obj.avatarText,
+    MAX_MAP_TOKEN_AVATAR_TEXT_LENGTH,
+  );
+  const color = clampNonEmptyString(obj.color, MAX_MAP_TOKEN_COLOR_LENGTH);
+  const auraColor = clampNonEmptyString(
+    obj.auraColor,
+    MAX_MAP_TOKEN_COLOR_LENGTH,
+    { trim: true },
+  );
+  const notes = clampNonEmptyString(obj.notes, MAX_MAP_TOKEN_NOTES_LENGTH);
+
   return {
     id,
     kind,
     name,
     affiliation,
-    ...(typeof obj.ownerPlayerId === 'string' && obj.ownerPlayerId
-      ? { ownerPlayerId: obj.ownerPlayerId }
-      : {}),
-    ...(typeof obj.ownerName === 'string' && obj.ownerName
-      ? { ownerName: obj.ownerName }
-      : {}),
-    ...(typeof obj.linkedPokemonRefId === 'string' && obj.linkedPokemonRefId
-      ? { linkedPokemonRefId: obj.linkedPokemonRefId }
-      : {}),
-    ...(typeof obj.linkedTrainerPlayerId === 'string' && obj.linkedTrainerPlayerId
-      ? { linkedTrainerPlayerId: obj.linkedTrainerPlayerId }
-      : {}),
-    ...(typeof obj.linkedNpcId === 'string' && obj.linkedNpcId
-      ? { linkedNpcId: obj.linkedNpcId }
-      : {}),
+    ...(ownerPlayerId ? { ownerPlayerId } : {}),
+    ...(ownerName ? { ownerName } : {}),
+    ...(linkedPokemonRefId ? { linkedPokemonRefId } : {}),
+    ...(linkedTrainerPlayerId ? { linkedTrainerPlayerId } : {}),
+    ...(linkedNpcId ? { linkedNpcId } : {}),
     ...(sanitizedCustomImageUrl
       ? { customImageUrl: sanitizedCustomImageUrl }
       : {}),
-    ...(typeof obj.speciesId === 'string' && obj.speciesId
-      ? { speciesId: obj.speciesId }
-      : {}),
-    ...(typeof obj.typePrimary === 'string' && obj.typePrimary
-      ? { typePrimary: obj.typePrimary }
-      : {}),
-    ...(typeof obj.avatarText === 'string' && obj.avatarText
-      ? { avatarText: obj.avatarText }
-      : {}),
-    ...(typeof obj.color === 'string' && obj.color ? { color: obj.color } : {}),
+    ...(speciesId ? { speciesId } : {}),
+    ...(typePrimary ? { typePrimary } : {}),
+    ...(avatarText ? { avatarText } : {}),
+    ...(color ? { color } : {}),
     x: clampPercent(typeof obj.x === 'number' ? obj.x : 50),
     y: clampPercent(typeof obj.y === 'number' ? obj.y : 50),
     size:
@@ -629,11 +714,9 @@ export function normalizeToken(raw: unknown): MapToken | null {
           auraRadiusCells: Math.min(10, Math.max(0.5, Number(obj.auraRadiusCells.toFixed(1)))),
         }
       : {}),
-    ...(typeof obj.auraColor === 'string' && obj.auraColor.trim().length > 0
-      ? { auraColor: obj.auraColor.trim() }
-      : {}),
+    ...(auraColor ? { auraColor } : {}),
     ...(obj.hiddenFromPlayers === true ? { hiddenFromPlayers: true } : {}),
-    ...(typeof obj.notes === 'string' && obj.notes ? { notes: obj.notes } : {}),
+    ...(notes ? { notes } : {}),
   };
 }
 
@@ -793,18 +876,18 @@ function normalizePing(raw: unknown): MapPing | null {
   const obj = raw as Record<string, unknown>;
   if (typeof obj.id !== 'string' || typeof obj.mapId !== 'string') return null;
   return {
-    id: obj.id,
-    mapId: obj.mapId,
+    id: obj.id.slice(0, MAX_MAP_PING_ID_LENGTH),
+    mapId: obj.mapId.slice(0, MAX_MAP_PING_MAP_ID_LENGTH),
     x: clampPercent(typeof obj.x === 'number' ? obj.x : 50),
     y: clampPercent(typeof obj.y === 'number' ? obj.y : 50),
     senderName:
-      typeof obj.senderName === 'string' && obj.senderName.trim()
-        ? obj.senderName.trim()
-        : 'Giocatore',
+      clampNonEmptyString(obj.senderName, MAX_MAP_PING_SENDER_NAME_LENGTH, {
+        trim: true,
+      }) ?? 'Giocatore',
     color:
-      typeof obj.color === 'string' && obj.color.trim()
-        ? obj.color.trim()
-        : '#D99B26',
+      clampNonEmptyString(obj.color, MAX_MAP_PING_COLOR_LENGTH, {
+        trim: true,
+      }) ?? '#D99B26',
     createdAt:
       typeof obj.createdAt === 'number' && Number.isFinite(obj.createdAt)
         ? obj.createdAt
@@ -1244,10 +1327,13 @@ export function applyUpsertMapToken(
   actor?: MapMutationActor,
 ): RoomMapState {
   const normalizedToken = normalizeToken(token);
+  const targetScene = state.maps.find((m) => m.id === mapId);
+  const tokenId =
+    normalizedToken?.id ??
+    clampNonEmptyString(token.id, MAX_MAP_TOKEN_ID_LENGTH, { trim: true }) ??
+    token.id;
+  const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
   if (actor && actor.role !== 'master') {
-    const targetScene = state.maps.find((m) => m.id === mapId);
-    const tokenId = normalizedToken?.id ?? token.id;
-    const existingToken = targetScene?.tokens.find((t) => t.id === tokenId);
     if (existingToken) {
       assertTokenOwnershipActor(
         actor,
@@ -1296,6 +1382,19 @@ export function applyUpsertMapToken(
     }
   }
   if (!normalizedToken) return state;
+  if (targetScene && !existingToken) {
+    const capError = checkMapSceneTokenCap(targetScene, {
+      isExistingToken: false,
+      actorRole: actor?.role,
+      ownerPlayerId:
+        actor?.role === 'player'
+          ? (actor.playerId ?? normalizedToken.ownerPlayerId)
+          : undefined,
+    });
+    if (capError) {
+      throw new MapAuthorizationError(capError);
+    }
+  }
   return updateSceneInState(
     state,
     mapId,
@@ -1371,7 +1470,7 @@ export function applyUpsertMapTokensBatch(
         const existingIdx = indexById.get(normalized.id);
         if (existingIdx !== undefined) {
           nextTokens[existingIdx] = normalized;
-        } else {
+        } else if (nextTokens.length < MAX_MAP_TOKENS_PER_SCENE) {
           indexById.set(normalized.id, nextTokens.length);
           nextTokens.push(normalized);
         }
@@ -1786,12 +1885,18 @@ export function applyMapPing(
   return {
     ...state,
     ping: {
-      id: generateMapEntityId('ping'),
-      mapId,
+      id: generateMapEntityId('ping').slice(0, MAX_MAP_PING_ID_LENGTH),
+      mapId: mapId.slice(0, MAX_MAP_PING_MAP_ID_LENGTH),
       x: clampPercent(x),
       y: clampPercent(y),
-      senderName: senderName.trim() || 'Giocatore',
-      color,
+      senderName:
+        clampNonEmptyString(senderName, MAX_MAP_PING_SENDER_NAME_LENGTH, {
+          trim: true,
+        }) ?? 'Giocatore',
+      color:
+        clampNonEmptyString(color, MAX_MAP_PING_COLOR_LENGTH, {
+          trim: true,
+        }) ?? '#D99B26',
       createdAt: now,
     },
     updatedAt: now,
@@ -1948,7 +2053,11 @@ export function validateAndApplyPlayerTokenMutation(
   }
 
   const existingToken = prevScene.tokens.find((t) => t.id === tokenId) ?? null;
-  const nextToken = candidateScene.tokens.find((t) => t.id === tokenId) ?? null;
+  const rawNextToken = candidateScene.tokens.find((t) => t.id === tokenId) ?? null;
+  const nextToken = rawNextToken ? normalizeToken(rawNextToken) : null;
+  if (rawNextToken && !nextToken) {
+    return { ok: false, reason: 'Dati token mappa non validi.' };
+  }
 
   if (existingToken && nextToken) {
     if (existingToken.ownerPlayerId !== playerId) {
@@ -2010,6 +2119,14 @@ export function validateAndApplyPlayerTokenMutation(
     );
     if (linkError) {
       return { ok: false, reason: linkError };
+    }
+    const capError = checkMapSceneTokenCap(prevScene, {
+      isExistingToken: false,
+      actorRole: 'player',
+      ownerPlayerId: playerId,
+    });
+    if (capError) {
+      return { ok: false, reason: capError };
     }
   } else {
     return { ok: true, nextState: prev };
