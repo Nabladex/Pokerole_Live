@@ -119,4 +119,166 @@ describe('useGameStore clean default session and opt-in demo party', () => {
       'starter-pikachu',
     ]);
   });
+
+  it('resets active 2v2 arena state on local JSON import while preserving MasterBattleOptions and imported combatant IDs', () => {
+    useGameStore.getState().loadDemoSession('Marco');
+    const exportedJson = useGameStore.getState().exportStateJson();
+
+    useGameStore.setState((state) => ({
+      arena: {
+        ...state.arena,
+        battleStatus: 'active',
+        attackerId: 'stale-ally-1',
+        defenderId: 'stale-foe-1',
+        round: 4,
+        attackerActionNumber: 3,
+        defenderActionNumber: 2,
+        attackerModifiers: { strength: 2 },
+        defenderModifiers: { defense: -1 },
+        attackerModifierChannels: { strength: { buff: 2, debuff: 0 } },
+        defenderModifierChannels: { defense: { buff: 0, debuff: -1 } },
+        modifiersByRefId: {
+          'stale-ally-1': { strength: 2, dexterity: 1 },
+          'stale-foe-1': { defense: -2 },
+        },
+        modifierChannelsByRefId: {
+          'stale-ally-1': { strength: { buff: 2, debuff: 0 } },
+          'stale-foe-1': { defense: { buff: 0, debuff: -2 } },
+        },
+        battlefield: {
+          terrain: 'electric',
+          attackerHazards: ['stealth-rock', 'spikes'],
+          defenderHazards: ['toxic-spikes'],
+          attackerScreens: ['reflect'],
+          defenderScreens: ['light-screen'],
+          battleFormat: '2v2',
+          allySideIds: ['stale-ally-1', 'stale-ally-2'],
+          foeSideIds: ['stale-foe-1', 'stale-foe-2'],
+          extraAttackerIds: ['stale-ally-2'],
+          extraDefenderIds: ['stale-foe-2'],
+          attackerChargingMoveId: 'solar-beam',
+          defenderChargingMoveId: 'fly',
+          attackerMustRecharge: true,
+          defenderMustRecharge: true,
+          attackerTransform: { kind: 'mega' },
+          defenderTransform: { kind: 'terastallize', teraType: 'Electric' },
+          transformsByRefId: {
+            'stale-ally-1': { kind: 'mega' },
+            'stale-foe-1': { kind: 'dynamax', roundsRemaining: 2 },
+          },
+          mustRechargeByRefId: { 'stale-ally-1': true },
+          dynamaxUsedInBattle: true,
+          teraUsedInBattle: true,
+          zMoveUsedInBattle: true,
+          attackerCover: 'half',
+          defenderCover: 'quarter',
+          envChallenge: 'on-fire',
+          weatherRoundsLeft: 3,
+          terrainRoundsLeft: 2,
+          screenRoundsLeft: {
+            attacker: { reflect: 3 },
+            defender: { 'light-screen': 2 },
+          },
+          attackerTailwindRounds: 2,
+          defenderTailwindRounds: 1,
+          trickRoomActive: true,
+          selectedTargetIds: ['stale-foe-1', 'stale-foe-2'],
+          activeRedirections: [
+            {
+              refId: 'stale-ally-2',
+              side: 'ally',
+              kind: 'follow_me',
+              sourceLabel: 'Clefairy',
+              round: 4,
+            },
+          ],
+          ballFetchTriggeredByRefIds: ['stale-ally-1'],
+        },
+        combatLog: [
+          {
+            id: 'log-stale-1',
+            timestamp: '12:00:00',
+            round: 4,
+            kind: 'attack',
+            text: 'Stale combat entry from previous 2v2 battle',
+          },
+        ],
+        turnTracker: {
+          ...state.arena.turnTracker!,
+          active: true,
+          round: 4,
+        },
+        activeNpcTrainerId: 'npc-rival',
+        allowFreeTransformations: true,
+        dynamaxSpotActive: true,
+        hideMoveEffectiveness: true,
+        freePokeballs: true,
+        lockManualPokedexAdd: true,
+      },
+    }));
+
+    const importRes = useGameStore.getState().importStateJson(exportedJson);
+    expect(importRes).toEqual({ ok: true, count: 2 });
+
+    const { arena } = useGameStore.getState();
+    expect(arena.battleStatus).toBe('idle');
+    expect(arena.attackerId).toBe('starter-bulbasaur');
+    expect(arena.defenderId).toBe('wild-pidgey-initial');
+    expect(arena.round).toBe(1);
+    expect(arena.attackerActionNumber).toBe(1);
+    expect(arena.defenderActionNumber).toBe(1);
+    expect(arena.attackerModifiers).toEqual({});
+    expect(arena.defenderModifiers).toEqual({});
+    expect(arena.attackerModifierChannels).toEqual({});
+    expect(arena.defenderModifierChannels).toEqual({});
+    expect(arena.modifiersByRefId).toEqual({});
+    expect(arena.modifierChannelsByRefId).toEqual({});
+    expect(arena.combatLog).toEqual([]);
+    expect(arena.turnTracker?.active).toBe(false);
+    expect(arena.pendingReaction).toBeNull();
+    expect(arena.pendingReactions).toEqual([]);
+    expect(arena.activeNpcTrainerId).toBeNull();
+    expect(arena.pendingEntryAbilities).toEqual([]);
+
+    expect(arena.battlefield).toBeDefined();
+    expect(arena.battlefield?.battleFormat).toBe('1v1');
+    expect(arena.battlefield?.terrain).toBe('none');
+    expect(arena.battlefield?.attackerHazards).toEqual([]);
+    expect(arena.battlefield?.defenderHazards).toEqual([]);
+    expect(arena.battlefield?.attackerScreens).toEqual([]);
+    expect(arena.battlefield?.defenderScreens).toEqual([]);
+    expect(arena.battlefield?.allySideIds).toEqual([]);
+    expect(arena.battlefield?.foeSideIds).toEqual([]);
+    expect(arena.battlefield?.extraAttackerIds).toEqual([]);
+    expect(arena.battlefield?.extraDefenderIds).toEqual([]);
+    expect(arena.battlefield?.selectedTargetIds).toEqual([]);
+    expect(arena.battlefield?.activeRedirections).toEqual([]);
+    expect(arena.battlefield?.ballFetchTriggeredByRefIds).toEqual([]);
+    expect(arena.battlefield?.attackerChargingMoveId).toBeNull();
+    expect(arena.battlefield?.defenderChargingMoveId).toBeNull();
+    expect(arena.battlefield?.attackerMustRecharge).toBe(false);
+    expect(arena.battlefield?.defenderMustRecharge).toBe(false);
+    expect(arena.battlefield?.attackerTransform).toBeUndefined();
+    expect(arena.battlefield?.defenderTransform).toBeUndefined();
+    expect(arena.battlefield?.transformsByRefId).toBeUndefined();
+    expect(arena.battlefield?.mustRechargeByRefId).toBeUndefined();
+    expect(arena.battlefield?.dynamaxUsedInBattle).toBeUndefined();
+    expect(arena.battlefield?.teraUsedInBattle).toBeUndefined();
+    expect(arena.battlefield?.zMoveUsedInBattle).toBeUndefined();
+    expect(arena.battlefield?.attackerCover).toBeUndefined();
+    expect(arena.battlefield?.defenderCover).toBeUndefined();
+    expect(arena.battlefield?.envChallenge).toBeUndefined();
+    expect(arena.battlefield?.weatherRoundsLeft).toBeUndefined();
+    expect(arena.battlefield?.terrainRoundsLeft).toBeUndefined();
+    expect(arena.battlefield?.screenRoundsLeft).toBeUndefined();
+    expect(arena.battlefield?.attackerTailwindRounds).toBeUndefined();
+    expect(arena.battlefield?.defenderTailwindRounds).toBeUndefined();
+    expect(arena.battlefield?.trickRoomActive).toBeUndefined();
+
+    expect(arena.allowFreeTransformations).toBe(true);
+    expect(arena.dynamaxSpotActive).toBe(true);
+    expect(arena.hideMoveEffectiveness).toBe(true);
+    expect(arena.freePokeballs).toBe(true);
+    expect(arena.lockManualPokedexAdd).toBe(true);
+  });
 });

@@ -23,7 +23,6 @@ import {
   syncPokedexFromRoster,
 } from '../engine/trainerNormalize';
 import { formatLocalizedTime } from '../i18n/locale';
-import { createDefaultTurnTracker } from '../engine/turnTrackerDefaults';
 import type {
   AppSavePayload,
   ArenaState,
@@ -1828,21 +1827,15 @@ export const useGameStore = create<GameStoreState>()(
               ? { mapState: importedMapState }
               : {}),
             arena: normalizeArenaState({
-              ...state.arena,
+              ...createEmptyArenaState(),
+              ...normalizeMasterBattleOptions(state.arena),
+              battleStatus: 'idle',
+              battlefield: createClearedBattlefield(),
+              modifiersByRefId: {},
+              modifierChannelsByRefId: {},
+              combatLog: [],
               attackerId: importedTeam[0]?.instanceId ?? null,
               defenderId: importedWild[0]?.instanceId ?? null,
-              round: 1,
-              attackerActionNumber: 1,
-              defenderActionNumber: 1,
-              attackerModifiers: {},
-              defenderModifiers: {},
-              attackerModifierChannels: {},
-              defenderModifierChannels: {},
-              turnTracker: createDefaultTurnTracker(1),
-              pendingReaction: null,
-              pendingReactions: [],
-              activeNpcTrainerId: null,
-              pendingEntryAbilities: [],
             }),
           }));
 
