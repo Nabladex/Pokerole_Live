@@ -1752,6 +1752,7 @@ const SERVER_PRIORITY_TRAINER_SHEET_FIELDS = new Set<string>([
   'currentHp',
   'currentWill',
   'statuses',
+  'zMoveUsedToday',
 ]);
 
 function mergeRecordThreeWay<T>(
@@ -2312,7 +2313,12 @@ function mergeTrainerSheetThreeWay(
     } else if (!remoteChanged) {
       chosen = localVal;
     } else if (SERVER_PRIORITY_TRAINER_SHEET_FIELDS.has(key)) {
-      chosen = remoteVal !== undefined ? remoteVal : localVal;
+      chosen =
+        key === 'zMoveUsedToday'
+          ? remoteVal
+          : remoteVal !== undefined
+            ? remoteVal
+            : localVal;
     } else if (
       (key === 'socialAttributes' || key === 'skills') &&
       localVal &&

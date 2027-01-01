@@ -8,7 +8,13 @@ import {
 } from '../../types/rules';
 import { normalizeTrainer } from '../../engine/trainerNormalize';
 import { applyGroupRestInRoomDoc } from './players';
+import {
+  extractSubcollectionPlayerEntry,
+  mergePlayerEntryThreeWay,
+} from '../roomClientService';
 import { buildFreshRoomDocument } from '../roomMasterService';
+import { applyMasterUpdatePlayerTrainerInRoomDoc } from './masterEdit';
+import { normalizeRoomPlayerTrainerSheet } from './normalize';
 import {
   applyBagItemInRoomDoc,
   applyManualNewDayTickInRoomDoc,
@@ -455,6 +461,132 @@ describe('Environmental Challenges (Final Destination) & TrainerSheet / zMoveUse
         trainerSheet: { currentHp: 6, currentWill: 5, statuses: [] },
       });
       expect(useGameStore.getState().trainer.zMoveUsedToday).toBe(false);
+    });
+
+    it('preserves boolean zMoveUsedToday through normalizeRoomPlayerTrainerSheet and extractSubcollectionPlayerEntry while ignoring non-boolean values', () => {
+      const normalizedTrue = normalizeRoomPlayerTrainerSheet({
+        currentHp: 5,
+        zMoveUsedToday: true,
+      });
+      expect(normalizedTrue?.zMoveUsedToday).toBe(true);
+      expect(Object.keys(normalizedTrue ?? {}).length).toBeLessThanOrEqual(32);
+
+      const normalizedFalse = normalizeRoomPlayerTrainerSheet({
+        currentHp: 5,
+        zMoveUsedToday: false,
+      });
+      expect(normalizedFalse?.zMoveUsedToday).toBe(false);
+
+      for (const badValue of ['true', 1, 0, null, {}]) {
+        const normalizedInvalid = normalizeRoomPlayerTrainerSheet({
+          currentHp: 5,
+          zMoveUsedToday: badValue,
+        });
+        expect(normalizedInvalid).toBeDefined();
+        expect('zMoveUsedToday' in (normalizedInvalid ?? {})).toBe(false);
+      }
+
+      const room = makeRoomWithPlayer({
+        trainerSheet: { currentHp: 5, zMoveUsedToday: true },
+      });
+      const rawSubcollectionDoc = room.players['player-1']!;
+      const hydrated = extractSubcollectionPlayerEntry(
+        rawSubcollectionDoc,
+        'player-1',
+      );
+      expect(hydrated).not.toBeNull();
+      expect(hydrated?.trainerSheet?.zMoveUsedToday).toBe(true);
+
+      const legacyHydrated = extractSubcollectionPlayerEntry(
+        makeRoomWithPlayer({ trainerSheet: { currentHp: 5 } }).players[
+          'player-1'
+        ]!,
+        'player-1',
+      );
+      expect(legacyHydrated).not.toBeNull();
+      expect(
+        'zMoveUsedToday' in (legacyHydrated?.trainerSheet ?? {}),
+      ).toBe(false);
+    });
+
+    it('preserves zMoveUsedToday when the Master edits unrelated trainerSheet fields', () => {
+      const room = makeRoomWithPlayer({
+        trainerSheet: {
+          currentHp: 4,
+          currentWill: 3,
+          zMoveUsedToday: true,
+        },
+      });
+
+      const res = applyMasterUpdatePlayerTrainerInRoomDoc(
+        room,
+        'player-1',
+        {
+          trainerSheetPatch: {
+            currentHp: 6,
+          },
+        },
+        'patch-master-edit-hp',
+        9000,
+      );
+
+      expect(res.ok).toBe(true);
+      expect(res.updatedEntry?.trainerSheet?.currentHp).toBe(6);
+      expect(res.updatedEntry?.trainerSheet?.zMoveUsedToday).toBe(true);
+      const writtenSheet = res.firestoreFields?.[
+        'players.player-1.trainerSheet'
+      ] as RoomPlayerTrainerSheet | undefined;
+      expect(writtenSheet?.currentHp).toBe(6);
+      expect(writtenSheet?.zMoveUsedToday).toBe(true);
+    });
+
+    it('prioritizes server resets for zMoveUsedToday in mergePlayerEntryThreeWay while preserving uncontested local usage', () => {
+      const makeEntry = (
+        trainerSheet: RoomPlayerTrainerSheet,
+        updatedAt: number,
+        lastPatchId: string,
+      ) => ({
+        ...makeRoomWithPlayer({ trainerSheet }).players['player-1']!,
+        updatedAt,
+        lastPatchId,
+      });
+
+      // 1) Base had zMoveUsedToday: true, local edits concept without touching zMoveUsedToday,
+      //    remote Master New Day omits zMoveUsedToday -> server reset clears it.
+      const mergedUnchangedLocal = mergePlayerEntryThreeWay(
+        makeEntry({ currentHp: 5, concept: 'Rookie', zMoveUsedToday: true }, 1000, 'base-1'),
+        makeEntry({ currentHp: 5, concept: 'Ace', zMoveUsedToday: true }, 2000, 'local-1'),
+        makeEntry({ currentHp: 5, concept: 'Rookie' }, 2500, 'remote-1'),
+      );
+      expect(mergedUnchangedLocal.trainerSheet?.concept).toBe('Ace');
+      expect(mergedUnchangedLocal.trainerSheet?.zMoveUsedToday).toBeUndefined();
+
+      // 2) Both sides change zMoveUsedToday: base had false, local sets true,
+      //    remote New Day omits it (undefined) -> server reset wins over concurrent local edit.
+      const mergedConflictOmitted = mergePlayerEntryThreeWay(
+        makeEntry({ currentHp: 5, zMoveUsedToday: false }, 1000, 'base-2'),
+        makeEntry({ currentHp: 5, zMoveUsedToday: true }, 2000, 'local-2'),
+        makeEntry({ currentHp: 5 }, 2500, 'remote-2'),
+      );
+      expect(mergedConflictOmitted.trainerSheet?.zMoveUsedToday).toBeUndefined();
+
+      // 3) Both sides change zMoveUsedToday: base omitted it, local sets true,
+      //    remote explicitly sets false -> server value wins.
+      const mergedConflictFalse = mergePlayerEntryThreeWay(
+        makeEntry({ currentHp: 5 }, 1000, 'base-3'),
+        makeEntry({ currentHp: 5, zMoveUsedToday: true }, 2000, 'local-3'),
+        makeEntry({ currentHp: 5, zMoveUsedToday: false }, 2500, 'remote-3'),
+      );
+      expect(mergedConflictFalse.trainerSheet?.zMoveUsedToday).toBe(false);
+
+      // 4) Local uses Z-Move while remote edits an unrelated field (currentHp) -> local zMoveUsedToday is preserved.
+      const mergedUncontestedLocal = mergePlayerEntryThreeWay(
+        makeEntry({ currentHp: 5 }, 1000, 'base-4'),
+        makeEntry({ currentHp: 5, zMoveUsedToday: true }, 2000, 'local-4'),
+        makeEntry({ currentHp: 4 }, 2500, 'remote-4'),
+      );
+      expect(mergedUncontestedLocal.trainerSheet?.currentHp).toBe(4);
+      expect(mergedUncontestedLocal.trainerSheet?.zMoveUsedToday).toBe(true);
     });
   });
 });

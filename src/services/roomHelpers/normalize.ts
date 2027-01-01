@@ -1565,6 +1565,9 @@ export function normalizeRoomPlayerTrainerSheet(
   if (sanitizedAvatarUrl) {
     sheet.avatarUrl = sanitizedAvatarUrl;
   }
+  if (typeof raw.zMoveUsedToday === 'boolean') {
+    sheet.zMoveUsedToday = raw.zMoveUsedToday;
+  }
 
   return sheet;
 }
