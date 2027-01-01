@@ -1253,8 +1253,10 @@ function teardownSubscriptions(
     unsubscribeMasterMapSecrets = null;
   }
   roomSnapshotCoordinatorState = createInitialRoomSnapshotCoordinatorState();
-  latestRemoteSelfSource = null;
-  hasReceivedServerPlayersSnapshot = false;
+  if (!options?.preservePendingLocalSync) {
+    latestRemoteSelfSource = null;
+    hasReceivedServerPlayersSnapshot = false;
+  }
   latestPublicMapState = undefined;
   latestMasterMapSecrets = null;
   resetMasterMapMergeCache();
@@ -1283,7 +1285,9 @@ function teardownSubscriptions(
   ) {
     set?.({ hasHydratedRemoteSelf: false });
   }
-  lastSentSelfSnapshot = null;
+  if (!options?.preservePendingLocalSync) {
+    lastSentSelfSnapshot = null;
+  }
 }
 
 
@@ -2887,6 +2891,9 @@ export function createLiveRoomRuntimeActions(
         if (seq !== connectionSeq) return;
 
         cancelPendingLocalSync({ clearDirty: true });
+        latestRemoteSelfSource = null;
+        hasReceivedServerPlayersSnapshot = false;
+        lastSentSelfSnapshot = null;
 
         set({
           status: 'disconnected',

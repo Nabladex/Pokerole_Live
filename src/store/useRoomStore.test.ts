@@ -6260,6 +6260,328 @@ describe('reconcileRoomDocument structural sharing and metadata-only snapshot st
       expect(useRoomStore.getState().status).toBe('connected');
       expect(useRoomStore.getState().errorMessage).toBeNull();
     });
+
+    it('preserves legacy root self-migration state across pre-flush teardown on leaveRoom and clears sync state after disconnect', async () => {
+      const roomCode = 'LEGC-2001';
+      const playerId = 'plr_test-anon-uid';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      // Bare updateDoc mock activates production runTransaction path
+      firestoreMocks.updateDoc.mockReset();
+      const txSetLeave = vi.fn();
+      const txUpdateLeave = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => false }),
+            set: txSetLeave,
+            update: txUpdateLeave,
+          }),
+      );
+
+      // Queue pending local edit without advancing debounce timer
+      useGameStore.getState().updateTrainer({ name: 'Ash Leave Legacy' });
+      await useRoomStore.getState().leaveRoom();
+
+      expect(txSetLeave).toHaveBeenCalledTimes(1);
+      expect(txUpdateLeave).not.toHaveBeenCalled();
+      const leavePayload = txSetLeave.mock.calls[0]?.[1] as Record<
+        string,
+        unknown
+      >;
+      expect(leavePayload.playerId).toBe(playerId);
+      expect(leavePayload.authUid).toBe('test-anon-uid');
+      expect(leavePayload.trainerName).toBe('Ash Leave Legacy');
+      expect(useRoomStore.getState().status).toBe('disconnected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+
+      // Verify sync state is cleared after leaveRoom even when the final flush fails
+      // (so latestRemoteSelfSource is not flipped to 'players' by a successful migration):
+      const baseRoom2 = await joinFlushTestRoom('LEGC-2002', playerId);
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom2),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+
+      firestoreMocks.runTransaction.mockRejectedValueOnce(
+        Object.assign(new Error('Transient failure'), { code: 'unavailable' }),
+      );
+      useGameStore.getState().updateTrainer({ name: 'Ash Failed Leave' });
+      await useRoomStore.getState().leaveRoom();
+      expect(useRoomStore.getState().status).toBe('disconnected');
+
+      // Re-attach listeners with preservePendingLocalSync: true via setOnlineStatus(true)
+      // before any server /players snapshot arrives; if leaveRoom leaked legacy migration
+      // flags, flushPendingSync would erroneously self-migrate via tx.set.
+      const nextRoom = makeRoomDoc('LEGC-2003', playerId, 'Ash');
+      useGameStore.getState().enterLiveSession({
+        team: nextRoom.players[playerId].team,
+        pcBox: nextRoom.players[playerId].pcBox,
+        trainerName: 'Ash',
+        trainerRank: nextRoom.players[playerId].trainerRank,
+        money: nextRoom.players[playerId].money,
+        inventory: nextRoom.players[playerId].inventory,
+      });
+      useRoomStore.setState({
+        status: 'reconnecting',
+        roomCode: 'LEGC-2003',
+        role: 'player',
+        roomDoc: nextRoom,
+        hasHydratedRemoteSelf: true,
+        isOnline: false,
+        errorMessage: null,
+      });
+      useRoomStore.getState().setOnlineStatus(true);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const txSetAfterLeave = vi.fn();
+      firestoreMocks.runTransaction.mockImplementationOnce(
+        async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+          cb({
+            get: async () => ({ exists: () => false }),
+            set: txSetAfterLeave,
+            update: vi.fn(),
+          }),
+      );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Should Not Migrate' });
+      const res = await useRoomStore.getState().flushPendingSync();
+      expect(res.ok).toBe(false);
+      expect(res.errorMessage).toContain('Stanza non trovata');
+      expect(txSetAfterLeave).not.toHaveBeenCalled();
+    });
+
+    it('preserves legacy root self-migration state across pre-flush teardown on joinRoom', async () => {
+      const legacyCode = 'LEGC-2003';
+      const targetCode = 'NEXT-2003';
+      const playerId = 'plr_test-anon-uid';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(legacyCode, playerId);
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      // Bare updateDoc mock activates production runTransaction path
+      firestoreMocks.updateDoc.mockReset();
+      const txSetFlush = vi.fn();
+      const targetRoom = makeRoomDoc(targetCode, playerId, 'Ash Target');
+      firestoreMocks.runTransaction
+        .mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({ exists: () => false }),
+              set: txSetFlush,
+              update: vi.fn(),
+            }),
+        )
+        .mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({
+                exists: () => true,
+                data: () => structuredClone(targetRoom),
+              }),
+              set: vi.fn(),
+              update: vi.fn(),
+            }),
+        );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Switch Join' });
+      const joined = await useRoomStore.getState().joinRoom(targetCode, 'Ash Target');
+
+      expect(joined).toBe(true);
+      expect(txSetFlush).toHaveBeenCalledTimes(1);
+      const flushPayload = txSetFlush.mock.calls[0]?.[1] as Record<
+        string,
+        unknown
+      >;
+      expect(flushPayload.playerId).toBe(playerId);
+      expect(flushPayload.authUid).toBe('test-anon-uid');
+      expect(flushPayload.trainerName).toBe('Ash Switch Join');
+      expect(useRoomStore.getState().roomCode).toBe(targetCode);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+    });
+
+    it('preserves legacy root self-migration state across pre-flush teardown on createRoom', async () => {
+      const legacyCode = 'LEGC-2004';
+      const playerId = 'plr_test-anon-uid';
+      let rootHandler: SnapshotHandlers | null = null;
+      let playersHandler: SnapshotHandlers | null = null;
+
+      firestoreMocks.onSnapshot.mockReset();
+      firestoreMocks.onSnapshot.mockImplementation(
+        (
+          ref: unknown,
+          _opts: unknown,
+          onNext: (snap: unknown) => void,
+          onError: (err: unknown) => void,
+        ) => {
+          const unsubscribe = vi.fn();
+          if ((ref as { type?: string } | null)?.type === 'collection') {
+            playersHandler = { onNext, onError, unsubscribe };
+          } else {
+            rootHandler = { onNext, onError, unsubscribe };
+          }
+          return unsubscribe;
+        },
+      );
+
+      const baseRoom = await joinFlushTestRoom(legacyCode, playerId);
+      rootHandler!.onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      playersHandler!.onNext({
+        docs: [],
+        metadata: { fromCache: false, hasPendingWrites: false },
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      // Bare updateDoc mock activates production runTransaction path
+      firestoreMocks.updateDoc.mockReset();
+      const txSetFlush = vi.fn();
+      firestoreMocks.runTransaction
+        .mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({ exists: () => false }),
+              set: txSetFlush,
+              update: vi.fn(),
+            }),
+        )
+        .mockImplementationOnce(
+          async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+            cb({
+              get: async () => ({ exists: () => false }),
+              set: vi.fn(),
+              update: vi.fn(),
+            }),
+        );
+
+      useGameStore.getState().updateTrainer({ name: 'Ash Switch Create' });
+      const created = await useRoomStore.getState().createRoom('Master Ash');
+
+      expect(created).toBe(true);
+      expect(txSetFlush).toHaveBeenCalledTimes(1);
+      const flushPayload = txSetFlush.mock.calls[0]?.[1] as Record<
+        string,
+        unknown
+      >;
+      expect(flushPayload.playerId).toBe(playerId);
+      expect(flushPayload.authUid).toBe('test-anon-uid');
+      expect(flushPayload.trainerName).toBe('Ash Switch Create');
+      expect(useRoomStore.getState().role).toBe('master');
+      expect(useRoomStore.getState().roomCode).not.toBe(legacyCode);
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+    });
+
+    it('preserves lastSentSelfSnapshot across pre-flush teardown so reverting to stale roomDoc value still flushes on leaveRoom', async () => {
+      const roomCode = 'SNAP-2005';
+      const playerId = 'player-1';
+      const baseRoom = await joinFlushTestRoom(roomCode, playerId);
+
+      snapshotHandlers[0].onNext({
+        exists: () => true,
+        metadata: { fromCache: false, hasPendingWrites: false },
+        data: () => structuredClone(baseRoom),
+      });
+      await Promise.resolve();
+      expect(useRoomStore.getState().status).toBe('connected');
+
+      firestoreMocks.updateDoc.mockReset();
+      firestoreMocks.updateDoc.mockResolvedValue(undefined);
+
+      // First edit flushes via updateDoc (updates lastSentSelfSnapshot, while roomDoc still has 'Ash')
+      useGameStore.getState().updateTrainer({ name: 'Ash Temp' });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+      expect(
+        (firestoreMocks.updateDoc.mock.calls[0]?.[1] as Record<string, unknown>)
+          ?.trainerName,
+      ).toBe('Ash Temp');
+
+      // Second edit reverts back to 'Ash' (matches stale roomDoc, differs from lastSentSelfSnapshot)
+      useGameStore.getState().updateTrainer({ name: 'Ash' });
+      await useRoomStore.getState().leaveRoom();
+
+      // Must flush the revert because lastSentSelfSnapshot was preserved during pre-flush teardown
+      expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(2);
+      expect(
+        (firestoreMocks.updateDoc.mock.calls[1]?.[1] as Record<string, unknown>)
+          ?.trainerName,
+      ).toBe('Ash');
+      expect(useRoomStore.getState().status).toBe('disconnected');
+      expect(useRoomStore.getState().errorMessage).toBeNull();
+    });
   });
 });
 
