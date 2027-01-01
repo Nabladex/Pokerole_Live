@@ -7,7 +7,14 @@ import {
   setLanguage,
 } from '../../i18n';
 import { enMessages } from '../../i18n/en';
-import type { ArenaState, PokemonInstance } from '../../types';
+import type {
+  ArenaState,
+  CombatantTurnEntry,
+  PendingEntryAbilityPrompt,
+  PokemonInstance,
+  TurnTrackerState,
+} from '../../types';
+import type { BattleFormationPayload } from '../../services/roomHelpers';
 import type { ArenaDerivedState } from './useArenaDerivedState';
 
 const hookState = vi.hoisted(() => {
@@ -311,6 +318,10 @@ function createFieldAndSessionHarness(overrides: {
   activeArena?: Partial<ArenaState>;
   activeBattlefield?: Partial<ReturnType<typeof createEmptyBattlefield>>;
   attackerDerived?: { pain: { penalty: number } } | null;
+  trickRoomActive?: boolean;
+  activeTurnTracker?: TurnTrackerState;
+  pendingEntryAbilities?: PendingEntryAbilityPrompt[];
+  buildHpByRefId?: () => Record<string, number>;
 }) {
   const ally1 = makeMon('ally-1', 'pikachu', 'Sparky', 6);
   const ally2 = makeMon('ally-2', 'eevee', 'Vee', 6);
@@ -355,6 +366,7 @@ function createFieldAndSessionHarness(overrides: {
     updateArenaBattlefield: vi.fn(),
     resetArenaEncounter: vi.fn(),
     setArenaBattleFormation: vi.fn(),
+    setRoomBattleFormation: vi.fn(async (_payload: BattleFormationPayload) => true),
     mutateCombatantPokemon: vi.fn(),
     logCombatEvent: vi.fn(),
     switchRoomArenaSlots: vi.fn(async (_params: unknown) => true),
@@ -385,7 +397,7 @@ function createFieldAndSessionHarness(overrides: {
     switchRoomArenaSlots: mocks.switchRoomArenaSlots,
     swapRoomCombatants: mocks.swapRoomCombatants,
     resetRoomEncounter: vi.fn(),
-    setRoomBattleFormation: vi.fn(),
+    setRoomBattleFormation: mocks.setRoomBattleFormation,
     enqueueRoomEntryAbilityPrompts: vi.fn(),
     applyRoomEntryAbilityPrompt: vi.fn(),
     dismissRoomEntryAbilityPrompt: vi.fn(),
@@ -401,8 +413,8 @@ function createFieldAndSessionHarness(overrides: {
     defender: combatantsById[defenderRefId] ?? null,
     attackerRefId,
     defenderRefId,
-    trickRoomActive: false,
-    activeTurnTracker: {
+    trickRoomActive: overrides.trickRoomActive ?? false,
+    activeTurnTracker: overrides.activeTurnTracker ?? {
       active: false,
       round: 1,
       freeplayPaused: false,
@@ -410,7 +422,7 @@ function createFieldAndSessionHarness(overrides: {
       entries: [],
     },
     isTrackerAutoCounting: false,
-    pendingEntryAbilities: [],
+    pendingEntryAbilities: overrides.pendingEntryAbilities ?? [],
     setDismissedVictoryKey: vi.fn(),
     setVictoryFormOverrides: vi.fn(),
     setLastCapturedWildInfo: vi.fn(),
@@ -463,6 +475,7 @@ function createFieldAndSessionHarness(overrides: {
     derived,
     startBattleRollInitiatives: vi.fn(),
     buildTurnCombatantInput: vi.fn(),
+    buildHpByRefId: overrides.buildHpByRefId,
     syncTurnTrackerUpdate: vi.fn(),
     setLastWildEscapeResult: vi.fn(),
     setBallFetchMsg: vi.fn(),
@@ -751,5 +764,224 @@ describe('useArenaFieldAndSession i18n (IT & EN)', () => {
       'status',
       'Sparky spends 1 Will to ignore 1 Pain Penalty for the rest of the Scene (1/2).',
     );
+  });
+});
+
+function makeTurnEntry(
+  refId: string,
+  displayName: string,
+  side: 'players' | 'foes',
+  initiativeTotal: number,
+  extra: Partial<CombatantTurnEntry> = {},
+): CombatantTurnEntry {
+  return {
+    refId,
+    displayName,
+    side,
+    baseInitiative: initiativeTotal,
+    initiativeDie: 0,
+    initiativeTotal,
+    actionsUsed: 0,
+    turnCompleted: false,
+    ...extra,
+  };
+}
+
+function makeEntryPrompt(
+  id: string,
+  combatantRefId: string,
+  pokemonName: string,
+  side: PendingEntryAbilityPrompt['side'],
+): PendingEntryAbilityPrompt {
+  return {
+    id,
+    combatantRefId,
+    pokemonId: combatantRefId,
+    pokemonName,
+    side,
+    abilityId: 'intimidate',
+    abilityNameIt: 'Prepotenza',
+    effectKind: 'intimidate',
+    summaryIt: `${pokemonName} attiva Prepotenza.`,
+  };
+}
+
+describe('handleRemoveSlotFromSide', () => {
+  beforeEach(() => {
+    hookState.reset();
+    vi.clearAllMocks();
+  });
+
+  it('removes an inactive foe slot from the active tracker and drops only its pending entry prompt', () => {
+    const allyPrompt = makeEntryPrompt('prompt-ally-1', 'ally-1', 'Sparky', 'player');
+    const foePrompt = makeEntryPrompt('prompt-foe-2', 'foe-2', 'Pidgey 2', 'foe');
+    const buildHpByRefId = vi.fn(() => ({
+      'ally-1': 6,
+      'ally-2': 6,
+      'foe-1': 6,
+      'foe-2': 6,
+    }));
+
+    const { controller, mocks } = createFieldAndSessionHarness({
+      isLive: true,
+      isRoomMaster: true,
+      attackerRefId: 'ally-1',
+      defenderRefId: 'foe-1',
+      activeTurnTracker: {
+        active: true,
+        round: 1,
+        freeplayPaused: false,
+        activeTurnRefId: 'ally-1',
+        entries: [
+          makeTurnEntry('ally-1', 'Sparky', 'players', 8),
+          makeTurnEntry('foe-1', 'Rattata 1', 'foes', 6),
+          makeTurnEntry('foe-2', 'Pidgey 2', 'foes', 4),
+        ],
+      },
+      pendingEntryAbilities: [allyPrompt, foePrompt],
+      buildHpByRefId,
+    });
+
+    controller.handleRemoveSlotFromSide('foe', 'foe-2');
+
+    expect(buildHpByRefId).toHaveBeenCalledTimes(1);
+    expect(mocks.setRoomBattleFormation).toHaveBeenCalledTimes(1);
+    const payload = mocks.setRoomBattleFormation.mock.calls[0]?.[0] as BattleFormationPayload;
+    expect(payload.allySideIds).toEqual(['ally-1', 'ally-2']);
+    expect(payload.foeSideIds).toEqual(['foe-1']);
+    expect(payload.attackerId).toBe('ally-1');
+    expect(payload.defenderId).toBe('foe-1');
+    expect(payload.turnTracker?.activeTurnRefId).toBe('ally-1');
+    expect(payload.turnTracker?.entries.map((entry) => entry.refId)).toEqual([
+      'ally-1',
+      'foe-1',
+    ]);
+    expect(payload.pendingEntryAbilities).toEqual([allyPrompt]);
+  });
+
+  it('advances activeTurnRefId skipping KO combatants in Trick Room order and preserves trainer entries', () => {
+    const buildHpByRefId = vi.fn(() => ({
+      'ally-1': 6,
+      'foe-1': 0,
+      'trainer:local': 1,
+      'ally-2': 6,
+    }));
+
+    const { controller, mocks } = createFieldAndSessionHarness({
+      isLive: false,
+      attackerRefId: 'ally-1',
+      defenderRefId: 'foe-1',
+      trickRoomActive: true,
+      activeTurnTracker: {
+        active: true,
+        round: 2,
+        freeplayPaused: false,
+        activeTurnRefId: 'ally-1',
+        entries: [
+          makeTurnEntry('ally-2', 'Vee', 'players', 8),
+          makeTurnEntry('trainer:local', 'Allenatore', 'players', 6, {
+            entityKind: 'trainer',
+            trainerId: 'local',
+          }),
+          makeTurnEntry('foe-1', 'Rattata 1', 'foes', 4),
+          makeTurnEntry('ally-1', 'Sparky', 'players', 2),
+        ],
+      },
+      buildHpByRefId,
+    });
+
+    controller.handleRemoveSlotFromSide('ally', 'ally-1');
+
+    expect(buildHpByRefId).toHaveBeenCalledTimes(1);
+    expect(mocks.setArenaBattleFormation).toHaveBeenCalledTimes(1);
+    const payload = mocks.setArenaBattleFormation.mock.calls[0]?.[0] as BattleFormationPayload;
+    expect(payload.allySideIds).toEqual(['ally-2']);
+    expect(payload.attackerId).toBe('ally-2');
+    expect(payload.turnTracker?.entries.map((entry) => entry.refId)).toEqual([
+      'foe-1',
+      'trainer:local',
+      'ally-2',
+    ]);
+    expect(payload.turnTracker?.activeTurnRefId).toBe('trainer:local');
+    expect(payload).not.toHaveProperty('pendingEntryAbilities');
+  });
+
+  it('passes pendingEntryAbilities: [] when the removed combatant owns the only pending prompt', () => {
+    const onlyPrompt = makeEntryPrompt('prompt-foe-2', 'foe-2', 'Pidgey 2', 'foe');
+
+    const { controller, mocks } = createFieldAndSessionHarness({
+      isLive: false,
+      attackerRefId: 'ally-1',
+      defenderRefId: 'foe-1',
+      activeTurnTracker: {
+        active: false,
+        round: 1,
+        freeplayPaused: false,
+        activeTurnRefId: null,
+        entries: [],
+      },
+      pendingEntryAbilities: [onlyPrompt],
+    });
+
+    controller.handleRemoveSlotFromSide('foe', 'foe-2');
+
+    expect(mocks.setArenaBattleFormation).toHaveBeenCalledTimes(1);
+    const payload = mocks.setArenaBattleFormation.mock.calls[0]?.[0] as BattleFormationPayload;
+    expect(payload).not.toHaveProperty('turnTracker');
+    expect(payload).toHaveProperty('pendingEntryAbilities');
+    expect(payload.pendingEntryAbilities).toEqual([]);
+  });
+
+  it('omits turnTracker and pendingEntryAbilities when tracker is inactive or refId is absent and no prompts match', () => {
+    const unrelatedPrompt = makeEntryPrompt('prompt-ally-1', 'ally-1', 'Sparky', 'player');
+    const buildHpByRefId = vi.fn(() => ({ 'ally-1': 6, 'foe-2': 6 }));
+
+    // Case 1: tracker is inactive even though refId is listed in entries
+    const inactiveHarness = createFieldAndSessionHarness({
+      isLive: false,
+      activeTurnTracker: {
+        active: false,
+        round: 1,
+        freeplayPaused: false,
+        activeTurnRefId: 'ally-1',
+        entries: [
+          makeTurnEntry('ally-1', 'Sparky', 'players', 8),
+          makeTurnEntry('foe-2', 'Pidgey 2', 'foes', 4),
+        ],
+      },
+      pendingEntryAbilities: [unrelatedPrompt],
+      buildHpByRefId,
+    });
+
+    inactiveHarness.controller.handleRemoveSlotFromSide('foe', 'foe-2');
+
+    expect(buildHpByRefId).not.toHaveBeenCalled();
+    const inactivePayload =
+      inactiveHarness.mocks.setArenaBattleFormation.mock.calls[0]?.[0] as BattleFormationPayload;
+    expect(inactivePayload).not.toHaveProperty('turnTracker');
+    expect(inactivePayload).not.toHaveProperty('pendingEntryAbilities');
+
+    // Case 2: tracker is active, but removed refId is not in tracker.entries
+    hookState.reset();
+    const absentHarness = createFieldAndSessionHarness({
+      isLive: false,
+      activeTurnTracker: {
+        active: true,
+        round: 1,
+        freeplayPaused: false,
+        activeTurnRefId: 'ally-1',
+        entries: [makeTurnEntry('ally-1', 'Sparky', 'players', 8)],
+      },
+      pendingEntryAbilities: [unrelatedPrompt],
+      buildHpByRefId,
+    });
+
+    absentHarness.controller.handleRemoveSlotFromSide('foe', 'foe-2');
+
+    expect(buildHpByRefId).not.toHaveBeenCalled();
+    const absentPayload =
+      absentHarness.mocks.setArenaBattleFormation.mock.calls[0]?.[0] as BattleFormationPayload;
+    expect(absentPayload).not.toHaveProperty('turnTracker');
+    expect(absentPayload).not.toHaveProperty('pendingEntryAbilities');
   });
 });

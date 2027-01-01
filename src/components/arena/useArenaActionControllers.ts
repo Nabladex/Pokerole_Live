@@ -253,6 +253,7 @@ export function useArenaActionControllers({
     derived,
     startBattleRollInitiatives: turnTracker.handleStartBattleRollInitiatives,
     buildTurnCombatantInput: turnTracker.buildTurnCombatantInput,
+    buildHpByRefId: turnTracker.buildHpByRefId,
     syncTurnTrackerUpdate: turnTracker.syncTurnTrackerUpdate,
     setLastWildEscapeResult: captureAndEscape.setLastWildEscapeResult,
     setBallFetchMsg: captureAndEscape.setBallFetchMsg,
