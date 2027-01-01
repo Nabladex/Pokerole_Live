@@ -84,7 +84,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
     daycareDays,
     daycareDaysDraft,
     effectiveSubTab,
-    eggBusy,
+    eggBusy = false,
     eggLabel,
     eggNotes,
     eggNotice,
@@ -634,7 +634,7 @@ export function EggsDaycareSubTab({ ctx, data }: EggsDaycareSubTabProps) {
                                     );
                                   }
                                 }}
-                                className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:opacity-50"
+                                className="pr-btn-compact rounded-lg bg-[var(--pr-accent-gold)] px-3 py-1 text-xs font-bold text-[var(--pr-on-gold)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                               >
                                 {t('team.eggs.confirmHatch')}
                               </button>

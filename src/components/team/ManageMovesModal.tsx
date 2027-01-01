@@ -81,6 +81,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
     movesModalOpen,
     movesTitleId,
     overcomeError,
+    overcomeLimitsBusy = false,
     preEvolutionSpecies,
     selectedPokemon,
     selectedSpecies,
@@ -196,6 +197,7 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
       return;
     }
     if (target.kind === 'overcome' && target.rank) {
+      if (overcomeLimitsBusy) return;
       const ok = await handleLearnOvercomeLimits(target.moveId, target.rank, {
         replaceMoveId,
       });
@@ -646,7 +648,11 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                               return (
                                 <button
                                   type="button"
-                                  disabled={!canUseOvercome || isKnown}
+                                  disabled={
+                                    overcomeLimitsBusy ||
+                                    !canUseOvercome ||
+                                    isKnown
+                                  }
                                   aria-expanded={
                                     needsSwap ? isOvercomeSwapOpen : undefined
                                   }
@@ -940,10 +946,14 @@ export function ManageMovesModal({ ctx, data }: ManageMovesModalProps) {
                                   <button
                                     key={knownId}
                                     type="button"
+                                    disabled={
+                                      overcomeLimitsBusy &&
+                                      activePendingSwap.kind === 'overcome'
+                                    }
                                     onClick={() =>
                                       void handleConfirmSwap(knownId)
                                     }
-                                    className="flex min-h-8 items-center justify-between gap-2 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-crimson)] hover:bg-[var(--pr-surface-hover)]"
+                                    className="flex min-h-8 items-center justify-between gap-2 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2.5 py-1.5 text-left text-xs font-semibold text-[var(--pr-text)] transition-colors hover:border-[var(--pr-accent-crimson)] hover:bg-[var(--pr-surface-hover)] disabled:cursor-not-allowed disabled:opacity-45"
                                   >
                                     <span className="flex min-w-0 items-center gap-1.5">
                                       <span className="truncate">

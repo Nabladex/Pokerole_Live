@@ -26,6 +26,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
   const {
     addModalOpen,
     addTitleId,
+    createPokemonBusy = false,
     handleCloseAddModal,
     handleCreatePokemon,
     newAbilityId,
@@ -172,6 +173,7 @@ export function AddPokemonModal({ ctx, data }: AddPokemonModalProps) {
             </button>
             <button
               type="submit"
+              disabled={createPokemonBusy}
               className="pr-btn-primary text-sm"
             >
               {t('team.addModal.submit')}
