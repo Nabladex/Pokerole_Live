@@ -421,6 +421,7 @@ export function useTeamTabController(data: GameData) {
   const [confirmReleaseBoxId, setConfirmReleaseBoxId] = useState<string | null>(
     null,
   );
+  const [inspectedBoxId, setInspectedBoxId] = useState<string | null>(null);
   const [pcBoxNoticeState, setPcBoxNoticeState] = useState<{
     scope: string;
     ok: boolean;
@@ -1741,6 +1742,7 @@ export function useTeamTabController(data: GameData) {
           text: res.reason ?? t('team.controller.pcBoxWithdrawFailed'),
         });
       } else {
+        setInspectedBoxId((prev) => (prev === instanceId ? null : prev));
         setPcBoxNotice({
           ok: true,
           text: t('team.controller.pcBoxWithdrawSuccess', {
@@ -1781,6 +1783,7 @@ export function useTeamTabController(data: GameData) {
         });
       } else {
         setSwapTargetBoxId(null);
+        setInspectedBoxId((prev) => (prev === boxInstanceId ? null : prev));
         setPcBoxNotice({
           ok: true,
           text: t('team.controller.pcBoxSwapSuccess', {
@@ -1818,6 +1821,7 @@ export function useTeamTabController(data: GameData) {
         removePokemonFromBox(instanceId);
       }
       setConfirmReleaseBoxId(null);
+      setInspectedBoxId((prev) => (prev === instanceId ? null : prev));
       setPcBoxNotice({
         ok: true,
         text: t('team.controller.pcBoxReleaseSuccess', {
@@ -2114,6 +2118,7 @@ export function useTeamTabController(data: GameData) {
     hatchSpeciesId,
     hatchingEggId,
     injuredPokemonCount,
+    inspectedBoxId,
     isDeleteArmed,
     isDisobedient,
     isEditMode,
@@ -2200,6 +2205,7 @@ export function useTeamTabController(data: GameData) {
     setEvolveTpCostDraft,
     setHatchSpeciesId,
     setHatchingEggId,
+    setInspectedBoxId,
     setIsEditMode,
     setMasterMoveOverride,
     setMasterVitaminOverride,
