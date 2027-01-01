@@ -529,7 +529,9 @@ export interface MoveFormulaSpec {
   ) => void;
 }
 
-function getReactionBaseDamagePool(record?: LastDamageTakenRecord): number {
+export function getReactionBaseDamagePool(
+  record?: LastDamageTakenRecord,
+): number {
   if (!record) return 0;
   if (
     typeof record.damagePoolRolled === 'number' &&
@@ -538,7 +540,11 @@ function getReactionBaseDamagePool(record?: LastDamageTakenRecord): number {
   ) {
     return Math.floor(record.damagePoolRolled);
   }
-  return record.amount > 0 ? Math.floor(record.amount) : 0;
+  return typeof record.amount === 'number' &&
+    Number.isFinite(record.amount) &&
+    record.amount > 0
+    ? Math.floor(record.amount)
+    : 0;
 }
 
 function resolvePokemonMaxHp(

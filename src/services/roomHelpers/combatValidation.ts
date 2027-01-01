@@ -682,6 +682,39 @@ export function isPokemonRefAllowedForPlayerInRoomDoc(
   return isActiveArenaCombatantRefInRoomDoc(context.roomDoc, refId);
 }
 
+function pinNonOwnedTransformedState(
+  prev: PokemonInstance,
+  candidateTransformedState: unknown,
+): PokemonInstance['transformedState'] {
+  if (
+    candidateTransformedState === undefined ||
+    candidateTransformedState === null
+  ) {
+    return undefined;
+  }
+  if (!isPlainObject(candidateTransformedState)) {
+    return prev.transformedState;
+  }
+  const pinnedOriginalAttributes =
+    prev.transformedState?.originalAttributes ?? prev.attributes;
+  const pinned: Record<string, unknown> = {
+    ...candidateTransformedState,
+    originalSpeciesId:
+      prev.transformedState?.originalSpeciesId ?? prev.speciesId,
+    originalAbilityId:
+      prev.transformedState?.originalAbilityId ?? prev.abilityId,
+    originalMoves:
+      prev.transformedState?.originalMoves ?? prev.knownMoveIds ?? [],
+    originalAttributes: { ...pinnedOriginalAttributes },
+  };
+  if (prev.transformedState?.originalBaseHp !== undefined) {
+    pinned.originalBaseHp = prev.transformedState.originalBaseHp;
+  } else {
+    delete pinned.originalBaseHp;
+  }
+  return pinned as unknown as PokemonInstance['transformedState'];
+}
+
 export function restrictToBattleSafePokemonFields(
   prev: PokemonInstance,
   candidate: PokemonInstance,
@@ -689,7 +722,17 @@ export function restrictToBattleSafePokemonFields(
   const next: PokemonInstance = { ...prev };
   for (const key of PLAYER_NON_OWNED_COMBAT_SAFE_KEYS) {
     if (key in candidate) {
-      if (candidate[key] === undefined) {
+      if (key === 'transformedState') {
+        const pinnedTransform = pinNonOwnedTransformedState(
+          prev,
+          candidate.transformedState,
+        );
+        if (pinnedTransform === undefined) {
+          delete next.transformedState;
+        } else {
+          next.transformedState = pinnedTransform;
+        }
+      } else if (candidate[key] === undefined) {
         delete next[key];
       } else {
         (next as unknown as Record<string, unknown>)[key] = candidate[key];

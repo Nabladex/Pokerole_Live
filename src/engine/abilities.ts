@@ -1960,9 +1960,14 @@ export function shouldRestoreIceFace(
   weather?: WeatherId,
   options?: { completedFullRoundInWeather?: boolean },
 ): boolean {
+  const currentHailRounds =
+    typeof pokemon.iceFaceHailRounds === 'number' &&
+    Number.isFinite(pokemon.iceFaceHailRounds) &&
+    pokemon.iceFaceHailRounds > 0
+      ? Math.floor(pokemon.iceFaceHailRounds)
+      : 0;
   const fullRoundComplete =
-    Boolean(options?.completedFullRoundInWeather) ||
-    (pokemon.iceFaceHailRounds ?? 0) >= 1;
+    Boolean(options?.completedFullRoundInWeather) || currentHailRounds >= 1;
   return (
     hasAbility(pokemon, 'gelofaccia', 'ice-face') &&
     Boolean(pokemon.iceFaceBroken) &&
@@ -1999,7 +2004,13 @@ export function advanceIceFaceEndOfRound<T extends AbilityTrackedPokemon>(
     }
     return { updatedPokemon: pokemon, restored: false };
   }
-  const nextRounds = (pokemon.iceFaceHailRounds ?? 0) + 1;
+  const currentHailRounds =
+    typeof pokemon.iceFaceHailRounds === 'number' &&
+    Number.isFinite(pokemon.iceFaceHailRounds) &&
+    pokemon.iceFaceHailRounds > 0
+      ? Math.floor(pokemon.iceFaceHailRounds)
+      : 0;
+  const nextRounds = currentHailRounds + 1;
   if (nextRounds >= 2) {
     const restoredMon: T = {
       ...pokemon,

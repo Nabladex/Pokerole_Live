@@ -262,8 +262,7 @@ service cloud.firestore {
         }
 
         function validPlayerPokedex(pokedex) {
-          return pokedex is map
-            && pokedex.keys().hasOnly(['seenSpeciesIds', 'caughtSpeciesIds'])
+          return pokedex.keys().hasOnly(['seenSpeciesIds', 'caughtSpeciesIds'])
             && (
               !('seenSpeciesIds' in pokedex)
               || (pokedex.seenSpeciesIds is list && pokedex.seenSpeciesIds.size() <= 1500)
@@ -274,13 +273,34 @@ service cloud.firestore {
             );
         }
 
+        // Mantenuta compatta (<= 1000 espressioni totali su team di 12 Pokémon);
+        // i limiti più fini su attributi/vitamine/dynamax sono normalizzati lato app.
+        function validTeamPokemon(mon) {
+          return !mon.keys().hasAny(['maxHp', 'maxWill'])
+            && math.abs(mon.get('currentHp', 0) - 499.5) <= 499.5
+            && math.abs(mon.get('currentWill', 0) - 49.5) <= 49.5;
+        }
+
+        function validPlayerTeamEntries(team) {
+          let n = team.size();
+          return (n <= 0 || validTeamPokemon(team[0]))
+            && (n <= 1 || validTeamPokemon(team[1]))
+            && (n <= 2 || validTeamPokemon(team[2]))
+            && (n <= 3 || validTeamPokemon(team[3]))
+            && (n <= 4 || validTeamPokemon(team[4]))
+            && (n <= 5 || validTeamPokemon(team[5]))
+            && (n <= 6 || validTeamPokemon(team[6]))
+            && (n <= 7 || validTeamPokemon(team[7]))
+            && (n <= 8 || validTeamPokemon(team[8]))
+            && (n <= 9 || validTeamPokemon(team[9]))
+            && (n <= 10 || validTeamPokemon(team[10]))
+            && (n <= 11 || validTeamPokemon(team[11]));
+        }
+
         function validPlayerSchemaBounds(data) {
-          return 'trainerName' in data
-            && data.trainerName is string
+          return data.trainerName is string
             && data.trainerName.size() >= 1
             && data.trainerName.size() <= 80
-            && 'trainerRank' in data
-            && data.trainerRank is string
             && data.trainerRank in [
               'starter',
               'rookie',
@@ -291,24 +311,21 @@ service cloud.firestore {
               'master',
               'champion'
             ]
-            && 'team' in data
             && data.team is list
             && data.team.size() <= 12
             && (!('pcBox' in data) || (data.pcBox is list && data.pcBox.size() <= 300))
-            && (!('money' in data) || (data.money is number && data.money >= 0 && data.money <= 999999999))
+            && (!('money' in data) || (data.money >= 0 && data.money <= 999999999))
             && (!('inventory' in data) || (data.inventory is map && data.inventory.size() <= 300))
             && (!('openPotionUnits' in data) || (data.openPotionUnits is map && data.openPotionUnits.size() <= 32))
-            && (!('megaCharges' in data) || (data.megaCharges is number && data.megaCharges >= 0 && data.megaCharges <= 10))
+            && (!('megaCharges' in data) || (data.megaCharges >= 0 && data.megaCharges <= 10))
             && (!('pokedex' in data) || validPlayerPokedex(data.pokedex))
             && (!('eggs' in data) || (data.eggs is list && data.eggs.size() <= 60))
             && (!('ribbons' in data) || (data.ribbons is list && data.ribbons.size() <= 100))
-            && (!('badges' in data) || (data.badges is number && data.badges >= 0 && data.badges <= 100))
+            && (!('badges' in data) || (data.badges >= 0 && data.badges <= 100))
             && (!('badgeList' in data) || (data.badgeList is list && data.badgeList.size() <= 100))
             && (!('trainerSheet' in data) || (data.trainerSheet is map && data.trainerSheet.size() <= 32))
-            && (!('joinedAt' in data) || (data.joinedAt is number && data.joinedAt >= 0))
-            && 'updatedAt' in data
-            && data.updatedAt is number
-            && data.updatedAt >= 0
+            && data.get('joinedAt', 0) >= 0
+            && data.get('updatedAt', -1) >= 0
             && (!('lastPatchId' in data) || (data.lastPatchId is string && data.lastPatchId.size() <= 128));
         }
 
@@ -322,7 +339,11 @@ service cloud.firestore {
 
         allow get, list: if isSignedIn();
 
-        allow create: if (isParentRoomMaster() && validPlayerSchemaBounds(request.resource.data))
+        allow create: if (
+            isParentRoomMaster()
+            && validPlayerSchemaBounds(request.resource.data)
+            && validPlayerTeamEntries(request.resource.data.team)
+          )
           || (
             isSignedIn()
             && !isParentRoomLegacyUnbound()
@@ -358,6 +379,7 @@ service cloud.firestore {
             && 'joinedAt' in request.resource.data
             && 'lastPatchId' in request.resource.data
             && validPlayerSchemaBounds(request.resource.data)
+            && validPlayerTeamEntries(request.resource.data.team)
             && (
               (
                 isUidBoundPlayerId(playerId)
@@ -378,47 +400,65 @@ service cloud.firestore {
             )
           );
 
-        allow update: if (isParentRoomMaster() && validPlayerSchemaBounds(request.resource.data))
-          || (
-            isSignedIn()
-            && !isParentRoomLegacyUnbound()
-            && parentRoomData().hostId is string
-            && playerId != parentRoomData().hostId
-            && 'authUid' in resource.data
-            && resource.data.authUid is string
-            && resource.data.authUid == request.auth.uid
-            && 'authUid' in request.resource.data
-            && request.resource.data.authUid == resource.data.authUid
-            && request.resource.data.playerId == playerId
-            && request.resource.data.role == 'player'
-            && (!('joinedAt' in resource.data) || request.resource.data.joinedAt == resource.data.joinedAt)
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'trainerName',
-              'trainerRank',
-              'team',
-              'pcBox',
-              'money',
-              'inventory',
-              'openPotionUnits',
-              'megaCharges',
-              'pokedex',
-              'eggs',
-              'ribbons',
-              'badges',
-              'badgeList',
-              'trainerSheet',
-              'updatedAt',
-              'lastPatchId'
-            ])
-            && validPlayerSchemaBounds(request.resource.data)
+        function canUpdatePlayer() {
+          let roomExists = parentRoomExists();
+          let room = roomExists ? parentRoomData() : {};
+          let masterUid = room.get('masterUid', null);
+          let uid = request.auth != null ? request.auth.uid : null;
+          let req = request.resource.data;
+          let res = resource.data;
+          return uid != null
             && (
-              !isManualPokedexAddLocked()
-              || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+              (
+                (roomExists && masterUid == uid)
+                || (
+                  !roomExists
+                  && existsAfter(/databases/$(database)/documents/rooms/$(roomCode))
+                  && getAfter(/databases/$(database)/documents/rooms/$(roomCode)).data.get('masterUid', null) == uid
+                )
+              )
+              || (
+                roomExists
+                && masterUid != null
+                && room.hostId is string
+                && playerId != room.hostId
+                && res.get('authUid', null) == uid
+                && req.get('authUid', null) == uid
+                && req.playerId == playerId
+                && req.role == 'player'
+                && (!('joinedAt' in res) || request.resource.data.joinedAt == resource.data.joinedAt)
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'trainerName',
+                  'trainerRank',
+                  'team',
+                  'pcBox',
+                  'money',
+                  'inventory',
+                  'openPotionUnits',
+                  'megaCharges',
+                  'pokedex',
+                  'eggs',
+                  'ribbons',
+                  'badges',
+                  'badgeList',
+                  'trainerSheet',
+                  'updatedAt',
+                  'lastPatchId'
+                ])
+                && (
+                  room.get(['arena', 'lockManualPokedexAdd'], false) != true
+                  || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
                 'pokedex',
                 'eggs'
               ])
+                )
+              )
             )
-          );
+            && validPlayerSchemaBounds(req)
+            && (res.get('team', null) == req.team || validPlayerTeamEntries(req.team));
+        }
+
+        allow update: if canUpdatePlayer();
 
         allow delete: if isParentRoomMaster();
       }

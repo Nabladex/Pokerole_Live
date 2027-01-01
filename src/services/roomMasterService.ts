@@ -34,6 +34,7 @@ import {
   PLAYER_ACTIVE_BATTLE_ARENA_LOG_KINDS,
   PLAYER_ALLOWED_ARENA_APPEND_LOG_KINDS,
   PLAYER_IDLE_SAFE_ARENA_LOG_KINDS,
+  restrictToBattleSafePokemonFields,
   sanitizeAndClampPlayerArenaLogText,
 } from './roomHelpers/combatValidation';
 import {
@@ -7775,15 +7776,20 @@ export async function validateAndApplyRoomIntent(
         let resolvedSafePatch: Record<string, unknown> = {};
         let resolvedClearableKeys: ReadonlySet<string> =
           CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;
+        let resolvedIsOwned = false;
         await patchRoomPokemonTransaction(
           roomCode,
           refId,
-          (prev) =>
-            applyIntentPatchWithNullClears(
+          (prev) => {
+            const patched = applyIntentPatchWithNullClears(
               prev,
               resolvedSafePatch,
               resolvedClearableKeys,
-            ),
+            );
+            return resolvedIsOwned
+              ? patched
+              : restrictToBattleSafePokemonFields(prev, patched);
+          },
           patchId,
           withTxValidation((txRoomDoc) => {
             if (
@@ -7825,6 +7831,7 @@ export async function validateAndApplyRoomIntent(
             const { instanceId: _ignoredInstanceId, ...patchWithoutInstanceId } =
               safePatch as Record<string, unknown>;
             resolvedSafePatch = patchWithoutInstanceId;
+            resolvedIsOwned = isOwned;
             resolvedClearableKeys = isOwned
               ? CLEARABLE_POKEMON_KEYS
               : CLEARABLE_NON_OWNED_COMBAT_SAFE_POKEMON_KEYS;

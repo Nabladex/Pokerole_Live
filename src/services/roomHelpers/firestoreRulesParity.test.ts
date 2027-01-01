@@ -13,8 +13,13 @@ import {
 import {
   MAX_ROOM_PLAYER_ID_LENGTH,
   MAX_ROOM_PLAYER_IDS,
+  PLAYER_BOUNDS,
   createEmptyLiveBattle,
 } from './shared';
+import {
+  MAX_POKEMON_HP,
+  MAX_POKEMON_WILL,
+} from './numericGuards';
 import {
   estimateDataUrlBytes,
   sanitizeImageUrl,
@@ -453,5 +458,37 @@ describe('firestore.rules <-> client combat & map asset parity', () => {
     expect(afterOwnedBody).toContain('getAfter(');
     expect(afterOwnedBody).toContain("get('role', null) == 'player'");
     expect(afterOwnedBody).toContain("get('authUid', null) == request.auth.uid");
+  });
+
+  it('keeps validPlayerSchemaBounds active team vitals bounds and maxHp/maxWill rejection aligned with numericGuards', () => {
+    const schemaBoundsBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function validPlayerSchemaBounds(data)',
+    );
+    expect(schemaBoundsBody).toContain(`data.team.size() <= ${PLAYER_BOUNDS.team}`);
+
+    const canUpdateBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function canUpdatePlayer()',
+    );
+    expect(canUpdateBody).toContain('validPlayerTeamEntries(req.team)');
+
+    const teamEntriesBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function validPlayerTeamEntries(team)',
+    );
+    for (let i = 0; i < PLAYER_BOUNDS.team; i += 1) {
+      expect(teamEntriesBody).toContain(`validTeamPokemon(team[${i}])`);
+    }
+
+    const teamMonBody = extractFunctionBody(
+      firestoreRulesSource,
+      'function validTeamPokemon(mon)',
+    );
+    expect(teamMonBody).toContain("!mon.keys().hasAny(['maxHp', 'maxWill'])");
+    const halfHp = MAX_POKEMON_HP / 2;
+    const halfWill = MAX_POKEMON_WILL / 2;
+    expect(teamMonBody).toContain(`math.abs(mon.get('currentHp', 0) - ${halfHp}) <= ${halfHp}`);
+    expect(teamMonBody).toContain(`math.abs(mon.get('currentWill', 0) - ${halfWill}) <= ${halfWill}`);
   });
 });

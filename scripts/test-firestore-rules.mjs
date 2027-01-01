@@ -2708,5 +2708,115 @@ test('non-master can atomically append ONLY their own valid playerId to root pla
   );
 });
 
+test('validPlayerSchemaBounds rejects team entries with maxHp/maxWill or out-of-range vitals on create and update while allowing valid normalized 12-entry teams within expression limits', async () => {
+  const p1Db = testEnv.authenticatedContext(PLAYER1_UID).firestore();
+  const p1Ref = doc(p1Db, 'rooms', ROOM_CODE, 'players', 'player-1');
+
+  const validMon = (idx = 0) => ({
+    instanceId: `mon-${idx}`,
+    speciesId: 'bulbasaur',
+    nickname: `Bulba ${idx}`,
+    rank: 'champion',
+    currentHp: 43,
+    currentWill: 17,
+    vitaminHpBonus: 4,
+    vitaminWillBonus: 2,
+    dynamaxExtraHp: 12,
+    attributes: {
+      strength: 5,
+      dexterity: 5,
+      vitality: 10,
+      special: 5,
+      insight: 8,
+    },
+  });
+
+  // 1. Valid full 12-entry normalized team succeeds even alongside all optional player fields
+  await assertSucceeds(
+    updateDoc(p1Ref, {
+      team: Array.from({ length: 12 }, (_, i) => validMon(i)),
+      pcBox: [{ instanceId: 'box-1' }],
+      money: 1000,
+      inventory: { pozione: 5 },
+      openPotionUnits: { pozione: 2 },
+      megaCharges: 2,
+      pokedex: { seenSpeciesIds: ['bulbasaur'], caughtSpeciesIds: ['bulbasaur'] },
+      eggs: [{ id: 'egg-1' }],
+      ribbons: ['beauty-1'],
+      badges: 3,
+      badgeList: [{ id: 'b-1', name: 'Boulder' }],
+      trainerSheet: { age: 16 },
+      updatedAt: 9500,
+      lastPatchId: 'valid-full-team',
+    }),
+  );
+
+  // 2. Updates with maxHp/maxWill, out-of-range/non-numeric vitals, or non-map entries fail
+  const invalidTeamEntries = [
+    { ...validMon(), maxHp: 999 },
+    { ...validMon(), maxWill: 99 },
+    { ...validMon(), currentHp: -1 },
+    { ...validMon(), currentHp: 1000 },
+    { ...validMon(), currentHp: '43' },
+    { ...validMon(), currentHp: null },
+    { ...validMon(), currentWill: -1 },
+    { ...validMon(), currentWill: 100 },
+    { ...validMon(), currentWill: '17' },
+    { ...validMon(), currentWill: null },
+    'not-a-pokemon-map',
+  ];
+
+  for (let i = 0; i < invalidTeamEntries.length; i += 1) {
+    await assertFails(
+      updateDoc(p1Ref, {
+        team: [invalidTeamEntries[i]],
+        updatedAt: 9501 + i,
+      }),
+    );
+  }
+
+  // 3. Invalid entry at the 12th slot (index 11) is also rejected
+  const validPrefix = Array.from({ length: 11 }, (_, i) => validMon(i));
+  await assertFails(
+    updateDoc(p1Ref, {
+      team: [...validPrefix, { ...validMon(11), maxHp: 50 }],
+      updatedAt: 9600,
+    }),
+  );
+  await assertFails(
+    updateDoc(p1Ref, {
+      team: [...validPrefix, { ...validMon(11), currentHp: 1000 }],
+      updatedAt: 9601,
+    }),
+  );
+
+  // 4. Player create with tampered team entry is rejected, while valid team create succeeds
+  const newUid = 'uid-player-vitals-create';
+  const newPlayerId = `plr_${newUid}`;
+  const newDb = testEnv.authenticatedContext(newUid).firestore();
+  const newPlayerRef = doc(newDb, 'rooms', ROOM_CODE, 'players', newPlayerId);
+
+  await assertFails(
+    setDoc(newPlayerRef, {
+      ...buildPlayerDoc(newPlayerId, newUid, 'TamperJoiner'),
+      team: [{ ...validMon(), maxHp: 9999 }],
+    }),
+  );
+  await assertFails(
+    setDoc(newPlayerRef, {
+      ...buildPlayerDoc(newPlayerId, newUid, 'TamperHpJoiner'),
+      team: [{ ...validMon(), currentHp: 1000 }],
+    }),
+  );
+
+  await assertSucceeds(
+    setDoc(newPlayerRef, {
+      ...buildPlayerDoc(newPlayerId, newUid, 'ValidJoiner'),
+      team: [validMon()],
+    }),
+  );
+});
+
+
 
 
