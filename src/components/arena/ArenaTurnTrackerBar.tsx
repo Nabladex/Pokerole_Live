@@ -18,13 +18,13 @@ import {
   normalizeTrainer,
 } from '../../engine';
 import {
-  getItalianFallbackLangProps,
   getLocalizedMoveName,
   useI18n,
 } from '../../i18n';
 import { D6SuccessIcon } from '../icons';
 import { AccessibleIconBadge } from '../icons/CorebookSymbols';
 import { PokemonSprite } from '../PokemonSprite';
+import { formatLocalizedTurnBanner } from './arenaTurnTrackerI18n';
 import type { ArenaTurnTrackerBarCtx } from './masterUiTypes';
 
 export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
@@ -91,7 +91,6 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
   } = ctx;
 
   const { lang, t } = useI18n();
-  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
 
   const [editingInitRefId, setEditingInitRefId] = useState<string | null>(null);
   const [editingInitDraft, setEditingInitDraft] = useState<{
@@ -153,6 +152,43 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
     ? resolveMasterOwnerLabel(nextTurnEntry.ownerId, nextTurnEntry.refId)
     : null;
 
+  const activeBlockingStatusLabel = (() => {
+    if (
+      !activeTurnTracker.active ||
+      !activeTurnEntry ||
+      activeTurnEntry.entityKind === 'trainer'
+    ) {
+      return null;
+    }
+    const activePkmn = resolveCombatantByRef(activeTurnEntry.refId);
+    const isFlinched = Boolean(activePkmn?.flinched);
+    const isRecharging =
+      (activeTurnEntry.refId === attackerRefId &&
+        Boolean(activeBattlefield.attackerMustRecharge)) ||
+      (activeTurnEntry.refId === defenderRefId &&
+        Boolean(activeBattlefield.defenderMustRecharge));
+    if (!isFlinched && !isRecharging) return null;
+    return [
+      isFlinched ? t('masterArena.blocking.flinched') : null,
+      isRecharging ? t('masterArena.blocking.recharging') : null,
+    ]
+      .filter(Boolean)
+      .join(t('masterArena.blocking.joinAnd'));
+  })();
+
+  const localizedTurnBanner = formatLocalizedTurnBanner({
+    banner: masterTurnBanner,
+    round: activeTurnTracker.round || activeArena.round,
+    isLive,
+    isMaster: true,
+    blockingStatusLabel: activeBlockingStatusLabel,
+    fallbackAttackerName: attacker?.nickname ?? null,
+    fallbackMove: selectedMove ?? null,
+    movesMap: data.movesMap,
+    lang,
+    t,
+  });
+
   return (
     <>
       {/* Regia Turno & Ordine di Iniziativa unificati */}
@@ -208,21 +244,15 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
                 )}
               </div>
 
-              <div
-                {...italianFallbackLangProps}
-                className="font-display text-sm font-extrabold text-[var(--pr-text)]"
-              >
-                {masterTurnBanner.headlineIt}
+              <div className="font-display text-sm font-extrabold text-[var(--pr-text)]">
+                {localizedTurnBanner.headline}
               </div>
 
-              {(masterTurnBanner.subtextIt || activeTurnTracker.active) && (
+              {(localizedTurnBanner.subtext || activeTurnTracker.active) && (
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--pr-text-muted)]">
-                  {masterTurnBanner.subtextIt && (
-                    <span
-                      {...italianFallbackLangProps}
-                      className="hidden sm:inline"
-                    >
-                      {masterTurnBanner.subtextIt}
+                  {localizedTurnBanner.subtext && (
+                    <span className="hidden sm:inline">
+                      {localizedTurnBanner.subtext}
                     </span>
                   )}
                   {activeTurnTracker.active && (
@@ -716,7 +746,7 @@ export const ArenaTurnTrackerBar = memo(function ArenaTurnTrackerBar({
             role="status"
             className="flex items-center justify-between gap-2 rounded-xl border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5 text-xs text-[var(--pr-accent-gold-text)]"
           >
-            <span {...italianFallbackLangProps}>{switchLimitWarning}</span>
+            <span>{switchLimitWarning}</span>
             <button
               type="button"
               onClick={() => setSwitchLimitWarning(null)}

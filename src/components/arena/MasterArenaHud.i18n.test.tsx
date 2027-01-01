@@ -448,11 +448,22 @@ function makeTurnTrackerCtx(
     selectedMove: thunderboltMove,
     resolveHitBusy: false,
     masterTurnBanner: {
-      tone: 'action',
+      phase: 'active_turn',
+      tone: 'action_you',
+      actionRequiredByMe: true,
+      masterCanOverride: false,
       headlineIt: 'Turno di Pikachu — scegli mossa',
       subtextIt: 'Azione 1 disponibile nel Round 2.',
-      badgeLabel: 'R2',
-      ctaKind: 'end_turn',
+      actorRefId: 'atk-1',
+      actorName: 'Pikachu',
+      ownerLabel: 'Ash',
+      actionsUsed: 1,
+      maxActions: 5,
+      actionPenaltyDice: 1,
+      nextActionRequiredSuccesses: 2,
+      needsAttackerSync: false,
+      isMyControlledActor: true,
+      primaryReactionPromptId: null,
     },
     masterBannerTone: {
       container: 'border-amber-500 bg-amber-950/30 text-amber-200',
@@ -684,9 +695,12 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
   });
 
   describe('ArenaTurnTrackerBar', () => {
-    it('renders EN turn tracker labels, localized charging/out-of-range moves, and lang="it" on dynamic Italian engine strings', () => {
+    it('renders EN turn tracker labels, localized banner, and localized charging/out-of-range moves without lang="it"', () => {
       setLanguage('en');
-      const ctx = makeTurnTrackerCtx();
+      const ctx = makeTurnTrackerCtx({
+        switchLimitWarning:
+          '⚠️ Switch #3 this Round for Pikachu (exceeds 2 free switches per Round — non-blocking note).',
+      });
       const html = renderToStaticMarkup(
         createElement(ArenaTurnTrackerBar, { ctx }),
       );
@@ -697,9 +711,11 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
       expect(html).toContain('Turn tools');
       expect(html).toContain('Solar Beam');
       expect(html).toContain('Dig');
-      expect(html).toContain('lang="it"');
-      expect(html).toContain('Turno di Pikachu — scegli mossa');
-      expect(html).toContain('Limite cambi raggiunto per questo round.');
+      expect(html).toContain("It&#x27;s Pikachu&#x27;s turn (Round 2)");
+      expect(html).toContain('Actions used: 1/5');
+      expect(html).toContain('Action diff. 2 successes');
+      expect(html).not.toContain('Turno di Pikachu — scegli mossa');
+      expect(html).not.toContain('lang="it"');
     });
 
     it('renders IT turn tracker labels and Italian move names without lang="it" attributes', () => {
@@ -720,7 +736,7 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
   });
 
   describe('ArenaReactionsAndPivot', () => {
-    it('renders EN parallel reactions, localized pivot move name, and lang="it" on dynamic Italian engine strings', () => {
+    it('renders EN parallel reactions, localized pivot move name, reaction outcome, and Baton Pass notes without lang="it"', () => {
       setLanguage('en');
       const ctx = makeReactionsCtx();
       const html = renderToStaticMarkup(
@@ -734,9 +750,11 @@ describe('Master Arena HUD, Turn Tracker & Reactions/Pivot i18n', () => {
       expect(html).toContain('Take Hit');
       expect(html).toContain('Pending Pivot Switch (Volt Switch) — Pikachu');
       expect(html).toContain('Baton Pass');
-      expect(html).toContain('lang="it"');
-      expect(html).toContain('Scontro perso per 1 successo');
-      expect(html).toContain('Trasferisce +1 Forza e Sostituto');
+      expect(html).toContain('Clash failed');
+      expect(html).toContain('Transferred stat boosts (Strength +1)');
+      expect(html).not.toContain('Scontro perso per 1 successo');
+      expect(html).not.toContain('Trasferisce +1 Forza e Sostituto');
+      expect(html).not.toContain('lang="it"');
     });
 
     it('renders IT reaction & pivot labels without lang="it" attributes', () => {

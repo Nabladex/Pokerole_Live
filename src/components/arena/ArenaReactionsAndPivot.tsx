@@ -8,7 +8,6 @@ import {
   canUserRespondToPendingReaction,
 } from '../../engine';
 import {
-  getItalianFallbackLangProps,
   getLocalizedMoveName,
   useI18n,
 } from '../../i18n';
@@ -17,6 +16,12 @@ import type {
   PendingReactionPrompt,
   PokemonType,
 } from '../../types';
+import {
+  formatBatonPassNotes,
+  formatDisobedienceReason,
+  formatLocalizedReactionOutcome,
+  formatPriorityReactionTooltip,
+} from './arenaLogI18n';
 import type { ArenaReactionsAndPivotCtx } from './masterUiTypes';
 
 export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
@@ -63,7 +68,6 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
   } = ctx;
 
   const { lang, t } = useI18n();
-  const italianFallbackLangProps = getItalianFallbackLangProps(lang);
 
   const resolvePromptMoveName = (
     moveId: string,
@@ -100,74 +104,8 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           const pendingCount = totalCount - resolvedCount;
           const firstPrompt = activePendingReactions[0];
 
-          const renderReactionOutcome = (r: PendingReactionPrompt) => {
-            if (r.status === 'pending') {
-              return t('masterArena.reactions.outcomePending');
-            }
-            if (r.reactionChoice === 'clash') {
-              if (r.reactionSummary) {
-                return (
-                  <>
-                    ⚔️{' '}
-                    <span {...italianFallbackLangProps}>
-                      {r.reactionSummary}
-                    </span>
-                  </>
-                );
-              }
-              return `⚔️ ${
-                r.reactionNegatedHit
-                  ? t('masterArena.reactions.outcomeClashSuccess')
-                  : t('masterArena.reactions.outcomeClashFail')
-              }`;
-            }
-            if (
-              r.reactionChoice === 'shield' ||
-              (r.reactionDamageReduction ?? 0) > 0
-            ) {
-              return t('masterArena.reactions.outcomeShield', {
-                reduction: r.reactionDamageReduction ?? 3,
-              });
-            }
-            if (r.reactionChoice === 'reaction_move') {
-              if (r.reactionSummary) {
-                return (
-                  <>
-                    ⚡{' '}
-                    <span {...italianFallbackLangProps}>
-                      {r.reactionSummary}
-                    </span>
-                  </>
-                );
-              }
-              return `⚡ ${t('masterArena.reactions.outcomeReactionMove')}`;
-            }
-            if (r.reactionChoice === 'dodge' || r.reactionNegatedHit) {
-              if (r.reactionNegatedHit) {
-                return t('masterArena.reactions.outcomeDodged');
-              }
-              if (r.reactionSummary) {
-                return (
-                  <>
-                    💨{' '}
-                    <span {...italianFallbackLangProps}>
-                      {r.reactionSummary}
-                    </span>
-                  </>
-                );
-              }
-              return `💨 ${t('masterArena.reactions.outcomeDodgeFail')}`;
-            }
-            if (r.reactionSummary) {
-              return (
-                <>
-                  💥{' '}
-                  <span {...italianFallbackLangProps}>{r.reactionSummary}</span>
-                </>
-              );
-            }
-            return `💥 ${t('masterArena.reactions.outcomeTakeHit')}`;
-          };
+          const renderReactionOutcome = (r: PendingReactionPrompt) =>
+            formatLocalizedReactionOutcome(r, lang, t);
 
           return (
             <section
@@ -364,7 +302,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                           prCheck.targetImmune || isPromptDefenderFlinched,
                         );
                         const tooltipParts = [
-                          prCheck.reasonIt,
+                          formatPriorityReactionTooltip(prCheck, t),
                           isPromptDefenderFlinched
                             ? `${t('masterArena.blocking.flinched')} (${t('masterArena.reactions.masterOverrideSummary')})`
                             : undefined,
@@ -625,7 +563,7 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                   <button
                     key={`pending-rm-${rm.id}`}
                     type="button"
-                    title={pr.reasonIt}
+                    title={formatPriorityReactionTooltip(pr, t)}
                     onClick={() => handleUseDefenderReactionMove(rm)}
                     className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
                       pr.targetImmune
@@ -738,6 +676,13 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
           const pivotMoveLabel = resolvePivotMoveName(
             pendingPivotSwitch.moveNameIt,
           );
+          const batonPassNotes = pendingPivotSwitch.isBatonPass
+            ? formatBatonPassNotes(
+                pendingPivotSwitch.batonPassPayload,
+                lang,
+                t,
+              )
+            : [];
           return (
             <section
               aria-label={t('masterArena.reactions.pivotAria')}
@@ -761,16 +706,10 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
                   {t('masterArena.reactions.pivotInstructionsBase', {
                     action: pendingPivotSwitch.savedActionNumber,
                   })}
-                  {pendingPivotSwitch.isBatonPass &&
-                  pendingPivotSwitch.batonPassPayload?.summaryNotesIt.length ? (
+                  {pendingPivotSwitch.isBatonPass && batonPassNotes.length > 0 ? (
                     <>
                       {' — '}
-                      <span {...italianFallbackLangProps}>
-                        {pendingPivotSwitch.batonPassPayload.summaryNotesIt.join(
-                          '; ',
-                        )}
-                      </span>
-                      .
+                      <span>{batonPassNotes.join('; ')}</span>.
                     </>
                   ) : pendingPivotSwitch.passesStatBoosts ? (
                     ` ${t('masterArena.reactions.pivotInstructionsStatBoosts')}`
@@ -943,8 +882,8 @@ export const ArenaReactionsAndPivot = memo(function ArenaReactionsAndPivot({
             <span className="font-bold">
               {t('masterArena.reactions.disobedienceHeading')}
             </span>{' '}
-            <span {...italianFallbackLangProps}>
-              {combatDisobedienceInfo.reasonIt}
+            <span>
+              {formatDisobedienceReason(combatDisobedienceInfo, t)}
             </span>{' '}
             {t('masterArena.reactions.disobedienceDifficulty', {
               difficulty: combatDisobedienceInfo.difficulty,
