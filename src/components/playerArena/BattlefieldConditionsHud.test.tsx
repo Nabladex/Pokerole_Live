@@ -74,6 +74,7 @@ import { PlayerArenaView } from '../PlayerArenaView';
 import {
   PlayerBattlefieldConditionBar,
   PlayerBattlefieldConditionsSheet,
+  syncBattlefieldConditionsSheetCloseState,
 } from './PlayerBattlefieldConditionsSheet';
 import type { PlayerArenaViewProps } from './types';
 
@@ -642,5 +643,82 @@ describe('Unified Player Arena battlefield condition bar & read-only sheet', () 
     expect(legacyBarHtml).toContain('Weather: Sunny');
     expect(legacyBarHtml).toContain('Terrain: Grassy Terrain');
     expect(legacyBarHtml).toContain('Screens: 1');
+  });
+
+  it('syncs close state when active conditions clear so later conditions do not reopen the sheet', () => {
+    setLanguage('en');
+    const emptyBf = createEmptyBattlefield();
+    let isOpen = true;
+    const onClose = vi.fn(() => {
+      isOpen = false;
+    });
+
+    // 1. Active weather with open=true renders the sheet and does not close it
+    const activeHtml = renderToStaticMarkup(
+      <PlayerBattlefieldConditionsSheet
+        battlefield={emptyBf}
+        activeWeather="rain"
+        trickRoomActive={false}
+        open={isOpen}
+        onClose={onClose}
+      />,
+    );
+    expect(activeHtml).toContain('Active Battlefield Conditions');
+    expect(activeHtml).toContain('Rain');
+    expect(syncBattlefieldConditionsSheetCloseState(isOpen, true, onClose)).toBe(
+      false,
+    );
+    expect(onClose).not.toHaveBeenCalled();
+    expect(isOpen).toBe(true);
+
+    // 2. Conditions clear while open=true -> notifies onClose and resets parent state
+    expect(
+      syncBattlefieldConditionsSheetCloseState(isOpen, false, onClose),
+    ).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(isOpen).toBe(false);
+
+    const clearedHtml = renderToStaticMarkup(
+      <PlayerBattlefieldConditionsSheet
+        battlefield={emptyBf}
+        activeWeather="none"
+        trickRoomActive={false}
+        open={isOpen}
+        onClose={onClose}
+      />,
+    );
+    expect(clearedHtml).toBe('');
+
+    // 3. A new condition arrives later -> sheet stays closed without user input
+    expect(syncBattlefieldConditionsSheetCloseState(isOpen, true, onClose)).toBe(
+      false,
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    const nextConditionHtml = renderToStaticMarkup(
+      <PlayerBattlefieldConditionsSheet
+        battlefield={emptyBf}
+        activeWeather="sandstorm"
+        trickRoomActive={false}
+        open={isOpen}
+        onClose={onClose}
+      />,
+    );
+    expect(nextConditionHtml).toBe('');
+  });
+
+  it('handles edge cases for manual close with active conditions and initial stale open with no conditions', () => {
+    const manualClose = vi.fn();
+    // Manual close while conditions remain active should not trigger duplicate onClose
+    expect(
+      syncBattlefieldConditionsSheetCloseState(false, true, manualClose),
+    ).toBe(false);
+    expect(manualClose).not.toHaveBeenCalled();
+
+    // Mounting/rendering with open=true while no conditions exist clears stale state once
+    const staleOpenClose = vi.fn();
+    expect(
+      syncBattlefieldConditionsSheetCloseState(true, false, staleOpenClose),
+    ).toBe(true);
+    expect(staleOpenClose).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { History } from 'lucide-react';
 import {
   getGigamaxFormsForSpecies,
@@ -503,7 +503,10 @@ export function BattlefieldFieldSection({
     p.trickRoomActive ?? p.battlefield.trickRoomActive,
   );
   const openConditionsSheet = () => setConditionsSheetOpen(true);
-  const closeConditionsSheet = () => setConditionsSheetOpen(false);
+  const closeConditionsSheet = useCallback(
+    () => setConditionsSheetOpen(false),
+    [],
+  );
 
   return (
     <>
