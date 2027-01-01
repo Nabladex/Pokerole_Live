@@ -5,6 +5,7 @@ import {
 } from '../components/icons/iconTypes';
 import { HOTSPOT_KIND_META } from '../components/map/hotspotMeta';
 import { CONTEST_CATEGORIES_META } from '../engine/contests';
+import { RANK_CONFIGS } from '../engine/rankConfigs';
 
 const fsSpecifier: string = 'node:fs';
 const fsModule = (await import(/* @vite-ignore */ fsSpecifier)) as {
@@ -1410,6 +1411,37 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
             expect(
               chipRatio,
               `${themeName} contest ${meta.labelIt} (${expectedHex}) on tinted chip over ${chipSurface} (${tintedBg}) = ${chipRatio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+      });
+
+      it('meets WCAG 2.2 SC 1.4.11 (>= 3.0:1) and AA (>= 4.5:1) for all eight RANK_CONFIGS icon tokens on surfaces and tinted badges', () => {
+        const ranks = Object.values(RANK_CONFIGS);
+        expect(ranks).toHaveLength(8);
+
+        for (const cfg of ranks) {
+          const cssVarName = `--pr-rank-${cfg.id}-icon`;
+          const cssValue = tokens[cssVarName];
+          const expectedHex = themeName === 'light' ? cfg.iconColorLight : cfg.iconColorDark;
+          expect(cfg.iconColorVar).toBe(`var(${cssVarName})`);
+          expect(cssValue, `Missing ${cssVarName} in ${themeName}`).toBe(expectedHex);
+
+          for (const surfaceToken of SURFACES) {
+            const bg = tokens[surfaceToken];
+            const ratio = contrastRatio(expectedHex, bg);
+            expect(
+              ratio,
+              `${themeName} rank ${cfg.id} (${expectedHex}) on ${surfaceToken} (${bg}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(4.5);
+          }
+
+          for (const badgeSurface of ['--pr-surface', '--pr-surface-inset'] as const) {
+            const tintedBg = blendHexOverBg(cfg.color, tokens[badgeSurface], 0.16);
+            const badgeRatio = contrastRatio(expectedHex, tintedBg);
+            expect(
+              badgeRatio,
+              `${themeName} rank ${cfg.id} (${expectedHex}) on 16% tinted badge over ${badgeSurface} (${tintedBg}) = ${badgeRatio.toFixed(2)}:1`,
             ).toBeGreaterThanOrEqual(4.5);
           }
         }

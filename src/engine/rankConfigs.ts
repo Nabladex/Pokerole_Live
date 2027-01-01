@@ -17,6 +17,9 @@ export interface RankConfig {
   flatStatBonus: number;
   attributeLimitBonus: number;
   color: string;
+  iconColorLight: string;
+  iconColorDark: string;
+  iconColorVar: string;
 }
 
 export const RANK_ORDER: readonly RankId[] = [
@@ -48,6 +51,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#cbd5e1',
+    iconColorLight: '#475569',
+    iconColorDark: '#cbd5e1',
+    iconColorVar: 'var(--pr-rank-starter-icon)',
   },
   rookie: {
     id: 'rookie',
@@ -66,6 +72,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#ef4444',
+    iconColorLight: '#991b1b',
+    iconColorDark: '#fca5a5',
+    iconColorVar: 'var(--pr-rank-rookie-icon)',
   },
   standard: {
     id: 'standard',
@@ -84,6 +93,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#3b82f6',
+    iconColorLight: '#1e40af',
+    iconColorDark: '#93c5fd',
+    iconColorVar: 'var(--pr-rank-standard-icon)',
   },
   advanced: {
     id: 'advanced',
@@ -102,6 +114,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#eab308',
+    iconColorLight: '#785000',
+    iconColorDark: '#fde047',
+    iconColorVar: 'var(--pr-rank-advanced-icon)',
   },
   expert: {
     id: 'expert',
@@ -120,6 +135,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#22c55e',
+    iconColorLight: '#145c30',
+    iconColorDark: '#4ade80',
+    iconColorVar: 'var(--pr-rank-expert-icon)',
   },
   ace: {
     id: 'ace',
@@ -138,6 +156,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 0,
     attributeLimitBonus: 0,
     color: '#f97316',
+    iconColorLight: '#8a2c0c',
+    iconColorDark: '#fdba74',
+    iconColorVar: 'var(--pr-rank-ace-icon)',
   },
   master: {
     id: 'master',
@@ -156,6 +177,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 3,
     attributeLimitBonus: 0,
     color: '#c084fc',
+    iconColorLight: '#6b21a8',
+    iconColorDark: '#d8b4fe',
+    iconColorVar: 'var(--pr-rank-master-icon)',
   },
   champion: {
     id: 'champion',
@@ -174,6 +198,9 @@ export const RANK_CONFIGS: Record<RankId, RankConfig> = {
     flatStatBonus: 3,
     attributeLimitBonus: 2,
     color: '#f59e0b',
+    iconColorLight: '#7c4408',
+    iconColorDark: '#fcd34d',
+    iconColorVar: 'var(--pr-rank-champion-icon)',
   },
 };
 

@@ -40,7 +40,7 @@ export function RankBadge({
           aria-hidden="true"
           className="inline-flex shrink-0 items-center justify-center"
           style={{
-            color: `color-mix(in oklab, ${cfg.color} 88%, var(--pr-text))`,
+            color: cfg.iconColorVar,
           }}
         >
           <RankIcon rank={cfg.id} size={iconSize} className="shrink-0" />

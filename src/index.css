@@ -81,6 +81,16 @@
   --pr-contest-clever-text: #166534;
   --pr-contest-tough-text: #991b1b;
 
+  /* Theme-Aware Rank Emblem Icon Tokens (WCAG 2.2 AA+ on light surfaces & tinted badges) */
+  --pr-rank-starter-icon: #475569;
+  --pr-rank-rookie-icon: #991b1b;
+  --pr-rank-standard-icon: #1e40af;
+  --pr-rank-advanced-icon: #785000;
+  --pr-rank-expert-icon: #145c30;
+  --pr-rank-ace-icon: #8a2c0c;
+  --pr-rank-master-icon: #6b21a8;
+  --pr-rank-champion-icon: #7c4408;
+
   /* Move Categories */
   --pr-cat-physical: #d93620;
   --pr-cat-special: #43669e;
@@ -247,6 +257,16 @@
   --pr-contest-cute-text: #f9a8d4;
   --pr-contest-clever-text: #86efac;
   --pr-contest-tough-text: #fca5a5;
+
+  /* Theme-Aware Rank Emblem Icon Tokens (WCAG 2.2 AA+ on dark surfaces & tinted badges) */
+  --pr-rank-starter-icon: #cbd5e1;
+  --pr-rank-rookie-icon: #fca5a5;
+  --pr-rank-standard-icon: #93c5fd;
+  --pr-rank-advanced-icon: #fde047;
+  --pr-rank-expert-icon: #4ade80;
+  --pr-rank-ace-icon: #fdba74;
+  --pr-rank-master-icon: #d8b4fe;
+  --pr-rank-champion-icon: #fcd34d;
 
   /* Move Categories (WCAG 2.2 AA+ on all dark surfaces & under dark ink) */
   --pr-cat-physical: #ff8475;
