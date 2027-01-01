@@ -41,6 +41,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
     nextRankConfig,
     nextRankId,
     normalizedTrainer,
+    rankUpBusy = false,
     selectedEvolutionReadiness,
     selectedVitaminsUsed,
     setMasterRankCeilingOverride,
@@ -298,6 +299,7 @@ export function EditorProgressionSection({ ctx, data, selectedPokemon, selectedS
                         type="button"
                         onClick={handleRankUp}
                         disabled={
+                          rankUpBusy ||
                           (spendTpOnRankUp &&
                             selectedPokemon.trainingPoints <
                               nextRankConfig.rankUpTpCost) ||

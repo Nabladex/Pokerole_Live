@@ -60,6 +60,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
     pcBoxBusy,
     progressionNotice,
     rankUpBanner,
+    rankUpBusy = false,
     roomPlayerId,
     selectedEvolutionReadiness,
     selectedPokemon,
@@ -347,6 +348,7 @@ export function PokemonEditorPanel({ ctx, data }: PokemonEditorPanelProps) {
                     type="button"
                     onClick={handleRankUp}
                     disabled={
+                      rankUpBusy ||
                       (spendTpOnRankUp &&
                         selectedPokemon.trainingPoints < nextRankConfig.rankUpTpCost) ||
                       (wouldExceedTrainerRank && !effectiveMasterRankCeilingOverride)

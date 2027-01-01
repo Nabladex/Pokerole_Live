@@ -370,7 +370,14 @@ export function useTeamTabController(data: GameData) {
   const [eggTotalDays, setEggTotalDays] = useState<number>(5);
   const [eggTotalDaysDraft, setEggTotalDaysDraft] = useState<string>('5');
   const [eggNotes, setEggNotes] = useState<string>('');
+  const [createPokemonBusy, setCreatePokemonBusy] = useState<boolean>(false);
+  const createPokemonBusyRef = useRef<boolean>(false);
   const [eggBusy, setEggBusy] = useState<boolean>(false);
+  const eggBusyRef = useRef<boolean>(false);
+  const [rankUpBusy, setRankUpBusy] = useState<boolean>(false);
+  const rankUpBusyRef = useRef<boolean>(false);
+  const [overcomeLimitsBusy, setOvercomeLimitsBusy] = useState<boolean>(false);
+  const overcomeLimitsBusyRef = useRef<boolean>(false);
   const [eggNoticeState, setEggNoticeState] = useState<{
     scope: string;
     ok: boolean;
@@ -698,27 +705,35 @@ export function useTeamTabController(data: GameData) {
 
   const handleCreatePokemon = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (createPokemonBusyRef.current) return;
     if (isPokedexAddLocked) return;
     const coreSp = data.speciesMap[newSpeciesId];
     if (!coreSp) return;
-    let sp = coreSp;
+    createPokemonBusyRef.current = true;
+    setCreatePokemonBusy(true);
     try {
-      const details = await ensureSpeciesDetails([coreSp.id]);
-      sp = resolveSpeciesWithDetails(coreSp, details);
-    } catch {
-      // Fall back to already-loaded core data if details fetch fails
-    }
-    const created = createPokemonFromSpecies(sp, newRank, data.movesMap, {
-      nickname: newNickname,
-      abilityId: newAbilityId,
-      defenseMode: activeDefenseMode,
-    });
-    const res = addPokemonToTeam(created);
-    if (!res.ok) {
-      setStatusFeedback(res.reason ?? t('team.controller.teamFull'));
-    } else {
-      setRankUpBanner(null);
-      setAddModalOpen(false);
+      let sp = coreSp;
+      try {
+        const details = await ensureSpeciesDetails([coreSp.id]);
+        sp = resolveSpeciesWithDetails(coreSp, details);
+      } catch {
+        // Fall back to already-loaded core data if details fetch fails
+      }
+      const created = createPokemonFromSpecies(sp, newRank, data.movesMap, {
+        nickname: newNickname,
+        abilityId: newAbilityId,
+        defenseMode: activeDefenseMode,
+      });
+      const res = addPokemonToTeam(created);
+      if (!res.ok) {
+        setStatusFeedback(res.reason ?? t('team.controller.teamFull'));
+      } else {
+        setRankUpBanner(null);
+        setAddModalOpen(false);
+      }
+    } finally {
+      createPokemonBusyRef.current = false;
+      setCreatePokemonBusy(false);
     }
   };
 
@@ -803,7 +818,7 @@ export function useTeamTabController(data: GameData) {
 
   const handleAddEgg = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (eggBusy) return;
+    if (eggBusyRef.current || eggBusy) return;
     if (isPokedexAddLocked) {
       setEggNotice({
         ok: false,
@@ -888,7 +903,7 @@ export function useTeamTabController(data: GameData) {
   };
 
   const handleAdjustEggDays = async (eggId: string, delta: number) => {
-    if (eggBusy) return;
+    if (eggBusyRef.current || eggBusy) return;
     if (isLiveNonMaster) {
       setEggNotice({
         ok: false,
@@ -976,7 +991,7 @@ export function useTeamTabController(data: GameData) {
   };
 
   const handleRemoveEgg = async (egg: PokemonEgg) => {
-    if (eggBusy) return;
+    if (eggBusyRef.current || eggBusy) return;
     if (isLive) {
       if (!roomPlayerId) return;
       setEggBusy(true);
@@ -1011,7 +1026,7 @@ export function useTeamTabController(data: GameData) {
     egg: PokemonEgg,
     species: PokemonSpecies,
   ) => {
-    if (eggBusy) return;
+    if (eggBusyRef.current || eggBusy) return;
     if (isLiveNonMaster) {
       if (egg.daysRemaining > 0) {
         setEggNotice({
@@ -1035,22 +1050,24 @@ export function useTeamTabController(data: GameData) {
         return;
       }
     }
-    let hydratedSpecies = species;
+    if (isLive && !roomPlayerId) return;
+    eggBusyRef.current = true;
+    setEggBusy(true);
     try {
-      const details = await ensureSpeciesDetails([species.id]);
-      hydratedSpecies = resolveSpeciesWithDetails(species, details);
-    } catch {
-      // Fall back to core data if details fetch fails
-    }
-    const localizedHatchedSpeciesName = getLocalizedSpeciesName(
-      hydratedSpecies,
-      lang,
-      enOverlay,
-    );
-    if (isLive) {
-      if (!roomPlayerId) return;
-      setEggBusy(true);
+      let hydratedSpecies = species;
       try {
+        const details = await ensureSpeciesDetails([species.id]);
+        hydratedSpecies = resolveSpeciesWithDetails(species, details);
+      } catch {
+        // Fall back to core data if details fetch fails
+      }
+      const localizedHatchedSpeciesName = getLocalizedSpeciesName(
+        hydratedSpecies,
+        lang,
+        enOverlay,
+      );
+      if (isLive) {
+        if (!roomPlayerId) return;
         const res = await hatchRoomEgg(
           roomPlayerId,
           egg.id,
@@ -1075,34 +1092,36 @@ export function useTeamTabController(data: GameData) {
             text: res.reason ?? t('team.controller.eggHatchFailed'),
           });
         }
-      } finally {
-        setEggBusy(false);
-      }
-    } else {
-      const res = hatchLocalEgg(egg.id, hydratedSpecies, data.movesMap);
-      if (res.ok) {
-        const destLabel =
-          res.destination === 'sent_to_pc'
-            ? t('team.controller.eggDestPcBox')
-            : t('team.controller.eggDestTeam');
-        const msg = t('team.controller.eggHatched', {
-          label: egg.label,
-          species: localizedHatchedSpeciesName,
-          destination: destLabel,
-        });
-        setEggNotice({ ok: true, text: msg });
-        setHatchingEggId(null);
-        appendCombatLog('info', msg);
       } else {
-        setEggNotice({
-          ok: false,
-          text: res.reason ?? t('team.controller.eggHatchFailed'),
-        });
+        const res = hatchLocalEgg(egg.id, hydratedSpecies, data.movesMap);
+        if (res.ok) {
+          const destLabel =
+            res.destination === 'sent_to_pc'
+              ? t('team.controller.eggDestPcBox')
+              : t('team.controller.eggDestTeam');
+          const msg = t('team.controller.eggHatched', {
+            label: egg.label,
+            species: localizedHatchedSpeciesName,
+            destination: destLabel,
+          });
+          setEggNotice({ ok: true, text: msg });
+          setHatchingEggId(null);
+          appendCombatLog('info', msg);
+        } else {
+          setEggNotice({
+            ok: false,
+            text: res.reason ?? t('team.controller.eggHatchFailed'),
+          });
+        }
       }
+    } finally {
+      eggBusyRef.current = false;
+      setEggBusy(false);
     }
   };
 
   const handleStartHatchEgg = (egg: PokemonEgg) => {
+    if (eggBusyRef.current || eggBusy) return;
     if (isLiveNonMaster && egg.daysRemaining > 0) {
       setEggNotice({
         ok: false,
@@ -1243,42 +1262,71 @@ export function useTeamTabController(data: GameData) {
   };
 
   const handleRankUp = async () => {
+    if (rankUpBusyRef.current) return;
     if (!selectedPokemon || !selectedSpecies) return;
+    const targetInstanceId = selectedPokemon.instanceId;
+    const targetSpeciesId = selectedPokemon.speciesId;
     const nextRank = getNextRank(selectedPokemon.rank);
     if (!nextRank) return;
     const tpCost = (RANK_CONFIGS[nextRank] ?? RANK_CONFIGS.starter).rankUpTpCost;
     if (spendTpOnRankUp && selectedPokemon.trainingPoints < tpCost) return;
 
-    let activeSpecies = selectedSpecies;
+    rankUpBusyRef.current = true;
+    setRankUpBusy(true);
     try {
-      const details = await ensureSpeciesDetails([selectedPokemon.speciesId]);
-      activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
-    } catch {
-      // Fall back to core species if details fetch fails
-    }
+      let activeSpecies = selectedSpecies;
+      try {
+        const details = await ensureSpeciesDetails([targetSpeciesId]);
+        activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
+      } catch {
+        // Fall back to core species if details fetch fails
+      }
 
-    const result = rankUpPokemon(
-      selectedPokemon,
-      activeSpecies,
-      activeDefenseMode,
-      {
-        spendTp: spendTpOnRankUp,
-        trainerRank: trainer.rank,
-        allowMasterOverride: effectiveMasterRankCeilingOverride,
-      },
-    );
-    if (result.ok === false) {
-      const fallbackMessage = t('team.controller.rankUpBlockedByTrainer', {
-        rank: getLocalizedRankLabel(trainer.rank ?? 'starter', lang),
-      });
-      setProgressionNotice(
-        lang === 'en' ? fallbackMessage : (result.errorIt ?? fallbackMessage),
+      const latestState = useGameStore.getState();
+      const latestPokemon = latestState.team.find(
+        (p) => p.instanceId === targetInstanceId,
       );
-      return;
+      if (!latestPokemon || latestPokemon.speciesId !== targetSpeciesId) {
+        return;
+      }
+      const latestNextRank = getNextRank(latestPokemon.rank);
+      if (!latestNextRank) return;
+      const latestTpCost = (
+        RANK_CONFIGS[latestNextRank] ?? RANK_CONFIGS.starter
+      ).rankUpTpCost;
+      if (spendTpOnRankUp && latestPokemon.trainingPoints < latestTpCost) {
+        return;
+      }
+      const latestTrainer = latestState.trainer;
+      const latestDefenseMode =
+        isLive && roomDefenseMode ? roomDefenseMode : latestState.defenseMode;
+
+      const result = rankUpPokemon(
+        latestPokemon,
+        activeSpecies,
+        latestDefenseMode,
+        {
+          spendTp: spendTpOnRankUp,
+          trainerRank: latestTrainer.rank,
+          allowMasterOverride: effectiveMasterRankCeilingOverride,
+        },
+      );
+      if (result.ok === false) {
+        const fallbackMessage = t('team.controller.rankUpBlockedByTrainer', {
+          rank: getLocalizedRankLabel(latestTrainer.rank ?? 'starter', lang),
+        });
+        setProgressionNotice(
+          lang === 'en' ? fallbackMessage : (result.errorIt ?? fallbackMessage),
+        );
+        return;
+      }
+      setProgressionNotice(null);
+      replacePokemon(latestPokemon.instanceId, result.updatedPokemon);
+      setRankUpBanner(result);
+    } finally {
+      rankUpBusyRef.current = false;
+      setRankUpBusy(false);
     }
-    setProgressionNotice(null);
-    replacePokemon(selectedPokemon.instanceId, result.updatedPokemon);
-    setRankUpBanner(result);
   };
 
   const handleToggleMove = (
@@ -1385,46 +1433,67 @@ export function useTeamTabController(data: GameData) {
     moveRank: RankId,
     options?: { replaceMoveId?: string },
   ): Promise<boolean> => {
+    if (overcomeLimitsBusyRef.current) return false;
     if (!selectedPokemon || !selectedSpecies) return false;
     if ((selectedPokemon.knownMoveIds ?? []).includes(moveId)) return false;
-    let activeSpecies = selectedSpecies;
+    const targetInstanceId = selectedPokemon.instanceId;
+    const targetSpeciesId = selectedPokemon.speciesId;
+
+    overcomeLimitsBusyRef.current = true;
+    setOvercomeLimitsBusy(true);
     try {
-      const details = await ensureSpeciesDetails([selectedPokemon.speciesId]);
-      activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
-    } catch {
-      // Fall back to core species if details fetch fails
+      let activeSpecies = selectedSpecies;
+      try {
+        const details = await ensureSpeciesDetails([targetSpeciesId]);
+        activeSpecies = resolveSpeciesWithDetails(selectedSpecies, details);
+      } catch {
+        // Fall back to core species if details fetch fails
+      }
+
+      const latestState = useGameStore.getState();
+      const latestPokemon = latestState.team.find(
+        (p) => p.instanceId === targetInstanceId,
+      );
+      if (!latestPokemon || latestPokemon.speciesId !== targetSpeciesId) {
+        return false;
+      }
+      if ((latestPokemon.knownMoveIds ?? []).includes(moveId)) return false;
+
+      const replaceMoveId = options?.replaceMoveId?.trim() || undefined;
+      const res = learnMoveOvercomeLimits(
+        latestPokemon,
+        activeSpecies,
+        moveId,
+        moveRank,
+        {
+          spendTp: true,
+          masterOverride: effectiveMasterMoveOverride,
+          ...(replaceMoveId ? { replaceMoveId } : {}),
+        },
+      );
+      if (!res.ok) {
+        setMoveWarnings(null);
+        setOvercomeError(res.reasonIt);
+        return false;
+      }
+      setOvercomeError(null);
+      setMoveWarnings(res.warningsIt ?? null);
+      replacePokemon(latestPokemon.instanceId, res.updatedPokemon);
+      const learnedMove = data.movesMap[moveId];
+      setProgressionNotice(
+        t('team.controller.overcomeLimitsSuccess', {
+          pokemon: latestPokemon.nickname,
+          move: learnedMove
+            ? getLocalizedMoveName(learnedMove, lang, enOverlay)
+            : moveId,
+          tp: res.tpSpent,
+        }),
+      );
+      return true;
+    } finally {
+      overcomeLimitsBusyRef.current = false;
+      setOvercomeLimitsBusy(false);
     }
-    const replaceMoveId = options?.replaceMoveId?.trim() || undefined;
-    const res = learnMoveOvercomeLimits(
-      selectedPokemon,
-      activeSpecies,
-      moveId,
-      moveRank,
-      {
-        spendTp: true,
-        masterOverride: effectiveMasterMoveOverride,
-        ...(replaceMoveId ? { replaceMoveId } : {}),
-      },
-    );
-    if (!res.ok) {
-      setMoveWarnings(null);
-      setOvercomeError(res.reasonIt);
-      return false;
-    }
-    setOvercomeError(null);
-    setMoveWarnings(res.warningsIt ?? null);
-    replacePokemon(selectedPokemon.instanceId, res.updatedPokemon);
-    const learnedMove = data.movesMap[moveId];
-    setProgressionNotice(
-      t('team.controller.overcomeLimitsSuccess', {
-        pokemon: selectedPokemon.nickname,
-        move: learnedMove
-          ? getLocalizedMoveName(learnedMove, lang, enOverlay)
-          : moveId,
-        tp: res.tpSpent,
-      }),
-    );
-    return true;
   };
 
   const [rareCandyAttr, setRareCandyAttr] =
@@ -2055,6 +2124,7 @@ export function useTeamTabController(data: GameData) {
     clearDeleteConfirmTimer,
     confirmReleaseBoxId,
     consumeCampFood,
+    createPokemonBusy,
     daycareDays,
     daycareDaysDraft,
     defenseMode,
@@ -2157,12 +2227,14 @@ export function useTeamTabController(data: GameData) {
     otherParticipantsCount,
     outOfCombatNotice,
     overcomeError,
+    overcomeLimitsBusy,
     ownedVitamins,
     pcBoxBusy,
     pcBoxNotice,
     preEvolutionSpecies,
     progressionNotice,
     rankUpBanner,
+    rankUpBusy,
     rareCandyAttr,
     readyEggsCount,
     roomCode,
