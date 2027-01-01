@@ -646,6 +646,15 @@ export const masterItMessages = {
   "master.toolkit.backup.restoringBtn": "Ripristino in corso...",
   "master.toolkit.backup.confirmRestoreBtn": "✅ Conferma Ripristino Snapshot",
   "master.toolkit.backup.cancelBtn": "Annulla",
+  "master.itemPicker.searchPlaceholder": "Cerca oggetto (IT/EN)...",
+  "master.itemPicker.searchAria": "Cerca oggetto per nome o effetto",
+  "master.itemPicker.clearSearchAria": "Cancella ricerca oggetto",
+  "master.itemPicker.allCategories": "Tutti",
+  "master.itemPicker.categoryFilterAria": "Filtra oggetti per categoria",
+  "master.itemPicker.resultsAria": "Risultati oggetti",
+  "master.itemPicker.emptyResults": "Nessun oggetto trovato.",
+  "master.itemPicker.resetFilters": "Reimposta filtri",
+  "master.itemPicker.selectFallback": "Seleziona oggetto...",
 } as const;
 
 export type MasterTranslationKey = keyof typeof masterItMessages;

@@ -17,6 +17,7 @@ import {
 } from '../../i18n';
 import { DEFAULT_ROOM_PLAYER_MONEY, makeCombatantRef } from '../../services/roomHelpers';
 import type { RankId } from '../../types';
+import { ItemPicker } from '../ItemPicker';
 import { PokemonSprite } from '../PokemonSprite';
 import { RankBadge } from '../RankBadge';
 import { ContestRibbonIcon, GymBadgeIcon, HpHeartIcon, PokeballIcon, RankIcon, StatusIcon, WillShieldIcon } from '../icons';
@@ -246,18 +247,14 @@ export function PlayersRosterPanel({
                 >
                   {t('master.players.roster.quickItemLabel')}
                 </label>
-                <select
+                <ItemPicker
                   id="roster-quick-reward-item"
+                  items={data.items}
                   value={rewardItemId}
-                  onChange={(e) => setRewardItemId(e.target.value)}
-                  className="min-w-0 max-w-[11rem] rounded-md border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
-                >
-                  {data.items.map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {getLocalizedItemName(it, lang)}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setRewardItemId}
+                  compact
+                  className="w-44 min-w-0 max-w-[11rem]"
+                />
                 <input
                   type="number"
                   min={1}

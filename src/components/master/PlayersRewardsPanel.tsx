@@ -1,7 +1,6 @@
 import { memo } from 'react';
 import {
   formatLocalizedNumber,
-  getLocalizedItemName,
   getLocalizedRankLabel,
   getLocalizedSpeciesName,
   useI18n,
@@ -12,6 +11,7 @@ import {
 import { DEFAULT_ROOM_PLAYER_MONEY } from '../../services/roomHelpers';
 import { useRoomStore } from '../../store/useRoomStore';
 import type { RankId } from '../../types';
+import { ItemPicker } from '../ItemPicker';
 import { SpeciesPicker } from '../SpeciesPicker';
 import { ContestRibbonIcon, GymBadgeIcon, RankIcon } from '../icons';
 import { Coins, Egg, Gift } from 'lucide-react';
@@ -471,18 +471,14 @@ export const PlayersRewardsPanel = memo(function PlayersRewardsPanel({
               {t('master.players.rewards.itemLabel')}
             </label>
             <div className="flex gap-1.5">
-              <select
+              <ItemPicker
                 id="master-reward-item"
+                items={data.items}
                 value={rewardItemId}
-                onChange={(e) => setRewardItemId(e.target.value)}
-                className="min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1.5 text-xs text-[var(--pr-text)]"
-              >
-                {data.items.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {getLocalizedItemName(it, lang)}
-                  </option>
-                ))}
-              </select>
+                onChange={setRewardItemId}
+                compact
+                className="min-w-0 flex-1"
+              />
               <input
                 type="number"
                 min={1}

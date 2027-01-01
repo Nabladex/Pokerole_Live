@@ -459,20 +459,17 @@ function renderRosterTree(props: PlayersRosterPanelProps): ReactNode {
     expect(html).toContain('id="roster-quick-reward-item"');
     expect(html).toContain('aria-label="Quantità oggetto ricompensa rapida"');
     expect(html).toContain('Superpozione');
-    expect(html).toContain('Poké Ball');
     expect(html).not.toContain('PS Nemici Nascosti ai Giocatori');
     expect(html).not.toContain('PS Nemici Visibili ai Giocatori');
 
     const tree = renderRosterTree(props);
-    const selects = findElements(
+    const pickers = findElements(
       tree,
-      (el) => el.type === 'select' && el.props.id === 'roster-quick-reward-item',
+      (el) => el.props.id === 'roster-quick-reward-item',
     );
-    expect(selects).toHaveLength(1);
-    const onSelectChange = selects[0].props.onChange as (e: {
-      target: { value: string };
-    }) => void;
-    onSelectChange({ target: { value: 'poke-ball' } });
+    expect(pickers).toHaveLength(1);
+    const onItemChange = pickers[0].props.onChange as (itemId: string) => void;
+    onItemChange('poke-ball');
     expect(setRewardItemId).toHaveBeenCalledWith('poke-ball');
 
     const qtyInputs = findElements(
