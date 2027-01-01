@@ -307,6 +307,43 @@ describe('Corebook v3.0 [p. 131-133] held item formulas', () => {
         lowAccuracy: 0,
       }).lowAccuracyReduction,
     ).toBe(0);
+
+    // Corebook v3.0 ITA [p. 133]: Luminpolvere (+1) pools with move lowAccuracy before Zoomlente (-2 max)
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        defender,
+        lowAccuracy: 0,
+      }),
+    ).toEqual({
+      lowAccuracyReduction: 1,
+      foeAccuracyPenalty: 1,
+      bonusAccuracyDice: 0,
+    });
+
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        defender,
+        lowAccuracy: 1,
+      }),
+    ).toEqual({
+      lowAccuracyReduction: 2,
+      foeAccuracyPenalty: 1,
+      bonusAccuracyDice: 0,
+    });
+
+    expect(
+      getHeldItemAccuracyModifier({
+        attacker,
+        defender,
+        lowAccuracy: 2,
+      }),
+    ).toEqual({
+      lowAccuracyReduction: 2,
+      foeAccuracyPenalty: 1,
+      bonusAccuracyDice: 0,
+    });
   });
 
   it('Metronomo grants +1 damage die on hit 1+ of Azione Doppia, Tripla, and Successive moves only', () => {

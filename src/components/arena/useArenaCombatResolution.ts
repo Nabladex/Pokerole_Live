@@ -46,8 +46,10 @@ import {
   resolveTwoTurnTurn1Accuracy,
   resolveWillPointOnAccuracy,
 } from '../../engine/arenaActionRules';
+import { checkPowderMoveImmunity } from '../../engine/abilities';
 import { normalizeChanceStatChanges } from '../../engine/combatEffects';
 import {
+  applyDestinyKnotReflectionToAttacker,
   resolvePostHitHeldItemPipeline,
   resolvePreMoveStancePipeline,
 } from '../../engine/combatItemStancePipeline';
@@ -2205,6 +2207,50 @@ export function useArenaCombatResolution({
       : false;
     const defenderProtectedBySub =
       (currentDefender.substituteHp ?? 0) > 0 && !bypassSubstituteForMove;
+    const fxMasterOverride = Boolean(
+      masterBattleOptions?.allowFreeTransformations,
+    );
+    const defenderPowderCheck =
+      selectedMove.isPowder && !defenderBlockedByShieldEffects
+        ? checkPowderMoveImmunity(currentDefender, defenderSpecies, {
+            activeTransform: activeBattlefield.defenderTransform,
+            attacker: currentAttacker,
+            itemsMap: data.itemsMap,
+            masterOverride: fxMasterOverride,
+            targetName: defender.nickname,
+          })
+        : null;
+    let powderNoteEmitted = false;
+    const emitPowderNoteOnce = (note?: string) => {
+      if (!note || powderNoteEmitted) return;
+      powderNoteEmitted = true;
+      appliedNotes.push(note);
+    };
+    let destinyKnotHandledInFx = false;
+    const tryReflectInfatuationInFx = (logText?: string) => {
+      if (destinyKnotHandledInFx) return;
+      const dkApplied = applyDestinyKnotReflectionToAttacker({
+        attacker: currentAttacker,
+        defender: currentDefender,
+        attackerSpecies,
+        attackerTransform: activeBattlefield.attackerTransform,
+        weather: activeWeather,
+        terrain: activeBattlefield.terrain,
+        itemsMap: data.itemsMap,
+        masterOverride: fxMasterOverride,
+        logText,
+      });
+      if (dkApplied.attempted) {
+        destinyKnotHandledInFx = true;
+      }
+      if (dkApplied.reflected) {
+        currentAttacker = dkApplied.updatedAttacker;
+        attackerChanged = true;
+      }
+      if (dkApplied.noteIt) {
+        appliedNotes.push(dkApplied.noteIt);
+      }
+    };
 
     // Stat changes (non-stacking per Corebook ITA pp. 78-79)
     if (selectedMove.statChanges && !attackerIsMaxForEffects) {
@@ -2220,6 +2266,13 @@ export function useArenaCombatResolution({
             );
           }
           continue;
+        }
+        if (side === 'defender' && defenderPowderCheck?.blocked) {
+          emitPowderNoteOnce(defenderPowderCheck.reasonIt);
+          continue;
+        }
+        if (side === 'defender' && defenderPowderCheck?.warningIt) {
+          emitPowderNoteOnce(defenderPowderCheck.warningIt);
         }
         const delta = resolveCrescitaStatDelta(
           selectedMove.id,
@@ -2258,46 +2311,46 @@ export function useArenaCombatResolution({
     ) {
       if (defenderProtectedBySub) {
         appliedNotes.push(`Il Sostituto di ${defender.nickname} blocca lo stato.`);
+      } else if (defenderPowderCheck?.blocked) {
+        emitPowderNoteOnce(defenderPowderCheck.reasonIt);
       } else {
-        const isGrassImmuneToPowder =
-          selectedMove.isPowder && defenderSpecies.types.includes('Grass');
-        if (isGrassImmuneToPowder) {
-          appliedNotes.push(
-            `${defender.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
-          );
+        if (defenderPowderCheck?.warningIt) {
+          emitPowderNoteOnce(defenderPowderCheck.warningIt);
+        }
+        const isRestMove =
+          selectedMove.id.trim().toLowerCase() === 'riposo' ||
+          selectedMove.nameIt.trim().toLowerCase() === 'riposo';
+        const res = applyStatusEffect(
+          currentDefender,
+          defenderSpecies,
+          selectedMove.guaranteedStatus,
+          buildBattleContext({
+            terrain: activeBattlefield.terrain,
+            weather: activeWeather,
+            activeTransform: activeBattlefield.defenderTransform,
+            attackerAbility: currentAttacker,
+            itemsMap: data.itemsMap,
+            sourcePokemon: currentAttacker,
+            ...(isRestMove && selectedMove.guaranteedStatus === 'sleep'
+              ? { fromRest: true }
+              : {}),
+          }),
+        );
+        if (res.blockedReason) {
+          appliedNotes.push(res.blockedReason);
         } else {
-          const isRestMove =
-            selectedMove.id.trim().toLowerCase() === 'riposo' ||
-            selectedMove.nameIt.trim().toLowerCase() === 'riposo';
-          const res = applyStatusEffect(
-            currentDefender,
+          const defBerry = applyHeldBerryCheck(
+            res.updatedPokemon,
             defenderSpecies,
-            selectedMove.guaranteedStatus,
-            buildBattleContext({
-              terrain: activeBattlefield.terrain,
-              weather: activeWeather,
-              activeTransform: activeBattlefield.defenderTransform,
-              attackerAbility: currentAttacker,
-              itemsMap: data.itemsMap,
-              sourcePokemon: currentAttacker,
-              ...(isRestMove && selectedMove.guaranteedStatus === 'sleep'
-                ? { fromRest: true }
-                : {}),
-            }),
           );
-          if (res.blockedReason) {
-            appliedNotes.push(res.blockedReason);
-          } else {
-            const defBerry = applyHeldBerryCheck(
-              res.updatedPokemon,
-              defenderSpecies,
-            );
-            currentDefender = defBerry.pokemon;
-            defenderChanged = true;
-            appliedNotes.push(
-              `${defender.nickname} ora ha ${STATUS_LABELS_IT[res.appliedId!]}`,
-            );
-            if (defBerry.logText) appliedNotes.push(defBerry.logText);
+          currentDefender = defBerry.pokemon;
+          defenderChanged = true;
+          appliedNotes.push(
+            `${defender.nickname} ora ha ${STATUS_LABELS_IT[res.appliedId!]}`,
+          );
+          if (defBerry.logText) appliedNotes.push(defBerry.logText);
+          if (res.reflectedInfatuation) {
+            tryReflectInfatuationInFx(res.reflectedInfatuationLogIt);
           }
         }
       }
@@ -2313,6 +2366,13 @@ export function useArenaCombatResolution({
           if (shieldNegatedEffects || defenderProtectedBySub) {
             continue;
           }
+          if (defenderPowderCheck?.blocked) {
+            emitPowderNoteOnce(defenderPowderCheck.reasonIt);
+            continue;
+          }
+          if (defenderPowderCheck?.warningIt) {
+            emitPowderNoteOnce(defenderPowderCheck.warningIt);
+          }
           if (!currentDefender.flinched && !currentDefender.flinchedThisRound) {
             currentDefender = applyVolatileBadges(currentDefender, {
               flinched: true,
@@ -2325,6 +2385,13 @@ export function useArenaCombatResolution({
         } else if (ch.status) {
           if (shieldNegatedEffects || defenderProtectedBySub) {
             continue;
+          }
+          if (defenderPowderCheck?.blocked) {
+            emitPowderNoteOnce(defenderPowderCheck.reasonIt);
+            continue;
+          }
+          if (defenderPowderCheck?.warningIt) {
+            emitPowderNoteOnce(defenderPowderCheck.warningIt);
           }
           const res = applyStatusEffect(
             currentDefender,
@@ -2356,6 +2423,9 @@ export function useArenaCombatResolution({
               }`,
             );
             if (defBerry.logText) appliedNotes.push(defBerry.logText);
+            if (res.reflectedInfatuation) {
+              tryReflectInfatuationInFx(res.reflectedInfatuationLogIt);
+            }
           }
         }
 
@@ -2364,6 +2434,13 @@ export function useArenaCombatResolution({
           const isSelfTarget = sc.target === 'self';
           if (!isSelfTarget && (shieldNegatedEffects || defenderProtectedBySub)) {
             continue;
+          }
+          if (!isSelfTarget && defenderPowderCheck?.blocked) {
+            emitPowderNoteOnce(defenderPowderCheck.reasonIt);
+            continue;
+          }
+          if (!isSelfTarget && defenderPowderCheck?.warningIt) {
+            emitPowderNoteOnce(defenderPowderCheck.warningIt);
           }
           const side = isSelfTarget ? 'attacker' : 'defender';
           const res = await applyStatChangeUnified(side, sc.stat, sc.delta);
@@ -2525,7 +2602,8 @@ export function useArenaCombatResolution({
         defenseMode: activeDefenseMode,
         attackerSide: 'attacker',
         itemsMap: data.itemsMap,
-        defenderWasInfatuatedBefore: initialDefenderInfatuatedForFx,
+        defenderWasInfatuatedBefore:
+          initialDefenderInfatuatedForFx || destinyKnotHandledInFx,
       });
       if (!commitRes.ok) {
         return;
@@ -2556,7 +2634,7 @@ export function useArenaCombatResolution({
       terrain: activeBattlefield.terrain,
       attackerTransform: activeBattlefield.attackerTransform,
       itemsMap: data.itemsMap,
-      runDestinyKnot: true,
+      runDestinyKnot: !destinyKnotHandledInFx,
       runThroatSpray: true,
       runReactiveSwitch: false,
       runAttackerHerbs: true,

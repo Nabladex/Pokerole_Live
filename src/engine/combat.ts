@@ -899,15 +899,27 @@ export function calculateAccuracyPool(input: AccuracyInput): AccuracyBreakdown {
   );
   const heldAccMod = getHeldItemAccuracyModifier({
     attacker,
-    defender,
+    defender: isKeenEye ? undefined : defender,
     lowAccuracy: rawLowAccuracyPenalty,
     itemsMap: input.itemsMap,
   });
+  const rawBrightPowderPenalty = isKeenEye ? 0 : heldAccMod.foeAccuracyPenalty;
   const zoomLensReduction = heldAccMod.lowAccuracyReduction;
+  const zoomLensMoveReduction = Math.min(
+    rawLowAccuracyPenalty,
+    zoomLensReduction,
+  );
+  const zoomLensBrightPowderReduction = Math.min(
+    rawBrightPowderPenalty,
+    Math.max(0, zoomLensReduction - zoomLensMoveReduction),
+  );
   const lowAccuracyPenalty =
-    Math.max(0, rawLowAccuracyPenalty - zoomLensReduction) +
+    Math.max(0, rawLowAccuracyPenalty - zoomLensMoveReduction) +
     envLowAccuracyPenalty;
-  const brightPowderPenalty = isKeenEye ? 0 : heldAccMod.foeAccuracyPenalty;
+  const brightPowderPenalty = Math.max(
+    0,
+    rawBrightPowderPenalty - zoomLensBrightPowderReduction,
+  );
   const hustlePenalty =
     !isKeenEye && attackerAb === 'hustle' && move.category === 'Physical'
       ? 1

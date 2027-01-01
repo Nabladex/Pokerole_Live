@@ -116,6 +116,161 @@ function clearNegativeStatChannels(
   return { modifiers: nextModifiers, channels: nextChannels };
 }
 
+export interface ApplyDestinyKnotReflectionInput {
+  attacker: PokemonInstance;
+  defender: PokemonInstance;
+  attackerSpecies?: PokemonSpecies | null;
+  attackerTransform?: ActiveTransformation | null;
+  weather?: WeatherId;
+  terrain?: TerrainId;
+  itemsMap?: Record<string, ItemData>;
+  attackerFieldContext?: AbilityFieldContext;
+  masterOverride?: boolean;
+  logText?: string | null;
+}
+
+export interface ApplyDestinyKnotReflectionResult {
+  updatedAttacker: PokemonInstance;
+  reflected: boolean;
+  attempted: boolean;
+  blocked: boolean;
+  noteIt?: string;
+}
+
+/**
+ * Corebook v3.0 ITA [p. 132]:
+ * Shared Destincomune (Destiny Knot) Infatuation reflection helper.
+ * Applies Infatuation to the attacker with `isSelfInflicted: false`, respects
+ * attacker immunities when `attackerSpecies` is provided (with ability fallback
+ * otherwise), and prevents reflection loops if the attacker is already infatuated.
+ */
+export function applyDestinyKnotReflectionToAttacker(
+  input: ApplyDestinyKnotReflectionInput,
+): ApplyDestinyKnotReflectionResult {
+  const {
+    attacker,
+    defender,
+    attackerSpecies,
+    attackerTransform,
+    weather,
+    terrain,
+    itemsMap,
+    attackerFieldContext,
+    masterOverride,
+    logText,
+  } = input;
+
+  if (attacker.currentHp <= 0) {
+    return {
+      updatedAttacker: attacker,
+      reflected: false,
+      attempted: false,
+      blocked: false,
+    };
+  }
+
+  const attackerAlreadyInfatuated = Boolean(
+    attacker.isInfatuated ||
+      (attacker.statuses ?? []).some((s) => s.id === 'infatuation'),
+  );
+  if (attackerAlreadyInfatuated) {
+    return {
+      updatedAttacker: attacker,
+      reflected: false,
+      attempted: false,
+      blocked: false,
+    };
+  }
+
+  const defaultReflectionNote =
+    logText ||
+    `Destincomune (${defender.nickname}): l'Infatuazione si riflette anche su ${attacker.nickname}!`;
+
+  if (attackerSpecies) {
+    const reflectRes = inflictStatus(attacker, attackerSpecies, 'infatuation', {
+      terrain,
+      weather,
+      activeTransform: attackerTransform ?? undefined,
+      attackerAbility: defender,
+      sourcePokemon: defender,
+      itemsMap,
+      fieldContext: attackerFieldContext,
+      isSelfInflicted: false,
+      masterOverride,
+    });
+    if (reflectRes.applied) {
+      return {
+        updatedAttacker: reflectRes.updatedPokemon,
+        reflected: true,
+        attempted: true,
+        blocked: false,
+        noteIt: reflectRes.warningIt
+          ? `${defaultReflectionNote} ${reflectRes.warningIt}`
+          : defaultReflectionNote,
+      };
+    }
+    if (reflectRes.blockedReason) {
+      return {
+        updatedAttacker: attacker,
+        reflected: false,
+        attempted: true,
+        blocked: true,
+        noteIt: `Destincomune (${defender.nickname}): ${reflectRes.blockedReason}`,
+      };
+    }
+    return {
+      updatedAttacker: attacker,
+      reflected: false,
+      attempted: true,
+      blocked: false,
+    };
+  }
+
+  const imm = checkStatusImmunityByAbility(attacker, 'infatuation', {
+    attackerAbility: defender,
+    weather,
+    fieldContext: attackerFieldContext,
+  });
+  if (!imm.immune || masterOverride) {
+    const hasInfStatus = (attacker.statuses ?? []).some(
+      (s) => s.id === 'infatuation',
+    );
+    const updatedAttacker: PokemonInstance = {
+      ...attacker,
+      isInfatuated: true,
+      statuses: hasInfStatus
+        ? attacker.statuses
+        : [
+            ...(attacker.statuses ?? []),
+            {
+              id: 'infatuation',
+              roundsElapsed: 0,
+              treatmentSuccesses: 0,
+            },
+          ],
+    };
+    const overrideSuffix =
+      imm.immune && masterOverride
+        ? ` ⚠️ Override Master: ${attacker.nickname} è normalmente immune all'Infatuazione.`
+        : '';
+    return {
+      updatedAttacker,
+      reflected: true,
+      attempted: true,
+      blocked: false,
+      noteIt: `${defaultReflectionNote}${overrideSuffix}`,
+    };
+  }
+
+  return {
+    updatedAttacker: attacker,
+    reflected: false,
+    attempted: true,
+    blocked: true,
+    noteIt: `Destincomune (${defender.nickname}): ${attacker.nickname} è immune all'Infatuazione.`,
+  };
+}
+
 export interface ReactiveSwitchPipelineInfo {
   triggered: boolean;
   kind: 'red-card' | 'eject-button' | null;
@@ -233,71 +388,25 @@ export function resolvePostHitHeldItemPipeline(
         input.itemsMap,
       );
       if (dkRes.reflected) {
-        if (input.attackerSpecies) {
-          const reflectRes = inflictStatus(
-            nextAttacker,
-            input.attackerSpecies,
-            'infatuation',
-            {
-              terrain: input.terrain,
-              weather: input.weather,
-              activeTransform: input.attackerTransform,
-              attackerAbility: nextDefender,
-              sourcePokemon: nextDefender,
-              itemsMap: input.itemsMap,
-              fieldContext: input.attackerFieldContext,
-            },
-          );
-          if (reflectRes.applied) {
-            nextAttacker = reflectRes.updatedPokemon;
-            attackerChanged = true;
-            destinyKnotReflected = true;
-            if (dkRes.logText) {
-              notes.push(dkRes.logText);
-            }
-          } else if (reflectRes.blockedReason) {
-            notes.push(
-              `Destincomune (${nextDefender.nickname}): ${reflectRes.blockedReason}`,
-            );
-          }
-        } else {
-          const imm = checkStatusImmunityByAbility(
-            nextAttacker,
-            'infatuation',
-            {
-              attackerAbility: nextDefender,
-              weather: input.weather,
-              fieldContext: input.attackerFieldContext,
-            },
-          );
-          if (!imm.immune) {
-            const hasInfStatus = (nextAttacker.statuses ?? []).some(
-              (s) => s.id === 'infatuation',
-            );
-            nextAttacker = {
-              ...nextAttacker,
-              isInfatuated: true,
-              statuses: hasInfStatus
-                ? nextAttacker.statuses
-                : [
-                    ...(nextAttacker.statuses ?? []),
-                    {
-                      id: 'infatuation',
-                      roundsElapsed: 0,
-                      treatmentSuccesses: 0,
-                    },
-                  ],
-            };
-            attackerChanged = true;
-            destinyKnotReflected = true;
-            if (dkRes.logText) {
-              notes.push(dkRes.logText);
-            }
-          } else {
-            notes.push(
-              `Destincomune (${nextDefender.nickname}): ${nextAttacker.nickname} è immune all'Infatuazione.`,
-            );
-          }
+        const applied = applyDestinyKnotReflectionToAttacker({
+          attacker: nextAttacker,
+          defender: nextDefender,
+          attackerSpecies: input.attackerSpecies,
+          attackerTransform: input.attackerTransform,
+          weather: input.weather,
+          terrain: input.terrain,
+          itemsMap: input.itemsMap,
+          attackerFieldContext: input.attackerFieldContext,
+          masterOverride: input.masterOverride,
+          logText: dkRes.logText,
+        });
+        if (applied.reflected) {
+          nextAttacker = applied.updatedAttacker;
+          attackerChanged = true;
+          destinyKnotReflected = true;
+        }
+        if (applied.noteIt) {
+          notes.push(applied.noteIt);
         }
       }
     }
