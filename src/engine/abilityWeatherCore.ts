@@ -177,6 +177,7 @@ export const ABILITY_ID_ALIASES: Record<string, string> = {
   'quick-feet': 'piedisvelti',
   'rock-head': 'testadura',
   'water-bubble': 'bolladacqua',
+  'aura-guard': 'ondascudo',
 };
 
 export type AbilitySource =
