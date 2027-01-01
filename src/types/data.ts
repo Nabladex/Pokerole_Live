@@ -105,6 +105,7 @@ export interface PokemonSpecies {
   suggestedRank: RankId;
   evolutiveStage: 'First' | 'Second' | 'Final' | 'Unknown';
   evolutionInfoIt: string;
+  evolvesTo?: string[];
   heightM: number;
   weightKg: number;
   attributes: Record<PhysicalAttributeKey, { min: number; max: number }>;

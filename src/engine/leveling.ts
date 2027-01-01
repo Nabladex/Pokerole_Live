@@ -824,7 +824,10 @@ export function findEvolutionCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
-  if (species.evolutiveStage === 'Unknown') {
+  if (
+    species.evolutiveStage === 'Final' ||
+    species.evolutiveStage === 'Unknown'
+  ) {
     return [];
   }
 
@@ -836,9 +839,23 @@ export function findEvolutionCandidates(
 
   const candidates: PokemonSpecies[] = [];
   const seen = new Set<string>([species.id]);
+
+  // 0. Explicit canonical evolvesTo targets on species data
+  if (Array.isArray(species.evolvesTo)) {
+    for (const targetId of species.evolvesTo) {
+      if (seen.has(targetId)) continue;
+      const target = index.byId.get(targetId);
+      if (!target || isMegaFormSpecies(target)) continue;
+      candidates.push(target);
+      seen.add(target.id);
+    }
+    index.candidatesBySpecies.set(species, candidates);
+    return candidates.slice();
+  }
+
   const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
 
-  // 1. Direct name match inside evolutionInfoIt via 3-character prefix index
+  // 1. Fallback for synthetic species without evolvesTo: direct name match inside evolutionInfoIt
   if (infoLower.length >= 3) {
     const matched: IndexedNameEntry[] = [];
     const matchedOrders = new Set<number>();
@@ -864,9 +881,15 @@ export function findEvolutionCandidates(
     }
   }
 
-  // 2. Contiguous nearby dex numbers respecting evolutionary-line boundaries
-  if (candidates.length === 0 && species.evolutiveStage !== 'Final') {
+  // 2. Fallback for synthetic species without evolvesTo: contiguous nearby dex numbers
+  //    with regional-form filtering and evolutionary-line boundary checks
+  if (candidates.length === 0) {
     const nextStage = species.evolutiveStage === 'First' ? 'Second' : 'Final';
+    const speciesRegion = getRegionalFormSuffix(species.id);
+    const sameDexSiblings = index.nonMegaByDex.get(species.dexNumber) ?? [];
+    const hasRegionalCounterpart =
+      speciesRegion === null &&
+      sameDexSiblings.some((sp) => getRegionalFormSuffix(sp.id) !== null);
 
     for (let dex = species.dexNumber + 1; dex <= species.dexNumber + 3; dex++) {
       const rawGroup = index.nonMegaByDex.get(dex);
@@ -879,12 +902,25 @@ export function findEvolutionCandidates(
       const startsNewLine = group.some((sp) => sp.evolutiveStage === 'First');
       if (startsNewLine) break;
 
-      const stageMatches = group.filter(
+      // Enforce regional consistency before stage selection
+      const regionGroup = group.filter((sp) => {
+        const targetRegion = getRegionalFormSuffix(sp.id);
+        if (speciesRegion !== null) {
+          return targetRegion === speciesRegion;
+        }
+        if (hasRegionalCounterpart) {
+          return targetRegion === null;
+        }
+        return true;
+      });
+      if (regionGroup.length === 0) break;
+
+      const stageMatches = regionGroup.filter(
         (sp) => sp.evolutiveStage === nextStage || sp.evolutiveStage === 'Final',
       );
       if (stageMatches.length === 0) break;
 
-      // Prefer immediate next stage when present in the same dex number
+      // Prefer immediate next stage when present in the same dex number and region
       const hasImmediate = stageMatches.some((sp) => sp.evolutiveStage === nextStage);
       const selected = hasImmediate
         ? stageMatches.filter((sp) => sp.evolutiveStage === nextStage)
@@ -896,7 +932,10 @@ export function findEvolutionCandidates(
       }
 
       // Once we match the next evolutionary step (Second or Final), do not bleed into subsequent lines
-      break;
+      // unless the synthetic fixture explicitly declares multi-branch evolution ("metodi differenti")
+      if (!infoLower.includes('metodi differenti')) {
+        break;
+      }
     }
   }
 
@@ -1591,28 +1630,6 @@ const STONE_LABEL_BY_ID: Record<string, string> = Object.fromEntries(
   EVOLUTION_STONE_PATTERNS.map((p) => [p.itemId, p.labelIt]),
 );
 
-const CROSS_GEN_EVOLUTION_IDS: Record<string, string[]> = {
-  pichu: ['pikachu'],
-  cleffa: ['clefairy'],
-  igglybuff: ['jigglypuff'],
-  golbat: ['crobat'],
-  happiny: ['chansey'],
-  chansey: ['blissey'],
-  togepi: ['togetic'],
-  feebas: ['milotic'],
-  riolu: ['lucario'],
-  eevee: [
-    'vaporeon',
-    'jolteon',
-    'flareon',
-    'espeon',
-    'umbreon',
-    'leafeon',
-    'glaceon',
-    'sylveon',
-  ],
-};
-
 const EEVEE_STONE_TARGETS: Record<string, string> = {
   vaporeon: 'pietraidrica',
   jolteon: 'pietratuono',
@@ -1655,27 +1672,7 @@ function getEvolutionTargetCandidates(
     return cached.slice();
   }
 
-  let resolved: PokemonSpecies[] | null = null;
-  const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, species.id);
-  if (crossIds) {
-    const mapped = crossIds
-      .map((id) => index.byId.get(id))
-      .filter((p): p is PokemonSpecies => Boolean(p));
-    if (mapped.length > 0) {
-      resolved = mapped;
-    }
-  }
-
-  if (!resolved) {
-    const raw = findEvolutionCandidates(species, pokedex);
-    if (species.evolutiveStage === 'First') {
-      const secondStage = raw.filter((sp) => sp.evolutiveStage === 'Second');
-      resolved = secondStage.length > 0 ? secondStage : raw;
-    } else {
-      resolved = raw;
-    }
-  }
-
+  const resolved = findEvolutionCandidates(species, pokedex);
   index.targetsBySpecies.set(species, resolved);
   return resolved.slice();
 }
@@ -1722,20 +1719,8 @@ function getDirectPreEvolutionsIndex(
 
     const spStageIdx = STAGE_ORDER[sp.evolutiveStage] ?? 0;
     const spRegion = getRegionalFormSuffix(sp.id);
-
-    const crossIds = getOwnRecordValue(CROSS_GEN_EVOLUTION_IDS, sp.id);
-    let targets: PokemonSpecies[];
-    if (crossIds) {
-      targets = [];
-      for (const targetId of crossIds) {
-        const resolvedTarget = index.byId.get(targetId);
-        if (resolvedTarget) {
-          targets.push(resolvedTarget);
-        }
-      }
-    } else {
-      targets = getEvolutionTargetCandidates(sp, pokedex);
-    }
+    const hasExplicitTargets = Array.isArray(sp.evolvesTo);
+    const targets = getEvolutionTargetCandidates(sp, pokedex);
 
     for (const target of targets) {
       if (
@@ -1750,16 +1735,18 @@ function getDirectPreEvolutionsIndex(
       const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
       if (spStageIdx >= targetStageIdx) continue;
 
-      // Avoid cross-region leakage: base forms only look at base pre-evolutions,
-      // regional forms only look at same-region or base pre-evolutions.
-      const targetRegion = getRegionalFormSuffix(target.id);
-      if (targetRegion === null && spRegion !== null) continue;
-      if (
-        targetRegion !== null &&
-        spRegion !== null &&
-        spRegion !== targetRegion
-      ) {
-        continue;
+      // For synthetic fallback species without explicit evolvesTo, guard against
+      // cross-region leakage (canonical evolvesTo edges already encode regional-exclusive targets).
+      if (!hasExplicitTargets) {
+        const targetRegion = getRegionalFormSuffix(target.id);
+        if (targetRegion === null && spRegion !== null) continue;
+        if (
+          targetRegion !== null &&
+          spRegion !== null &&
+          spRegion !== targetRegion
+        ) {
+          continue;
+        }
       }
 
       const bucket = reverseIndex.get(target.id);
