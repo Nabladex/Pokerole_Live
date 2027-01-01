@@ -82,11 +82,6 @@ import {
   CaptureMenuPanel,
   TeamMenuPanel,
 } from '../components/playerArena/BagCaptureTeamPanels';
-import {
-  KoPivotAlertsSection,
-  ReactionAndTurnAlertsSection,
-  TurnBannerTopSection,
-} from '../components/playerArena/TurnBannerAndAlerts';
 import type { PlayerArenaViewProps } from '../components/playerArena/types';
 import type { PlayerArenaCtx } from '../components/playerArena/usePlayerArenaController';
 import { AddPokemonModal } from '../components/team/AddPokemonModal';
@@ -929,39 +924,6 @@ describe('i18n language boundary helpers and component contracts', () => {
                 statusMsg: { attacker: null, defender: null },
                 setStatusMsg: () => {},
               } as unknown as CombatantCardCtx,
-            }),
-          ),
-      },
-      {
-        name: 'TurnBannerTopSection',
-        expectedTag: 'section',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(TurnBannerTopSection, {
-              p: createMinimalPlayerArenaProps(),
-              ctx: createMinimalPlayerArenaCtx(),
-            }),
-          ),
-      },
-      {
-        name: 'KoPivotAlertsSection',
-        expectedTag: 'section',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(KoPivotAlertsSection, {
-              p: createMinimalPlayerArenaProps(),
-              ctx: createMinimalPlayerArenaCtx(),
-            }),
-          ),
-      },
-      {
-        name: 'ReactionAndTurnAlertsSection',
-        expectedTag: 'section',
-        render: () =>
-          renderToStaticMarkup(
-            createElement(ReactionAndTurnAlertsSection, {
-              p: createMinimalPlayerArenaProps(),
-              ctx: createMinimalPlayerArenaCtx(),
             }),
           ),
       },

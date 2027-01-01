@@ -12,7 +12,7 @@ import {
   isOverRoundActionLimit,
   isOverRoundSwitchLimit,
 } from '../../engine';
-import { useItalianFallbackLangProps } from '../../i18n';
+import { getLocalizedMoveName, useI18n } from '../../i18n';
 import {
   D6SuccessIcon,
   MoveCategoryIcon,
@@ -25,7 +25,12 @@ import type {
 } from './types';
 import {
   formatDisplayName,
+  resolvePlayerArenaEntryAbilityCopy,
+  resolvePlayerArenaTurnBannerCopy,
   resolvePlayerViewOwnerBadge,
+  resolvePivotMoveName,
+  resolvePromptMoveName,
+  resolveTrackedMoveName,
   ownerBadgeIcon,
   ownerBadgeClass,
   turnBannerToneMeta,
@@ -39,7 +44,7 @@ export function TurnBannerTopSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
   const {
     panel,
     setPanel,
@@ -59,6 +64,8 @@ export function TurnBannerTopSection({
     activeTurnEntry,
     canAdvanceTurn,
     nextTurnPreview,
+    activeTurnBlockingLabel,
+    allBatchReactions,
     showGlobalReactionButtons,
     turnBanner,
     isSupportOrZeroPowerMove,
@@ -71,16 +78,15 @@ export function TurnBannerTopSection({
       {/* Banner celebrativo Vittoria! Incontro concluso */}
       {p.victoryBanner && (
         <section
-          {...italianFallbackLangProps}
           role="region"
-          aria-label="Vittoria incontro"
+          aria-label={t('playerArena.victory.regionAria')}
           className="pr-card-editorial border-2 border-[var(--pr-accent-emerald)]/65"
         >
           <div className="space-y-2.5 p-3.5 text-xs text-[var(--pr-text)]">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="font-display text-sm font-extrabold text-[var(--pr-accent-emerald)]">
-                  🏆 Vittoria! Incontro concluso
+                  {t('playerArena.victory.title')}
                 </p>
                 <p className="mt-0.5 text-[var(--pr-text-muted)]">
                   {p.victoryBanner.reasonLabel}
@@ -92,7 +98,9 @@ export function TurnBannerTopSection({
                     +₽{p.victoryBanner.summary.suggestedMoney}
                   </span>
                   <span className="font-mono-num rounded-md border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-2 py-0.5 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)]">
-                    +{p.victoryBanner.summary.suggestedTrainingPoints} PA
+                    {t('playerArena.victory.tpBadge', {
+                      tp: p.victoryBanner.summary.suggestedTrainingPoints,
+                    })}
                   </span>
                 </div>
               )}
@@ -101,8 +109,7 @@ export function TurnBannerTopSection({
             {p.isLive ? (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-semibold text-[var(--pr-text)]">
-                  🏆 Vittoria! In attesa della chiusura lotta e ricompense del
-                  Master...
+                  {t('playerArena.victory.waitingMaster')}
                 </p>
                 {p.onDismissVictoryBanner && (
                   <button
@@ -110,7 +117,7 @@ export function TurnBannerTopSection({
                     onClick={p.onDismissVictoryBanner}
                     className="pr-btn-secondary min-h-9 px-3 py-1.5 text-xs"
                   >
-                    Nascondi
+                    {t('playerArena.victory.hide')}
                   </button>
                 )}
               </div>
@@ -122,7 +129,7 @@ export function TurnBannerTopSection({
                     onClick={p.onClaimVictoryRewards}
                     className="min-h-10 flex-1 rounded-xl bg-[var(--pr-accent-emerald)] px-3.5 py-2 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 sm:flex-none"
                   >
-                    🏆 Riscuoti Ricompense &amp; Pulisci Arena
+                    {t('playerArena.victory.claimAndClean')}
                   </button>
                 )}
                 {p.onDismissVictoryBanner && (
@@ -131,7 +138,7 @@ export function TurnBannerTopSection({
                     onClick={p.onDismissVictoryBanner}
                     className="pr-btn-secondary min-h-10 px-3 py-2 text-xs"
                   >
-                    Continua Scena
+                    {t('playerArena.victory.continueScene')}
                   </button>
                 )}
               </div>
@@ -143,57 +150,64 @@ export function TurnBannerTopSection({
       {/* Toast 1-clic Abilità d'Ingresso */}
       {pendingEntryAbilities.length > 0 && (
         <section
-          {...italianFallbackLangProps}
           role="region"
-          aria-label="Abilità d'ingresso in attesa"
+          aria-label={t('playerArena.entryAbility.regionAria')}
           className="space-y-2"
         >
-          {pendingEntryAbilities.map((prompt) => (
-            <div
-              key={prompt.id}
-              className="pr-card-editorial border-2 border-[var(--pr-accent-teal)]/60"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
-                <div className="min-w-0 flex-1">
-                  <p className="font-display font-extrabold text-[var(--pr-accent-teal)]">
-                    ✨ Abilità d&apos;Ingresso — {prompt.pokemonName} (
-                    {prompt.abilityNameIt})
-                  </p>
-                  <p className="mt-0.5 text-[var(--pr-text-muted)]">
-                    {prompt.summaryIt}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {p.onApplyEntryAbility && (
-                    <button
-                      type="button"
-                      onClick={() => p.onApplyEntryAbility?.(prompt.id)}
-                      className="min-h-9 rounded-lg bg-[var(--pr-accent-teal)] px-3 text-xs font-extrabold text-[var(--pr-on-teal)] transition-opacity hover:opacity-90"
-                    >
-                      Applica
-                    </button>
-                  )}
-                  {p.onDismissEntryAbility && (
-                    <button
-                      type="button"
-                      onClick={() => p.onDismissEntryAbility?.(prompt.id)}
-                      className="pr-btn-secondary min-h-9 px-2.5 py-1 text-xs"
-                    >
-                      Ignora
-                    </button>
-                  )}
+          {pendingEntryAbilities.map((prompt) => {
+            const entryAbilityCopy = resolvePlayerArenaEntryAbilityCopy(
+              prompt,
+              p.data,
+              lang,
+            );
+            return (
+              <div
+                key={prompt.id}
+                className="pr-card-editorial border-2 border-[var(--pr-accent-teal)]/60"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-display font-extrabold text-[var(--pr-accent-teal)]">
+                      {t('playerArena.entryAbility.title', {
+                        pokemon: prompt.pokemonName,
+                        ability: entryAbilityCopy.abilityName,
+                      })}
+                    </p>
+                    <p className="mt-0.5 text-[var(--pr-text-muted)]">
+                      {entryAbilityCopy.summary}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {p.onApplyEntryAbility && (
+                      <button
+                        type="button"
+                        onClick={() => p.onApplyEntryAbility?.(prompt.id)}
+                        className="min-h-9 rounded-lg bg-[var(--pr-accent-teal)] px-3 text-xs font-extrabold text-[var(--pr-on-teal)] transition-opacity hover:opacity-90"
+                      >
+                        {t('playerArena.entryAbility.apply')}
+                      </button>
+                    )}
+                    {p.onDismissEntryAbility && (
+                      <button
+                        type="button"
+                        onClick={() => p.onDismissEntryAbility?.(prompt.id)}
+                        className="pr-btn-secondary min-h-9 px-2.5 py-1 text-xs"
+                      >
+                        {t('playerArena.entryAbility.dismiss')}
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </section>
       )}
 
       {masterReq && (
         <section
-          {...italianFallbackLangProps}
           role="region"
-          aria-label="Richiesta del Master in Arena"
+          aria-label={t('playerArena.masterReq.regionAria')}
           className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
         >
           <div className="p-3.5 text-xs text-[var(--pr-text)]">
@@ -205,8 +219,13 @@ export function TurnBannerTopSection({
                 />
                 <div className="min-w-0">
                   <p className="font-display text-sm font-bold text-[var(--pr-accent-gold)]">
-                    Richiesta del Master — {masterReqLabel} (
-                    {masterReq.subject === 'trainer' ? 'Allenatore' : 'Pokémon'})
+                    {t('playerArena.masterReq.title', {
+                      label: masterReqLabel,
+                      subject:
+                        masterReq.subject === 'trainer'
+                          ? t('playerArena.masterReq.subjectTrainer')
+                          : t('playerArena.masterReq.subjectPokemon'),
+                    })}
                   </p>
                   {masterReq.reason.trim() && (
                     <p className="mt-0.5 text-[var(--pr-text)]">
@@ -222,7 +241,7 @@ export function TurnBannerTopSection({
                     setPanel(null);
                     p.onDismissMasterRequest?.();
                   }}
-                  aria-label="Chiudi richiesta del Master"
+                  aria-label={t('playerArena.masterReq.dismissAria')}
                   className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] text-[var(--pr-text-muted)] hover:bg-[var(--pr-surface-hover)] hover:text-[var(--pr-text)]"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
@@ -241,7 +260,7 @@ export function TurnBannerTopSection({
                       className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-sky)] px-3.5 text-xs font-extrabold text-[var(--pr-on-sky)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                     >
                       <D6SuccessIcon size={14} className="shrink-0" />
-                      Schiva ora
+                      {t('playerArena.masterReq.dodgeNow')}
                     </button>
                   )}
                   {masterReq.reaction === 'clash' &&
@@ -254,7 +273,7 @@ export function TurnBannerTopSection({
                         className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-violet)] px-3.5 text-xs font-extrabold text-[var(--pr-on-violet)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         <D6SuccessIcon size={14} className="shrink-0" />
-                        Contrasta ora
+                        {t('playerArena.masterReq.clashNow')}
                       </button>
                     )}
                   {masterReq.reaction === 'arena_action' &&
@@ -264,14 +283,15 @@ export function TurnBannerTopSection({
                         onClick={() => setPanel('fight')}
                         className="pr-btn-primary min-h-10 px-3.5 py-1.5 text-xs"
                       >
-                        Apri LOTTA
+                        {t('playerArena.masterReq.openFight')}
                       </button>
                     )}
                   {p.onCompleteMasterRequest &&
                     (() => {
                       const actorName =
                         masterReq.subject === 'trainer'
-                          ? p.trainer.name.trim() || 'Allenatore'
+                          ? p.trainer.name.trim() ||
+                            t('playerArena.masterReq.subjectTrainer')
                           : masterReq.reaction === 'dodge' ||
                               masterReq.reaction === 'clash'
                             ? p.defender
@@ -293,13 +313,23 @@ export function TurnBannerTopSection({
                           title={
                             isConfirmDisabled
                               ? isAttackerKo
-                                ? 'Il Pokémon attivo è KO'
-                                : 'Non controlli il Pokémon attivo'
+                                ? t('playerArena.masterReq.disabledActiveKo')
+                                : t(
+                                    'playerArena.masterReq.disabledNotControlling',
+                                  )
                               : undefined
                           }
                           onClick={() =>
                             p.onCompleteMasterRequest?.(
-                              `${masterReqLabel} eseguita${actorName ? ` (${actorName})` : ''}`,
+                              actorName
+                                ? t(
+                                    'playerArena.masterReq.confirmDoneWithActorPayload',
+                                    { label: masterReqLabel, actor: actorName },
+                                  )
+                                : t(
+                                    'playerArena.masterReq.confirmDonePayload',
+                                    { label: masterReqLabel },
+                                  ),
                             )
                           }
                           className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
@@ -308,7 +338,9 @@ export function TurnBannerTopSection({
                             className="h-3.5 w-3.5"
                             aria-hidden="true"
                           />
-                          Conferma {masterReqLabel}
+                          {t('playerArena.masterReq.confirmButton', {
+                            label: masterReqLabel,
+                          })}
                         </button>
                       );
                     })()}
@@ -327,11 +359,11 @@ export function TurnBannerTopSection({
                       className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                     >
                       <PokeballIcon size={14} className="shrink-0" />
-                      Apri SQUADRA
+                      {t('playerArena.masterReq.openTeam')}
                     </button>
                   )}
                   <span className="text-[11px] text-[var(--pr-text-muted)]">
-                    Scegli un Pokémon in SQUADRA per completare automaticamente.
+                    {t('playerArena.masterReq.switchHint')}
                   </span>
                   {p.attacker &&
                     p.onCompleteMasterRequest &&
@@ -348,8 +380,10 @@ export function TurnBannerTopSection({
                           title={
                             isSwitchConfirmDisabled
                               ? isAttackerKo
-                                ? 'Il Pokémon selezionato è KO'
-                                : 'Non controlli il Pokémon attivo'
+                                ? t('playerArena.masterReq.disabledSelectedKo')
+                                : t(
+                                    'playerArena.masterReq.disabledNotControlling',
+                                  )
                               : undefined
                           }
                           onClick={() =>
@@ -363,7 +397,9 @@ export function TurnBannerTopSection({
                             className="h-3.5 w-3.5"
                             aria-hidden="true"
                           />
-                          Conferma {attackerDisplay}
+                          {t('playerArena.masterReq.confirmButton', {
+                            label: attackerDisplay,
+                          })}
                         </button>
                       );
                     })()}
@@ -379,8 +415,27 @@ export function TurnBannerTopSection({
         const bannerMeta = turnBannerToneMeta(
           turnBanner.tone,
           turnBanner.phase === 'resolve_hit',
+          lang,
         );
         const currentRoundNumber = turnTracker?.round ?? p.arena.round;
+        const primaryReactionPrompt = turnBanner.primaryReactionPromptId
+          ? ((allBatchReactions ?? []).find(
+              (pr) => pr.id === turnBanner.primaryReactionPromptId,
+            ) ??
+            (p.arena.pendingReaction?.id === turnBanner.primaryReactionPromptId
+              ? p.arena.pendingReaction
+              : null))
+          : null;
+        const turnBannerCopy = resolvePlayerArenaTurnBannerCopy({
+          turnBanner,
+          round: currentRoundNumber,
+          isLive: p.isLive,
+          isMaster: Boolean(p.isRoomMaster),
+          primaryReactionPrompt,
+          blockingStatusLabel: activeTurnBlockingLabel || null,
+          data: p.data,
+          lang,
+        });
         const clampedActionsUsed = Math.min(
           turnBanner.actionsUsed,
           turnBanner.maxActions,
@@ -392,9 +447,8 @@ export function TurnBannerTopSection({
           : null;
         return (
           <section
-            {...italianFallbackLangProps}
             role="region"
-            aria-label="Regia Turno — A chi tocca adesso?"
+            aria-label={t('playerArena.turnBanner.regionAria')}
             className={`pr-card space-y-2 p-3 transition-colors ${bannerMeta.containerClass}`}
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -407,7 +461,9 @@ export function TurnBannerTopSection({
                 {turnTracker?.active && (
                   <span className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--pr-border)] bg-[var(--pr-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--pr-text)]">
                     <span className="font-mono-num text-[var(--pr-accent-sky)]">
-                      Round {currentRoundNumber}
+                      {t('playerArena.turnBanner.roundLabel', {
+                        round: currentRoundNumber,
+                      })}
                     </span>
                     {turnBanner.actorName && (
                       <>
@@ -433,7 +489,10 @@ export function TurnBannerTopSection({
                     </span>
                     <span
                       className="inline-flex items-center gap-1 font-mono-num"
-                      title={`Azioni usate nel round: ${turnBanner.actionsUsed}/${turnBanner.maxActions}`}
+                      title={t('playerArena.turnBanner.actionsUsedTitle', {
+                        used: turnBanner.actionsUsed,
+                        max: turnBanner.maxActions,
+                      })}
                     >
                       <span
                         aria-hidden="true"
@@ -459,9 +518,16 @@ export function TurnBannerTopSection({
                     {turnBanner.nextActionRequiredSuccesses > 1 && (
                       <span
                         className="font-mono-num rounded bg-[var(--pr-chip-gold-bg)] px-1 text-[var(--pr-accent-gold-text)]"
-                        title={`Difficoltà prossima azione (Corebook v3.0): ${turnBanner.nextActionRequiredSuccesses} successi`}
+                        title={t(
+                          'playerArena.turnBanner.nextDifficultyTitle',
+                          {
+                            count: turnBanner.nextActionRequiredSuccesses,
+                          },
+                        )}
                       >
-                        Diff. {turnBanner.nextActionRequiredSuccesses} succ.
+                        {t('playerArena.turnBanner.nextDifficultyBadge', {
+                          count: turnBanner.nextActionRequiredSuccesses,
+                        })}
                       </span>
                     )}
                   </span>
@@ -479,7 +545,7 @@ export function TurnBannerTopSection({
                         onClick={p.onStartBattleTurnTracker}
                         className="pr-btn-primary min-h-9 px-3 py-1.5 text-xs"
                       >
-                        🎲 Avvia Turni (Iniziativa)
+                        {t('playerArena.turnBanner.startTurnsButton')}
                       </button>
                     )}
 
@@ -496,8 +562,8 @@ export function TurnBannerTopSection({
                         }`}
                       >
                         {isSupportOrZeroPowerMove
-                          ? '✨ Risolvi Mossa'
-                          : '⚡ Risolvi Colpo'}
+                          ? t('playerArena.dialogue.resolveMove')
+                          : t('playerArena.dialogue.resolveHit')}
                       </button>
                     )}
 
@@ -508,7 +574,7 @@ export function TurnBannerTopSection({
                         onClick={p.onConsumeBlockingStatusAndAdvance}
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-crimson)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-crimson)] transition-opacity hover:opacity-90"
                       >
-                        ⚡ Consuma stato e passa turno
+                        {t('playerArena.turnBanner.consumeStatusButton')}
                       </button>
                     )}
 
@@ -518,7 +584,9 @@ export function TurnBannerTopSection({
                       onClick={p.onEndRound}
                       className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-teal)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-teal)] transition-opacity hover:opacity-90"
                     >
-                      🏁 Chiudi Round → Round {currentRoundNumber + 1}
+                      {t('playerArena.turnBanner.endRoundButton', {
+                        nextRound: currentRoundNumber + 1,
+                      })}
                     </button>
                   )}
 
@@ -536,10 +604,11 @@ export function TurnBannerTopSection({
                         }
                         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                       >
-                        🎯 Metti in azione{' '}
-                        {turnBanner.actorName
-                          ? formatDisplayName(turnBanner.actorName)
-                          : 'Attivo'}
+                        {t('playerArena.turnBanner.syncAttackerButton', {
+                          name: turnBanner.actorName
+                            ? formatDisplayName(turnBanner.actorName)
+                            : t('playerArena.turnBanner.activeFallback'),
+                        })}
                       </button>
                     ) : (
                       canAdvanceTurn &&
@@ -555,8 +624,12 @@ export function TurnBannerTopSection({
                           }
                         >
                           {nextTurnEntry
-                            ? `Passa a ${formatDisplayName(nextTurnEntry.displayName)} →`
-                            : 'Concludi Turno →'}
+                            ? t('playerArena.turnBanner.passToButton', {
+                                name: formatDisplayName(
+                                  nextTurnEntry.displayName,
+                                ),
+                              })
+                            : t('playerArena.turnBanner.endTurnButton')}
                         </button>
                       )
                     ))}
@@ -566,15 +639,19 @@ export function TurnBannerTopSection({
 
             <div className="space-y-0.5">
               <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-text)] sm:text-[15px]">
-                {turnBanner.headlineIt}
+                {turnBannerCopy.headline}
               </p>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-snug text-[var(--pr-text-muted)]">
-                <span>{turnBanner.subtextIt}</span>
+                <span>{turnBannerCopy.subtext}</span>
                 {turnTracker?.active && (
                   <span className="inline-flex items-center gap-1 rounded bg-[var(--pr-surface)]/80 px-1.5 py-0.5 text-[11px] font-semibold text-[var(--pr-text)]">
-                    <span className="text-[var(--pr-text-muted)]">Dopo:</span>
+                    <span className="text-[var(--pr-text-muted)]">
+                      {t('playerArena.turnBanner.nextPrefix')}
+                    </span>
                     {nextTurnPreview?.shouldEndRound
-                      ? `Fine Round ${currentRoundNumber}`
+                      ? t('playerArena.turnBanner.endRoundPreview', {
+                          round: currentRoundNumber,
+                        })
                       : nextTurnEntry
                         ? formatDisplayName(nextTurnEntry.displayName)
                         : '—'}
@@ -589,26 +666,27 @@ export function TurnBannerTopSection({
       {/* Striscia Turni Compatta (Battle HUD) sopra il Campo */}
       {turnTracker?.active && sortedTurnEntries.length > 0 ? (
         <section
-          {...italianFallbackLangProps}
-          aria-label="Striscia Turni"
+          aria-label={t('playerArena.turnStrip.regionAria')}
           className="overflow-hidden rounded-xl border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] shadow-xs"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 bg-[#3C3C3B] px-3 py-1.5 text-white">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded bg-[#B82525] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
-                Tracker Turni
+                {t('playerArena.turnStrip.trackerBadge')}
               </span>
               <span className="font-mono-num text-xs font-extrabold text-white">
-                Round {turnTracker.round}
+                {t('playerArena.turnBanner.roundLabel', {
+                  round: turnTracker.round,
+                })}
               </span>
               {trickRoomActive && (
                 <span className="rounded border border-[#A76EC2]/60 bg-[#A76EC2]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F3E8FF]">
-                  Distortozona ⇅
+                  {t('playerArena.turnStrip.trickRoomBadge')}
                 </span>
               )}
               {turnTracker.freeplayPaused && (
                 <span className="rounded border border-[#E8B13E]/60 bg-[#E8B13E]/25 px-1.5 py-0.5 text-[10px] font-bold text-[#F9EAC7]">
-                  Pausa Roleplay
+                  {t('playerArena.turnStrip.roleplayPauseBadge')}
                 </span>
               )}
             </div>
@@ -629,20 +707,20 @@ export function TurnBannerTopSection({
                 entry.refId === turnTracker.activeTurnRefId && !isKo;
               const overLimit = isOverRoundActionLimit(entry);
               const statusLabel = isKo
-                ? 'KO'
+                ? t('playerArena.badge.ko')
                 : isCurrent
-                  ? 'DI TURNO'
+                  ? t('playerArena.turnStrip.statusCurrent')
                   : entry.turnCompleted
-                    ? 'Ha agito'
+                    ? t('playerArena.turnStrip.statusActed')
                     : entry.delayed
-                      ? 'Ritardato'
+                      ? t('playerArena.turnStrip.statusDelayed')
                       : null;
               const entryDisplayName = isTrainerEntry
                 ? entry.displayName
                 : formatDisplayName(entry.displayName);
               const entryOwnerBadge = isTrainerEntry
                 ? null
-                : resolvePlayerViewOwnerBadge(entry.refId, p.groups);
+                : resolvePlayerViewOwnerBadge(entry.refId, p.groups, lang);
 
               return (
                 <div
@@ -701,7 +779,10 @@ export function TurnBannerTopSection({
                     )}
                     <div className="mt-0.5 flex items-center gap-1.5">
                       <span
-                        title={`Azioni nel Round: ${entry.actionsUsed}/${SOFT_MAX_ACTIONS_PER_ROUND}`}
+                        title={t('playerArena.turnStrip.actionsInRoundTitle', {
+                          used: entry.actionsUsed,
+                          max: SOFT_MAX_ACTIONS_PER_ROUND,
+                        })}
                         className={`text-[10px] leading-none tracking-tight ${
                           overLimit
                             ? 'text-[var(--pr-accent-gold-text)]'
@@ -743,12 +824,24 @@ export function TurnBannerTopSection({
                       )}
                       {pkmn?.chargingMove && (
                         <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-gold-text)]">
-                          ⚡ Carica: {pkmn.chargingMove.moveNameIt}
+                          {t('playerArena.hud.chargingChip', {
+                            move: resolveTrackedMoveName(
+                              p.data,
+                              pkmn.chargingMove,
+                              lang,
+                            ),
+                          })}
                         </span>
                       )}
                       {pkmn?.outOfRange && (
                         <span className="inline-block max-w-[110px] truncate rounded border border-[var(--pr-accent-sky)]/50 bg-[var(--pr-chip-sky-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-sky-text)]">
-                          🕳️ Fuori Tiro: {pkmn.outOfRange.moveNameIt}
+                          {t('playerArena.hud.outOfRangeChip', {
+                            move: resolveTrackedMoveName(
+                              p.data,
+                              pkmn.outOfRange,
+                              lang,
+                            ),
+                          })}
                         </span>
                       )}
                     </div>
@@ -761,11 +854,13 @@ export function TurnBannerTopSection({
           {isLocalTrainerTurn && activeTurnEntry && (
             <div
               role="region"
-              aria-label="Azioni rapide turno Allenatore"
+              aria-label={t('playerArena.turnStrip.trainerTurnAria')}
               className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 border-[var(--pr-accent-emerald)]/60 bg-[var(--pr-chip-emerald-bg)] px-3 py-2 text-xs text-[var(--pr-text)]"
             >
               <span className="font-display font-extrabold text-[var(--pr-accent-emerald-text)]">
-                🎯 È IL TURNO DEL TUO ALLENATORE! ({activeTurnEntry.displayName})
+                {t('playerArena.turnStrip.trainerTurnHeadline', {
+                  name: activeTurnEntry.displayName,
+                })}
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
@@ -776,7 +871,7 @@ export function TurnBannerTopSection({
                   }}
                   className="min-h-8 rounded-lg border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/22"
                 >
-                  BORSA
+                  {t('playerArena.menu.bag')}
                 </button>
                 <button
                   type="button"
@@ -784,7 +879,7 @@ export function TurnBannerTopSection({
                   className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-sky)]/55 bg-[var(--pr-chip-sky-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-sky-text)] hover:bg-[var(--pr-accent-sky)]/22"
                 >
                   <PokeballIcon size={12} className="shrink-0" />
-                  CATTURA
+                  {t('playerArena.menu.capture')}
                 </button>
                 <button
                   type="button"
@@ -792,19 +887,19 @@ export function TurnBannerTopSection({
                   className="inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--pr-accent-teal)]/55 bg-[var(--pr-chip-teal-bg)] px-2.5 text-[11px] font-extrabold text-[var(--pr-accent-teal-text)] hover:bg-[var(--pr-accent-teal)]/22"
                 >
                   <D6SuccessIcon size={12} className="shrink-0" />
-                  AZIONI
+                  {t('playerArena.menu.actions')}
                 </button>
                 {canAdvanceTurn &&
                   p.onCompleteTurn &&
                   !(Boolean(nextTurnPreview?.shouldEndRound) && isLiveNonMaster) && (
                     <button
-                    type="button"
-                    onClick={p.onCompleteTurn}
-                    className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
-                  >
-                    Concludi Turno →
-                  </button>
-                )}
+                      type="button"
+                      onClick={p.onCompleteTurn}
+                      className="min-h-8 rounded-lg bg-[var(--pr-accent-emerald)] px-2.5 text-[11px] font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
+                    >
+                      {t('playerArena.turnBanner.endTurnButton')}
+                    </button>
+                  )}
               </div>
             </div>
           )}
@@ -819,12 +914,12 @@ export function TurnBannerTopSection({
                 aria-hidden="true"
               />
               <span>
-                <strong>{activeTurnEntry.displayName}</strong> ha già raggiunto{' '}
+                <strong>{activeTurnEntry.displayName}</strong>{' '}
+                {t('playerArena.turnStrip.overActionLimitBefore')}{' '}
                 <span className="font-mono-num font-bold">
                   {activeTurnEntry.actionsUsed}/{SOFT_MAX_ACTIONS_PER_ROUND}
                 </span>{' '}
-                azioni in questo Round (limite morbido — puoi comunque
-                proseguire).
+                {t('playerArena.turnStrip.overActionLimitAfter')}
               </span>
             </div>
           )}
@@ -839,15 +934,16 @@ export function TurnBannerTopSection({
                 aria-hidden="true"
               />
               <span>
-                <strong>{activeTurnEntry.displayName}</strong> ha superato i{' '}
+                <strong>{activeTurnEntry.displayName}</strong>{' '}
+                {t('playerArena.turnStrip.overSwitchLimitBefore')}{' '}
                 <span className="font-mono-num font-bold">
                   {FREE_SWITCHES_PER_ROUND}
                 </span>{' '}
-                cambi gratuiti nel Round (
+                {t('playerArena.turnStrip.overSwitchLimitMid')}
                 <span className="font-mono-num font-bold">
                   {activeTurnEntry.switchesUsedThisRound}
                 </span>{' '}
-                cambi — avviso morbido).
+                {t('playerArena.turnStrip.overSwitchLimitAfter')}
               </span>
             </div>
           )}
@@ -864,7 +960,7 @@ export function KoPivotAlertsSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
   const {
     panel,
     setPanel,
@@ -889,15 +985,16 @@ export function KoPivotAlertsSection({
         playerMultiKoSlots.length > 0 &&
         p.onDeployMultiKoReplacements && (
           <section
-            {...italianFallbackLangProps}
             role="region"
-            aria-label="Subentro rapido Multi-KO"
+            aria-label={t('playerArena.multiKo.regionAria')}
             className="pr-card-editorial border-2 border-[var(--pr-accent-crimson)]/65"
           >
             <div className="space-y-2.5 px-3.5 py-3 text-xs text-[var(--pr-text)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-display text-sm font-extrabold text-[var(--pr-accent-crimson-text)]">
-                  🔄 Scegli i sostituti ({playerMultiKoSlots.length} Pokémon KO)
+                  {t('playerArena.multiKo.title', {
+                    count: playerMultiKoSlots.length,
+                  })}
                 </p>
               </div>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -910,7 +1007,9 @@ export function KoPivotAlertsSection({
                       className="pr-panel-inset flex flex-col gap-1 p-2"
                     >
                       <span className="text-[11px] font-bold text-[var(--pr-accent-crimson-text)]">
-                        Sostituisci {slot.koName} (KO)
+                        {t('playerArena.multiKo.replaceLabel', {
+                          name: slot.koName,
+                        })}
                       </span>
                       <select
                         value={chosen}
@@ -933,12 +1032,17 @@ export function KoPivotAlertsSection({
                           return (
                             <option key={candId} value={candId}>
                               {mon
-                                ? `${mon.nickname} (${mon.currentHp} PS)`
+                                ? t('playerArena.multiKo.candidateHpOption', {
+                                    name: mon.nickname,
+                                    hp: mon.currentHp,
+                                  })
                                 : candId}
                             </option>
                           );
                         })}
-                        <option value="__none__">Lascia vuoto</option>
+                        <option value="__none__">
+                          {t('playerArena.multiKo.leaveEmptyOption')}
+                        </option>
                       </select>
                     </label>
                   );
@@ -970,7 +1074,7 @@ export function KoPivotAlertsSection({
                 className="pr-btn-primary min-h-10 w-full px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:w-auto"
               >
                 <PokeballIcon size={14} className="shrink-0" />
-                Manda in campo i sostituti
+                {t('playerArena.multiKo.deployButton')}
               </button>
             </div>
           </section>
@@ -979,20 +1083,20 @@ export function KoPivotAlertsSection({
       {/* Banner Pivot d'Emergenza (Fuggifuggi / Passoindietro) */}
       {isLocalEmergencyPivot && p.pendingEmergencyPivot && (
         <section
-          {...italianFallbackLangProps}
           role="region"
-          aria-label="Uscita d'Emergenza"
+          aria-label={t('playerArena.emergencyPivot.regionAria')}
           className="pr-card-editorial border-2 border-[var(--pr-accent-gold)]/65"
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
             <div className="space-y-0.5">
               <p className="font-display text-sm font-extrabold text-[var(--pr-accent-gold)]">
-                🏃 Uscita d&apos;Emergenza! {p.pendingEmergencyPivot.fromNickname}{' '}
-                è sceso ≤ 50% PS: scegli un sostituto gratuito (Pivot)
+                {t('playerArena.emergencyPivot.title', {
+                  name: p.pendingEmergencyPivot.fromNickname,
+                })}
               </p>
               {emergencyPivotCandidates.length === 0 && (
                 <p className="text-[11px] text-[var(--pr-text-muted)]">
-                  Nessun compagno vivo disponibile per il cambio.
+                  {t('playerArena.emergencyPivot.noCandidates')}
                 </p>
               )}
             </div>
@@ -1006,7 +1110,10 @@ export function KoPivotAlertsSection({
                     className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3 py-1.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
                   >
                     <PokeballIcon size={13} className="shrink-0" />
-                    Manda {cand.pokemon.nickname} ({cand.pokemon.currentHp} PS)
+                    {t('playerArena.emergencyPivot.sendCandidate', {
+                      name: cand.pokemon.nickname,
+                      hp: cand.pokemon.currentHp,
+                    })}
                   </button>
                 ))}
               {p.onDismissEmergencyPivot && (
@@ -1015,7 +1122,7 @@ export function KoPivotAlertsSection({
                   onClick={p.onDismissEmergencyPivot}
                   className="pr-btn-secondary min-h-9 px-2.5 py-1.5 text-xs"
                 >
-                  Resta in campo
+                  {t('playerArena.emergencyPivot.stayOnField')}
                 </button>
               )}
             </div>
@@ -1028,7 +1135,6 @@ export function KoPivotAlertsSection({
         playerMultiKoSlots.length === 0 &&
         panel !== 'team' && (
           <div
-            {...italianFallbackLangProps}
             className={`pr-card-editorial border-2 ${
               ownsPivotSource && p.pendingPivotSwitch?.isBatonPass
                 ? 'border-[var(--pr-accent-violet)]/65'
@@ -1049,41 +1155,56 @@ export function KoPivotAlertsSection({
                   {ownsPivotSource && p.pendingPivotSwitch?.isBatonPass ? (
                     <>
                       <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[var(--pr-accent-violet-text)]">
-                        🔄 Staffetta pronta!
+                        {t('playerArena.team.batonPassReadyBadge')}
                       </span>
-                      <span>Chi mandi in campo?</span>
+                      <span>{t('playerArena.team.whoToSendOut')}</span>
                     </>
                   ) : (
                     <span>
                       {ownsPivotSource && p.pendingPivotSwitch
-                        ? `Cambio Pivot (${p.pendingPivotSwitch.moveNameIt}) — Chi mandi in campo?`
-                        : `${p.attacker?.nickname ?? 'Il tuo Pokémon'} è KO (0 PS) — Chi mandi in campo?`}
+                        ? t('playerArena.team.pivotHeader', {
+                            move: resolvePivotMoveName(
+                              p.data,
+                              p.pendingPivotSwitch,
+                              lang,
+                            ),
+                          })
+                        : t('playerArena.quickSwitch.koPrompt', {
+                            name:
+                              p.attacker?.nickname ??
+                              t('playerArena.quickSwitch.yourPokemonFallback'),
+                          })}
                     </span>
                   )}
                 </div>
                 {ownsPivotSource && p.pendingPivotSwitch?.isBatonPass && (
-                <p className="text-[11px] text-[var(--pr-text-muted)]">
-                  {p.pendingPivotSwitch.batonPassSummaryNotes &&
-                  p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
-                    ? `Trasferisce: ${p.pendingPivotSwitch.batonPassSummaryNotes.join(' • ')}`
-                    : 'Trasferisce modificatori e stati compatibili al subentrante.'}
-                </p>
-              )}
+                  <p className="text-[11px] text-[var(--pr-text-muted)]">
+                    {p.pendingPivotSwitch.batonPassSummaryNotes &&
+                    p.pendingPivotSwitch.batonPassSummaryNotes.length > 0
+                      ? t('playerArena.quickSwitch.batonPassTransfersList', {
+                          notes:
+                            p.pendingPivotSwitch.batonPassSummaryNotes.join(
+                              ' • ',
+                            ),
+                        })
+                      : t('playerArena.quickSwitch.batonPassTransfersDefault')}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setTeamSide('attacker');
+                  setPanel('team');
+                }}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
+              >
+                <PokeballIcon size={14} className="shrink-0" />
+                {t('playerArena.quickSwitch.chooseReplacement')}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setTeamSide('attacker');
-                setPanel('team');
-              }}
-              className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--pr-accent-emerald)] px-3.5 text-xs font-extrabold text-[var(--pr-on-emerald)] transition-opacity hover:opacity-90"
-            >
-              <PokeballIcon size={14} className="shrink-0" />
-              Scegli sostituto
-            </button>
           </div>
-        </div>
-      )}
+        )}
     </>
   );
 }
@@ -1095,7 +1216,7 @@ export function ReactionAndTurnAlertsSection({
   p: PlayerArenaViewProps;
   ctx: PlayerArenaCtx;
 }) {
-  const italianFallbackLangProps = useItalianFallbackLangProps();
+  const { t, lang } = useI18n();
   const {
     setPanel,
     setRolledMoveMeta,
@@ -1116,23 +1237,32 @@ export function ReactionAndTurnAlertsSection({
     <>
       {/* Finestra di Reazione Automatica Live 1-tocco (parallela, non bloccante) */}
       {evaluatedPendingReactions.length > 0 && (
-        <div {...italianFallbackLangProps} className="space-y-2.5">
+        <div className="space-y-2.5">
           {evaluatedPendingReactions.map(({ prompt, permission }) => {
+            const promptMoveLabel = resolvePromptMoveName(p.data, prompt, lang);
             const succText = prompt.isNeverMiss
-              ? 'colpo sicuro'
-              : `${prompt.accuracySuccesses} ${
-                  prompt.accuracySuccesses === 1 ? 'successo' : 'successi'
-                }`;
+              ? t('playerArena.liveReaction.neverMiss')
+              : prompt.accuracySuccesses === 1
+                ? t('playerArena.message.successOne', {
+                    count: prompt.accuracySuccesses,
+                  })
+                : t('playerArena.message.successMany', {
+                    count: prompt.accuracySuccesses,
+                  });
             const succShortText = prompt.isNeverMiss
-              ? 'colpo sicuro'
-              : `${prompt.accuracySuccesses} succ.`;
+              ? t('playerArena.liveReaction.neverMiss')
+              : t('playerArena.liveReaction.successShort', {
+                  count: prompt.accuracySuccesses,
+                });
 
             if (!permission.canRespond) {
               return (
                 <div
                   key={`pending-react-wait-${prompt.id}`}
                   role="status"
-                  aria-label={`In attesa della reazione per ${prompt.defenderName}`}
+                  aria-label={t('playerArena.liveReaction.waitingAria', {
+                    defender: prompt.defenderName,
+                  })}
                   className="pr-card flex items-start gap-2 border border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-3.5 py-2.5 text-xs text-[var(--pr-text-muted)]"
                 >
                   <span aria-hidden="true" className="shrink-0">
@@ -1140,13 +1270,17 @@ export function ReactionAndTurnAlertsSection({
                   </span>
                   <p className="leading-snug">
                     <strong className="font-semibold text-[var(--pr-text)]">
-                      Attacco dichiarato ({prompt.moveName} · {succShortText})
+                      {t('playerArena.liveReaction.attackDeclared', {
+                        move: promptMoveLabel,
+                        accuracy: succShortText,
+                      })}
                     </strong>{' '}
-                    — In attesa della reazione di{' '}
+                    {t('playerArena.liveReaction.waitingOf')}{' '}
                     <strong className="font-semibold text-[var(--pr-text)]">
-                      {permission.waitingForLabel || 'Difensore'}
+                      {permission.waitingForLabel ||
+                        t('playerArena.shell.defenderFallback')}
                     </strong>{' '}
-                    per{' '}
+                    {t('playerArena.liveReaction.waitingFor')}{' '}
                     <strong className="font-semibold text-[var(--pr-text)]">
                       {prompt.defenderName}
                     </strong>
@@ -1197,37 +1331,54 @@ export function ReactionAndTurnAlertsSection({
               <section
                 key={`pending-react-card-${prompt.id}`}
                 role="region"
-                aria-label={`Finestra di Reazione Live per ${prompt.defenderName}`}
+                aria-label={t('playerArena.liveReaction.regionAria', {
+                  defender: prompt.defenderName,
+                })}
                 className="pr-card-editorial border-2 border-[var(--pr-accent-crimson)]/75"
               >
                 <div className="space-y-3 p-3.5 text-[var(--pr-text)]">
                   <div className="space-y-1">
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 rounded-md bg-[var(--pr-accent-crimson)] px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-[var(--pr-on-crimson)]">
-                        🛡️ TOCCA A TE REAGIRE!
+                        {t('playerArena.banner.reactionYou')}
                       </span>
                       {permission.isMasterOverride && (
                         <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--pr-accent-gold-text)]">
-                          Override Master ({permission.waitingForLabel})
+                          {t('playerArena.liveReaction.masterOverrideBadge', {
+                            owner: permission.waitingForLabel,
+                          })}
                         </span>
                       )}
                     </div>
                     <p className="font-display text-sm font-extrabold leading-snug text-[var(--pr-text)]">
-                      {prompt.defenderName} sotto attacco da{' '}
-                      {prompt.attackerName} con {prompt.moveName} · {succText}
+                      {t('playerArena.liveReaction.underAttack', {
+                        defender: prompt.defenderName,
+                        attacker: prompt.attackerName,
+                        move: promptMoveLabel,
+                        accuracy: succText,
+                      })}
                     </p>
                     {redirectedFromName && (
                       <p className="text-[11px] font-bold text-[var(--pr-accent-gold)]">
-                        🔀 Rediretto da {redirectedFromName}
+                        {t('playerArena.liveReaction.redirectedFrom', {
+                          name: redirectedFromName,
+                        })}
                       </p>
                     )}
                     <p className="font-mono-num text-[11px] font-semibold text-[var(--pr-text-muted)]">
-                      Azioni nel Round: {defActionsUsed}/
-                      {SOFT_MAX_ACTIONS_PER_ROUND}
-                      {' • Schivata/Contrasto ignorano Azioni Multiple'}
+                      {t('playerArena.liveReaction.actionsInRound', {
+                        used: defActionsUsed,
+                        max: SOFT_MAX_ACTIONS_PER_ROUND,
+                      })}
+                      {t('playerArena.liveReaction.ignoreMultiActions')}
                       {nextDefRequiredSuccesses > 1
-                        ? ` • Mosse di Reazione: ${nextDefRequiredSuccesses} successi richiesti`
-                        : ' • Mosse di Reazione: 1 successo richiesto'}
+                        ? t(
+                            'playerArena.liveReaction.reactionMovesRequiredMany',
+                            { count: nextDefRequiredSuccesses },
+                          )
+                        : t(
+                            'playerArena.liveReaction.reactionMovesRequiredOne',
+                          )}
                     </p>
                   </div>
 
@@ -1244,11 +1395,11 @@ export function ReactionAndTurnAlertsSection({
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <D6SuccessIcon size={15} className="shrink-0" />
-                        Schiva
+                        {t('playerArena.dialogue.dodgeButton')}
                       </span>
                       {prompt.isNeverMiss && (
                         <span className="text-[10px] font-bold">
-                          Infallibile
+                          {t('playerArena.liveReaction.neverMissSub')}
                         </span>
                       )}
                     </button>
@@ -1265,7 +1416,7 @@ export function ReactionAndTurnAlertsSection({
                     >
                       <span className="inline-flex items-center gap-1.5">
                         <D6SuccessIcon size={15} className="shrink-0" />
-                        Contrasta
+                        {t('playerArena.dialogue.clashButton')}
                       </span>
                     </button>
 
@@ -1296,7 +1447,7 @@ export function ReactionAndTurnAlertsSection({
                             size={13}
                             className="shrink-0"
                           />
-                          <span>{entry.move.nameIt}</span>
+                          <span>{getLocalizedMoveName(entry.move, lang)}</span>
                           {entry.priorityTag && (
                             <span className="rounded border border-[var(--pr-accent-violet)]/45 bg-[var(--pr-chip-violet-bg)] px-1 py-0.5 text-[9px] font-bold text-[var(--pr-accent-violet-text)]">
                               [{entry.priorityTag}]
@@ -1305,12 +1456,17 @@ export function ReactionAndTurnAlertsSection({
                         </span>
                         <span className="text-[10px] font-semibold text-[var(--pr-text-muted)]">
                           {entry.targetImmune
-                            ? 'Buio immune a Burla'
+                            ? t('playerArena.actions.darkImmunePrankster')
                             : entry.move.reaction
-                              ? `Reazione ${entry.move.reaction}`
+                              ? t('playerArena.liveReaction.reactionPriority', {
+                                  priority: entry.move.reaction,
+                                })
                               : entry.move.lateReaction
-                                ? `Tardiva ${entry.move.lateReaction}`
-                                : 'Reazione 1'}
+                                ? t(
+                                    'playerArena.liveReaction.lateReactionPriority',
+                                    { priority: entry.move.lateReaction },
+                                  )
+                                : t('playerArena.liveReaction.reactionDefault')}
                         </span>
                       </button>
                     ))}
@@ -1328,9 +1484,11 @@ export function ReactionAndTurnAlertsSection({
                         }
                         className="flex min-h-12 flex-col items-center justify-center rounded-xl border-2 border-[var(--pr-border-strong)] bg-[var(--pr-surface-alt)] px-4 py-2 text-sm font-bold text-[var(--pr-text)] transition-colors hover:bg-[var(--pr-surface-hover)]"
                       >
-                        <span>💥 Incassa</span>
+                        <span>
+                          {t('playerArena.liveReaction.takeHitButton')}
+                        </span>
                         <span className="text-[10px] font-normal text-[var(--pr-text-muted)]">
-                          0 azioni
+                          {t('playerArena.liveReaction.zeroActions')}
                         </span>
                       </button>
                     )}
@@ -1347,19 +1505,22 @@ export function ReactionAndTurnAlertsSection({
         (p.lastMultiTargetSummary.rows.length > 0 ||
           p.lastMultiTargetSummary.redirectionNote) && (
           <section
-            {...italianFallbackLangProps}
             role="status"
-            aria-label="Riepilogo colpo multi-bersaglio"
+            aria-label={t('playerArena.multiTargetSummary.regionAria')}
             className="pr-card-editorial border border-[var(--pr-accent-emerald)]/55"
           >
             <div className="space-y-2 p-3 text-xs text-[var(--pr-text)]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-display font-extrabold text-[var(--pr-accent-emerald)]">
-                  📊 Esito {p.lastMultiTargetSummary.moveName}
+                  {t('playerArena.multiTargetSummary.title', {
+                    move: p.lastMultiTargetSummary.moveName,
+                  })}
                 </p>
                 {p.lastMultiTargetSummary.moxieGain > 0 && (
                   <span className="rounded-md border border-[var(--pr-accent-gold)]/55 bg-[var(--pr-chip-gold-bg)] px-2 py-0.5 text-[10px] font-black text-[var(--pr-accent-gold-text)]">
-                    🔥 Arroganza +{p.lastMultiTargetSummary.moxieGain} Forza!
+                    {t('playerArena.multiTargetSummary.moxieGain', {
+                      gain: p.lastMultiTargetSummary.moxieGain,
+                    })}
                   </span>
                 )}
               </div>
@@ -1405,7 +1566,7 @@ export function ReactionAndTurnAlertsSection({
                         )}
                         {row.isKo && (
                           <span className="rounded bg-[var(--pr-accent-crimson)] px-1.5 py-0.5 text-[9px] font-black text-[var(--pr-on-crimson)]">
-                            💀 KO!
+                            {t('playerArena.multiTargetSummary.koBadge')}
                           </span>
                         )}
                       </div>
@@ -1418,79 +1579,92 @@ export function ReactionAndTurnAlertsSection({
         )}
 
       {/* Banner 1-tocco Mossa a 2 Turni pronta (Turno 2/2) */}
-      {attackerPendingTwoTurn && p.attacker && (
-        <section
-          {...italianFallbackLangProps}
-          role="region"
-          aria-label="Mossa a 2 turni pronta"
-          className={`pr-card-editorial border-2 ${
-            attackerIsOutOfRange
-              ? 'border-[var(--pr-accent-sky)]/70'
-              : 'border-[var(--pr-accent-gold)]/70'
-          }`}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
-            <div
-              className={`font-display text-sm font-extrabold ${
+      {attackerPendingTwoTurn &&
+        p.attacker &&
+        (() => {
+          const twoTurnMoveName = resolveTrackedMoveName(
+            p.data,
+            attackerPendingTwoTurn,
+            lang,
+          );
+          return (
+            <section
+              role="region"
+              aria-label={t('playerArena.twoTurn.regionAria')}
+              className={`pr-card-editorial border-2 ${
                 attackerIsOutOfRange
-                  ? 'text-[var(--pr-accent-sky)]'
-                  : 'text-[var(--pr-accent-gold)]'
+                  ? 'border-[var(--pr-accent-sky)]/70'
+                  : 'border-[var(--pr-accent-gold)]/70'
               }`}
             >
-              {attackerIsOutOfRange ? '🕳️' : '⚡'} {p.attacker.nickname} è
-              pronto:{' '}
-              <span className="underline">
-                {attackerPendingTwoTurn.moveNameIt}
-              </span>{' '}
-              (Turno 2/2)
-            </div>
-            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-              {p.onReleaseTwoTurnMove &&
-                (() => {
-                  const pendingTwoTurnMove =
-                    p.data.movesMap[attackerPendingTwoTurn.moveId];
-                  const twoTurnNeedsTarget = pendingTwoTurnMove
-                    ? moveRequiresTarget(pendingTwoTurnMove)
-                    : true;
-                  const canReleaseTwoTurn = Boolean(
-                    !isAttackerKo && (!twoTurnNeedsTarget || hasValidTarget),
-                  );
-                  return (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-[var(--pr-text)]">
+                <div
+                  className={`font-display text-sm font-extrabold ${
+                    attackerIsOutOfRange
+                      ? 'text-[var(--pr-accent-sky)]'
+                      : 'text-[var(--pr-accent-gold)]'
+                  }`}
+                >
+                  {attackerIsOutOfRange ? '🕳️' : '⚡'}{' '}
+                  {t('playerArena.twoTurn.readyPrefix', {
+                    name: p.attacker.nickname,
+                  })}{' '}
+                  <span className="underline">{twoTurnMoveName}</span>{' '}
+                  {t('playerArena.twoTurn.turnTwoOfTwo')}
+                </div>
+                <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+                  {p.onReleaseTwoTurnMove &&
+                    (() => {
+                      const pendingTwoTurnMove =
+                        p.data.movesMap[attackerPendingTwoTurn.moveId];
+                      const twoTurnNeedsTarget = pendingTwoTurnMove
+                        ? moveRequiresTarget(pendingTwoTurnMove)
+                        : true;
+                      const canReleaseTwoTurn = Boolean(
+                        !isAttackerKo && (!twoTurnNeedsTarget || hasValidTarget),
+                      );
+                      return (
+                        <button
+                          type="button"
+                          disabled={!canReleaseTwoTurn}
+                          title={
+                            !canReleaseTwoTurn
+                              ? isAttackerKo
+                                ? t('playerArena.fight.disabledKo')
+                                : t('playerArena.fight.disabledNoTarget')
+                              : undefined
+                          }
+                          onClick={() => {
+                            setRolledMoveMeta({
+                              resultKey: null,
+                              moveLabel: '',
+                            });
+                            p.onReleaseTwoTurnMove?.();
+                            setPanel(null);
+                          }}
+                          className="pr-btn-primary min-h-11 flex-1 px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                        >
+                          <D6SuccessIcon size={14} className="shrink-0" />
+                          {t('playerArena.twoTurn.releaseButton', {
+                            move: twoTurnMoveName,
+                          })}
+                        </button>
+                      );
+                    })()}
+                  {p.onCancelTwoTurnMove && (
                     <button
                       type="button"
-                      disabled={!canReleaseTwoTurn}
-                      title={
-                        !canReleaseTwoTurn
-                          ? isAttackerKo
-                            ? 'Il Pokémon è KO'
-                            : 'Seleziona un bersaglio valido'
-                          : undefined
-                      }
-                      onClick={() => {
-                        setRolledMoveMeta({ resultKey: null, moveLabel: '' });
-                        p.onReleaseTwoTurnMove?.();
-                        setPanel(null);
-                      }}
-                      className="pr-btn-primary min-h-11 flex-1 px-3.5 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+                      onClick={p.onCancelTwoTurnMove}
+                      className="pr-btn-secondary min-h-11 px-3 py-2 text-xs"
                     >
-                      <D6SuccessIcon size={14} className="shrink-0" />
-                      Rilascia {attackerPendingTwoTurn.moveNameIt}!
+                      {t('playerArena.twoTurn.cancelCharge')}
                     </button>
-                  );
-                })()}
-              {p.onCancelTwoTurnMove && (
-                <button
-                  type="button"
-                  onClick={p.onCancelTwoTurnMove}
-                  className="pr-btn-secondary min-h-11 px-3 py-2 text-xs"
-                >
-                  Annulla carica
-                </button>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
+                  )}
+                </div>
+              </div>
+            </section>
+          );
+        })()}
     </>
   );
 }
