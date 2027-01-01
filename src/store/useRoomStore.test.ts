@@ -1421,6 +1421,208 @@ describe('useRoomStore flush failure gates and in-flight sync races', () => {
     expect(useGameStore.getState().trainer.money).toBe(777);
   });
 
+  it('hydrates remote Master edits to recently flushed money and team on a coalesced server snapshot without rolling them back on the next local edit', async () => {
+    const doc = await joinRoomAs('ECHO-7016');
+    firestoreMocks.updateDoc.mockReset();
+
+    const localTeam = [
+      {
+        instanceId: 'pk-coalesced-1',
+        speciesId: 'pikachu',
+        nickname: 'LocalPika',
+        currentHp: 3,
+        currentWill: 2,
+        happiness: 2,
+        loyalty: 2,
+        trainingPoints: 0,
+        statuses: [],
+        chargingMove: null,
+        outOfRange: null,
+      } as never,
+    ];
+    const masterTeam = [
+      {
+        instanceId: 'pk-coalesced-1',
+        speciesId: 'pikachu',
+        nickname: 'MasterPika',
+        currentHp: 6,
+        currentWill: 3,
+        happiness: 3,
+        loyalty: 3,
+        trainingPoints: 0,
+        statuses: [],
+        chargingMove: null,
+        outOfRange: null,
+      } as never,
+    ];
+
+    const firstTxUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc.players['player-1']),
+          }),
+          update: firstTxUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    // Player edits money and team and flushes; transaction resolves before onSnapshot echoes
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+      team: localTeam,
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(firstTxUpdate).toHaveBeenCalledTimes(1);
+
+    // Coalesced server snapshot arrives with Master's newer edits to money and team
+    const masterCoalescedPlayer = {
+      ...doc.players['player-1'],
+      money: 500,
+      team: masterTeam,
+      lastPatchId: 'master-coalesced-patch',
+    };
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': masterCoalescedPlayer,
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Master edits must hydrate into useGameStore rather than being dropped by stale pending-patch protection
+    expect(useGameStore.getState().trainer.money).toBe(500);
+    expect(useGameStore.getState().team).toEqual(masterTeam);
+
+    // Subsequent local edit to another field must not roll back the Master's money/team edits on Firestore
+    const secondTxUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) =>
+        cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(masterCoalescedPlayer),
+          }),
+          update: secondTxUpdate,
+          set: vi.fn(),
+        }),
+    );
+
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, badges: 5 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(secondTxUpdate).toHaveBeenCalledTimes(1);
+    const secondWrittenFields = secondTxUpdate.mock.calls[0][1] as Record<
+      string,
+      unknown
+    >;
+    expect(secondWrittenFields['badges']).toBe(5);
+    expect(secondWrittenFields).not.toHaveProperty('money');
+    expect(secondWrittenFields).not.toHaveProperty('team');
+    expect(useGameStore.getState().trainer.money).toBe(500);
+    expect(useGameStore.getState().team).toEqual(masterTeam);
+  });
+
+  it('keeps a dirty local edit protected on a recently flushed field when a coalesced server snapshot arrives', async () => {
+    const doc = await joinRoomAs('ECHO-7017');
+    firestoreMocks.updateDoc.mockClear();
+
+    // Flush an initial local edit to money
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    expect((await useRoomStore.getState().flushPendingSync()).ok).toBe(true);
+    expect(firestoreMocks.updateDoc).toHaveBeenCalledTimes(1);
+
+    // Make a new dirty local edit to money before the server snapshot arrives
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 375 },
+    }));
+
+    // Coalesced server snapshot arrives with a different remote money value and updated badges
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 500,
+            badges: 3,
+            lastPatchId: 'master-coalesced-dirty',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    // Dirty local money stays protected while untouched remote badges hydrate
+    expect(useGameStore.getState().trainer.money).toBe(375);
+    expect(useGameStore.getState().trainer.badges).toBe(3);
+  });
+
+  it('keeps an in-flight local edit protected when a server snapshot arrives before the flush resolves', async () => {
+    const doc = await joinRoomAs('ECHO-7018');
+    firestoreMocks.updateDoc.mockReset();
+
+    let releaseTx!: () => void;
+    const txGate = new Promise<void>((resolve) => {
+      releaseTx = resolve;
+    });
+    const txUpdate = vi.fn();
+    firestoreMocks.runTransaction.mockImplementationOnce(
+      async (_db: unknown, cb: (tx: unknown) => Promise<unknown>) => {
+        await txGate;
+        return cb({
+          get: async () => ({
+            exists: () => true,
+            data: () => structuredClone(doc.players['player-1']),
+          }),
+          update: txUpdate,
+          set: vi.fn(),
+        });
+      },
+    );
+
+    useGameStore.setState((state) => ({
+      trainer: { ...state.trainer, money: 250 },
+    }));
+    const flushPromise = useRoomStore.getState().flushPendingSync();
+    await Promise.resolve();
+
+    // Server snapshot arrives while activeLocalSyncFlushPromise is still in flight
+    snapshotHandlers[0].onNext({
+      exists: () => true,
+      data: () => ({
+        ...doc,
+        players: {
+          ...doc.players,
+          'player-1': {
+            ...doc.players['player-1'],
+            money: 500,
+            badges: 4,
+            lastPatchId: 'master-while-inflight',
+          },
+        },
+      }),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    });
+
+    expect(useGameStore.getState().trainer.money).toBe(250);
+    expect(useGameStore.getState().trainer.badges).toBe(4);
+
+    releaseTx();
+    expect((await flushPromise).ok).toBe(true);
+  });
+
   it('returns { ok: true } without calling updateDoc on no-op diff, and { ok: false } when previousRemote is missing', async () => {
     const doc = await joinRoomAs('EDGE-7002');
     firestoreMocks.updateDoc.mockClear();

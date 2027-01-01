@@ -558,7 +558,10 @@ let reconnectRetryAttempt = 0;
 let listenerAttachedWithAuth = false;
 const RECONNECT_BASE_DELAY_MS = 1000;
 const RECONNECT_MAX_DELAY_MS = 15000;
-const pendingPatchFieldsById = new Map<string, Set<PlayerSyncDataField>>();
+const pendingPatchFieldsById = new Map<
+  string,
+  Map<PlayerSyncDataField, unknown>
+>();
 const MAX_PENDING_PATCH_IDS = 50;
 let lastAppliedRemotePatchId: string | null = null;
 let connectionSeq = 0;
@@ -767,20 +770,27 @@ async function emitBestEffortCombatLogIntent(
   }
 }
 
-function getProtectedLocalFields(
-  extraProtectedFields?: ReadonlySet<PlayerSyncDataField>,
-): Set<PlayerSyncDataField> {
+function getProtectedLocalFields(options?: {
+  extraProtectedFields?: Iterable<PlayerSyncDataField>;
+  coalescedRemoteSelf?: RoomPlayerEntry;
+}): Set<PlayerSyncDataField> {
   const protectedFields = new Set<PlayerSyncDataField>(dirtyLocalFields);
   for (const field of inFlightLocalFields) {
     protectedFields.add(field);
   }
-  for (const fields of pendingPatchFieldsById.values()) {
-    for (const field of fields) {
-      protectedFields.add(field);
+  const coalescedRemoteSelf = options?.coalescedRemoteSelf;
+  for (const fieldBaselines of pendingPatchFieldsById.values()) {
+    for (const [field, baselineValue] of fieldBaselines) {
+      if (
+        !coalescedRemoteSelf ||
+        areSyncValuesEqual(coalescedRemoteSelf[field], baselineValue)
+      ) {
+        protectedFields.add(field);
+      }
     }
   }
-  if (extraProtectedFields) {
-    for (const field of extraProtectedFields) {
+  if (options?.extraProtectedFields) {
+    for (const field of options.extraProtectedFields) {
       protectedFields.add(field);
     }
   }
@@ -800,10 +810,10 @@ function hasPendingOrInFlightLocalSync(): boolean {
 
 function rememberPendingPatchId(
   patchId: string,
-  fields: Iterable<PlayerSyncDataField> = [],
+  fieldBaselines: ReadonlyMap<PlayerSyncDataField, unknown> = new Map(),
 ): void {
   pendingPatchFieldsById.delete(patchId);
-  pendingPatchFieldsById.set(patchId, new Set(fields));
+  pendingPatchFieldsById.set(patchId, new Map(fieldBaselines));
   while (pendingPatchFieldsById.size > MAX_PENDING_PATCH_IDS) {
     const oldest = pendingPatchFieldsById.keys().next().value;
     if (oldest === undefined) break;
@@ -814,6 +824,7 @@ function rememberPendingPatchId(
 function handleHydratedRemoteSelfPatch(
   remoteSelf: RoomPlayerEntry,
   metadata: { hasPendingWrites: boolean; fromCache: boolean },
+  isCoalescedServerSnapshot = false,
 ): boolean {
   const patchId = remoteSelf.lastPatchId;
   if (!patchId) return false;
@@ -828,9 +839,11 @@ function handleHydratedRemoteSelfPatch(
     } else if (!metadata.hasPendingWrites) {
       pendingPatchFieldsById.delete(patchId);
     }
-    const protectedFields = getProtectedLocalFields(
-      metadata.hasPendingWrites ? matchedPatchFields : undefined,
-    );
+    const protectedFields = getProtectedLocalFields({
+      extraProtectedFields: metadata.hasPendingWrites
+        ? matchedPatchFields.keys()
+        : undefined,
+    });
     applyRemotePlayerSnapshotToGameStore(
       remoteSelf,
       protectedFields.size > 0 ? protectedFields : undefined,
@@ -839,7 +852,9 @@ function handleHydratedRemoteSelfPatch(
   }
   if (patchId !== lastAppliedRemotePatchId) {
     lastAppliedRemotePatchId = patchId;
-    const protectedFields = getProtectedLocalFields();
+    const protectedFields = getProtectedLocalFields({
+      coalescedRemoteSelf: isCoalescedServerSnapshot ? remoteSelf : undefined,
+    });
     applyRemotePlayerSnapshotToGameStore(
       remoteSelf,
       protectedFields.size > 0 ? protectedFields : undefined,
@@ -1069,7 +1084,11 @@ async function flushPendingLocalSync(
     return { ok: true };
   }
 
-  rememberPendingPatchId(patchId, flushingFields);
+  const pendingFieldBaselines = new Map<PlayerSyncDataField, unknown>();
+  for (const field of flushingFields) {
+    pendingFieldBaselines.set(field, diffBaseline[field]);
+  }
+  rememberPendingPatchId(patchId, pendingFieldBaselines);
 
   for (const field of flushingFields) {
     inFlightLocalFields.add(field);
@@ -1555,6 +1574,9 @@ function attachRoomListeners(
     }
 
     // Anti-echo + merge per campo su edit locali pendenti + idratazione iniziale completa
+    const isCoalescedServerSnapshot =
+      reconciled.shouldClearPendingPatches &&
+      activeLocalSyncFlushPromise === null;
     let matchedPendingPatchId = false;
     if (selfSyncAction === 'clear_hydration') {
       cancelPendingLocalSync({ clearDirty: true });
@@ -1570,15 +1592,13 @@ function attachRoomListeners(
       matchedPendingPatchId = handleHydratedRemoteSelfPatch(
         remoteSelf,
         selfEventMetadata,
+        isCoalescedServerSnapshot,
       );
     }
 
     // P4-M09: Alla conferma server senza scritture pendenti, svuota eventuali patchId coalesced
     // solo se non c'è un flush in volo e non ci sono patch più recenti ancora in attesa di conferma
-    if (
-      reconciled.shouldClearPendingPatches &&
-      activeLocalSyncFlushPromise === null
-    ) {
+    if (isCoalescedServerSnapshot) {
       if (!matchedPendingPatchId) {
         pendingPatchFieldsById.clear();
       }
