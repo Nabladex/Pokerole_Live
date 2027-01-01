@@ -32,6 +32,7 @@ export interface RosterPokemonOption {
   groupKey: string;
   groupLabel: string;
   source: RosterPokemonSource;
+  npcId?: string;
   pokemon: PokemonInstance;
   isLocalOwned: boolean;
   isLocallyEditable: boolean;
@@ -129,6 +130,7 @@ export function buildSkillCheckPokemonRoster(params: {
           groupKey: `npc:${npc.id}`,
           groupLabel: npcLabel,
           source: 'npc',
+          npcId: npc.id,
           pokemon: pkmn,
           isLocalOwned: false,
           isLocallyEditable: isMasterOrLocal,
@@ -174,6 +176,7 @@ export function buildSkillCheckPokemonRoster(params: {
         groupKey: `npc:${npc.id}`,
         groupLabel: npcLabel,
         source: 'npc',
+        npcId: npc.id,
         pokemon: pkmn,
         isLocalOwned: false,
         isLocallyEditable: true,

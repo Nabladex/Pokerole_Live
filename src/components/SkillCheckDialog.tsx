@@ -83,6 +83,7 @@ import {
   resolvePrefillSelection,
   rollCustomPoolSkillCheck,
   type OpposedSideState,
+  type RosterPokemonOption,
   type StandardActorKind,
   type StandardSkillCheckResult,
   type TrainerAttrKey,
@@ -240,6 +241,9 @@ export function SkillCheckDialog({
   const roomNpcRoster = useRoomStore((s) => s.roomDoc?.npcRoster);
   const roomPlayerId = useRoomStore((s) => s.playerId);
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
+  const addRoomWild = useRoomStore((s) => s.addRoomWild);
+  const saveRoomWildBatch = useRoomStore((s) => s.saveRoomWildBatch);
+  const saveRoomNpcTrainer = useRoomStore((s) => s.saveRoomNpcTrainer);
   const applyRoomMedicineTreatment = useRoomStore(
     (s) => s.applyRoomMedicineTreatment,
   );
@@ -518,14 +522,20 @@ export function SkillCheckDialog({
       : effectiveActorKind === 'trainer'
         ? (trainer.currentWill ?? trainerDerived.maxWill)
         : (selectedPokemon?.currentWill ?? 0);
-  const plannedWillCost =
-    effectiveActorKind === 'custom'
-      ? 0
-      : (spendWill ? 1 : 0) + effectiveIgnoredPain;
+  const canEditStandardActorWill =
+    effectiveActorKind === 'trainer' ||
+    (effectiveActorKind === 'pokemon' &&
+      Boolean(selectedPokemonOption?.isLocallyEditable));
+  const plannedWillCost = !canEditStandardActorWill
+    ? 0
+    : (spendWill ? 1 : 0) + effectiveIgnoredPain;
   const hasInsufficientWill =
     plannedWillCost > 0 && activeCurWill < plannedWillCost;
 
-  if (ignoredPainSuccesses > maxIgnorablePain) {
+  if (!canEditStandardActorWill && (spendWill || ignoredPainSuccesses > 0)) {
+    setSpendWill(false);
+    setIgnoredPainSuccesses(0);
+  } else if (ignoredPainSuccesses > maxIgnorablePain) {
     setIgnoredPainSuccesses(maxIgnorablePain);
   }
 
@@ -623,6 +633,91 @@ export function SkillCheckDialog({
     }
   };
 
+  const deductPokemonWill = (
+    entries: ReadonlyArray<{ option: RosterPokemonOption; cost: number }>,
+  ) => {
+    const costByInstanceId = new Map<
+      string,
+      { option: RosterPokemonOption; cost: number }
+    >();
+    for (const entry of entries) {
+      if (!entry.option.isLocallyEditable || entry.cost <= 0) continue;
+      const instanceId = entry.option.pokemon.instanceId;
+      const prev = costByInstanceId.get(instanceId);
+      if (prev) {
+        prev.cost += entry.cost;
+      } else {
+        costByInstanceId.set(instanceId, {
+          option: entry.option,
+          cost: entry.cost,
+        });
+      }
+    }
+    if (costByInstanceId.size === 0) return;
+
+    if (!isLive) {
+      for (const [pokemonId, { cost }] of costByInstanceId.entries()) {
+        updatePokemon(pokemonId, (p) => ({
+          ...p,
+          currentWill: Math.max(0, p.currentWill - cost),
+        }));
+      }
+      return;
+    }
+
+    const wildUpdates: PokemonInstance[] = [];
+    const npcCostsByTrainerId = new Map<string, Map<string, number>>();
+
+    for (const [pokemonId, { option, cost }] of costByInstanceId.entries()) {
+      if (option.source === 'team') {
+        updatePokemon(pokemonId, (p) => ({
+          ...p,
+          currentWill: Math.max(0, p.currentWill - cost),
+        }));
+      } else if (option.source === 'wild') {
+        const baseWild =
+          (roomWildRoster ?? []).find((w) => w.instanceId === pokemonId) ??
+          option.pokemon;
+        wildUpdates.push({
+          ...baseWild,
+          currentWill: Math.max(0, baseWild.currentWill - cost),
+        });
+      } else if (option.source === 'npc') {
+        const npcId = option.npcId;
+        if (!npcId) continue;
+        let pkmnCosts = npcCostsByTrainerId.get(npcId);
+        if (!pkmnCosts) {
+          pkmnCosts = new Map<string, number>();
+          npcCostsByTrainerId.set(npcId, pkmnCosts);
+        }
+        pkmnCosts.set(pokemonId, (pkmnCosts.get(pokemonId) ?? 0) + cost);
+      }
+    }
+
+    if (wildUpdates.length === 1 && wildUpdates[0]) {
+      void addRoomWild(wildUpdates[0]);
+    } else if (wildUpdates.length > 1) {
+      void saveRoomWildBatch(wildUpdates);
+    }
+
+    for (const [npcId, pkmnCosts] of npcCostsByTrainerId.entries()) {
+      const npc = (roomNpcRoster ?? []).find((n) => n.id === npcId);
+      if (!npc) continue;
+      const updatedNpc = {
+        ...npc,
+        team: (npc.team ?? []).map((pkmn) => {
+          const cost = pkmnCosts.get(pkmn.instanceId);
+          if (!cost) return pkmn;
+          return {
+            ...pkmn,
+            currentWill: Math.max(0, pkmn.currentWill - cost),
+          };
+        }),
+      };
+      void saveRoomNpcTrainer(updatedNpc);
+    }
+  };
+
   const handleRevealStandardRoll = (rollId: string) => {
     if (revealedRollIdsRef.current.has(rollId)) return;
     const entry = history.find((item) => item.id === rollId);
@@ -702,7 +797,9 @@ export function SkillCheckDialog({
     } else if (selectedPokemon && selectedPokemonOption && data) {
       const sp = data.speciesMap[selectedPokemon.speciesId];
       if (!sp) return;
-      const canPayWill = willCost === 0 || selectedPokemon.currentWill >= willCost;
+      const canPayWill =
+        selectedPokemonOption.isLocallyEditable &&
+        (willCost === 0 || selectedPokemon.currentWill >= willCost);
 
       result = rollPokemonSkillCheck({
         pokemon: selectedPokemon,
@@ -717,11 +814,8 @@ export function SkillCheckDialog({
         contextLabel: contextLabel.trim() || undefined,
       });
 
-      if (selectedPokemonOption.isLocallyEditable && willCost > 0 && canPayWill) {
-        updatePokemon(selectedPokemon.instanceId, (p) => ({
-          ...p,
-          currentWill: Math.max(0, p.currentWill - willCost),
-        }));
+      if (willCost > 0 && canPayWill) {
+        deductPokemonWill([{ option: selectedPokemonOption, cost: willCost }]);
       }
     }
 
@@ -1182,7 +1276,7 @@ export function SkillCheckDialog({
     skillRes: SkillCheckResult | null;
     contender: OpposedContenderRoll;
     willSpentOnTrainer: number;
-    willSpentOnPokemonId: string | null;
+    willSpentOnPokemonOption: RosterPokemonOption | null;
   } | null => {
     if (side.source === 'trainer') {
       const isExtra = side.trainerSkill.startsWith('extra:');
@@ -1210,7 +1304,7 @@ export function SkillCheckDialog({
           skillKey: stdSkill !== 'none' ? stdSkill : undefined,
         }),
         willSpentOnTrainer: canPayWill ? 1 : 0,
-        willSpentOnPokemonId: null,
+        willSpentOnPokemonOption: null,
       };
     }
 
@@ -1244,7 +1338,7 @@ export function SkillCheckDialog({
           skillKey: side.pokemonSkill !== 'none' ? side.pokemonSkill : undefined,
         }),
         willSpentOnTrainer: 0,
-        willSpentOnPokemonId: canPayWill ? opt.pokemon.instanceId : null,
+        willSpentOnPokemonOption: canPayWill ? opt : null,
       };
     }
 
@@ -1266,7 +1360,7 @@ export function SkillCheckDialog({
         netSuccesses,
       },
       willSpentOnTrainer: 0,
-      willSpentOnPokemonId: null,
+      willSpentOnPokemonOption: null,
     };
   };
 
@@ -1310,13 +1404,10 @@ export function SkillCheckDialog({
         initialTrainerWill - evalA.willSpentOnTrainer,
       );
       const remainingPokemonWillById = new Map(pokemonWillById);
-      if (evalA.willSpentOnPokemonId) {
-        const prevWill =
-          remainingPokemonWillById.get(evalA.willSpentOnPokemonId) ?? 0;
-        remainingPokemonWillById.set(
-          evalA.willSpentOnPokemonId,
-          Math.max(0, prevWill - 1),
-        );
+      if (evalA.willSpentOnPokemonOption) {
+        const spentId = evalA.willSpentOnPokemonOption.pokemon.instanceId;
+        const prevWill = remainingPokemonWillById.get(spentId) ?? 0;
+        remainingPokemonWillById.set(spentId, Math.max(0, prevWill - 1));
       }
 
       const evalB = evaluateOpposedSide(sideB, {
@@ -1389,25 +1480,23 @@ export function SkillCheckDialog({
         });
       }
 
-      const pokemonWillCostById = new Map<string, number>();
-      if (evalA.willSpentOnPokemonId) {
-        pokemonWillCostById.set(
-          evalA.willSpentOnPokemonId,
-          (pokemonWillCostById.get(evalA.willSpentOnPokemonId) ?? 0) + 1,
-        );
+      const pokemonWillEntries: Array<{
+        option: RosterPokemonOption;
+        cost: number;
+      }> = [];
+      if (evalA.willSpentOnPokemonOption) {
+        pokemonWillEntries.push({
+          option: evalA.willSpentOnPokemonOption,
+          cost: 1,
+        });
       }
-      if (evalB.willSpentOnPokemonId) {
-        pokemonWillCostById.set(
-          evalB.willSpentOnPokemonId,
-          (pokemonWillCostById.get(evalB.willSpentOnPokemonId) ?? 0) + 1,
-        );
+      if (evalB.willSpentOnPokemonOption) {
+        pokemonWillEntries.push({
+          option: evalB.willSpentOnPokemonOption,
+          cost: 1,
+        });
       }
-      for (const [pokemonId, cost] of pokemonWillCostById.entries()) {
-        updatePokemon(pokemonId, (p) => ({
-          ...p,
-          currentWill: Math.max(0, p.currentWill - cost),
-        }));
-      }
+      deductPokemonWill(pokemonWillEntries);
     }
 
     if (!result) return;
@@ -2477,7 +2566,17 @@ export function SkillCheckDialog({
                       <select
                         id="check-pkmn"
                         value={selectedPokemon?.instanceId ?? ''}
-                        onChange={(e) => setSelectedPokemonId(e.target.value)}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedPokemonId(nextId);
+                          const nextOpt = unifiedPokemonOptions.find(
+                            (o) => o.pokemon.instanceId === nextId,
+                          );
+                          if (!nextOpt?.isLocallyEditable) {
+                            setSpendWill(false);
+                            setIgnoredPainSuccesses(0);
+                          }
+                        }}
                         className="pr-input"
                       >
                         {groupedPokemonOptions.map((group) => (
@@ -2733,7 +2832,7 @@ export function SkillCheckDialog({
             </div>
 
             {/* Will Point options */}
-            {effectiveActorKind !== 'custom' && (
+            {canEditStandardActorWill && (
               <div className="pr-panel-inset space-y-2.5 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <CheckboxField

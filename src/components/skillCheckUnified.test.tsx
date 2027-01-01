@@ -519,6 +519,7 @@ describe('Unified skill-check rosters, Pool Nd6, and Secret Roll', () => {
     expect(playerEntry?.isLocallyEditable).toBe(false);
     expect(wildEntry?.isLocallyEditable).toBe(true);
     expect(npcEntry?.isLocallyEditable).toBe(true);
+    expect(npcEntry?.npcId).toBe('npc-giovanni');
   });
 
   it('evaluates Pool Nd6 checks with Corebook 4+ rules, clamping, bonus/penalty, and difficulty thresholds', () => {
@@ -870,5 +871,605 @@ describe('Unified skill-check rosters, Pool Nd6, and Secret Roll', () => {
     });
 
     expect(useGameStore.getState().wildRoster[0]?.currentWill).toBe(1);
+  });
+
+  it('hides Standard Will/Endure Pain controls for remote player Pokemon, resets stale Will state on switch, and never applies Will bonuses', async () => {
+    const mathRandomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.1); // all 1s => 0 dice successes
+    try {
+      const localTeamPkmn = makePokemon('pk-local-1', 'Pikachu', {
+        currentWill: 4,
+        currentHp: 1, // triggers pain penalty so Endure Pain is available
+      });
+      const remotePlayerPkmn = makePokemon('pk-remote-1', 'Eevee', {
+        currentWill: 4,
+        currentHp: 1,
+      });
+
+      const liveDoc = buildFreshRoomDocument({
+        roomCode: 'LIVE-REM',
+        hostId: 'host-1',
+        masterUid: 'host-uid',
+        trainerName: 'Master',
+        trainerRank: 'standard',
+        defenseMode: 'videogame',
+        patchId: 'p-1',
+        now: 1000,
+      });
+      liveDoc.players['host-1'].team = [localTeamPkmn];
+      liveDoc.players['player-2'] = {
+        ...liveDoc.players['host-1'],
+        playerId: 'player-2',
+        authUid: 'p2-uid',
+        trainerName: 'Misty',
+        role: 'player',
+        team: [remotePlayerPkmn],
+        lastPatchId: 'p-2',
+      };
+
+      const addRoomWildSpy = vi.fn(async () => true);
+      const saveRoomWildBatchSpy = vi.fn(async () => true);
+      const saveRoomNpcTrainerSpy = vi.fn(async () => true);
+      const appendRoomLogSpy = vi.fn(
+        async (_kind: string, _text: string) => true,
+      );
+
+      useGameStore.setState({ team: [localTeamPkmn], wildRoster: [], npcRoster: [] });
+      useRoomStore.setState({
+        status: 'connected',
+        roomCode: 'LIVE-REM',
+        role: 'master',
+        playerId: 'host-1',
+        roomDoc: liveDoc,
+        addRoomWild: addRoomWildSpy,
+        saveRoomWildBatch: saveRoomWildBatchSpy,
+        saveRoomNpcTrainer: saveRoomNpcTrainerSpy,
+        appendRoomLog: appendRoomLogSpy,
+      });
+
+      dom = createDomHarness();
+      dom.render(
+        createElement(SkillCheckDialog, {
+          open: true,
+          onClose: () => {},
+          data: makeGameData(),
+          initialMode: 'standard',
+          extendedPrefillToken: 1,
+          prefillActorKind: 'pokemon',
+          prefillPokemonId: 'pk-local-1',
+          prefillAttribute: 'strength',
+        }),
+      );
+
+      // Local editable Pokemon shows Spend Will and Endure Pain controls
+      const spendWillInput = findElements(
+        dom.container,
+        (el) =>
+          el.tagName === 'INPUT' &&
+          (el.type === 'checkbox' || el.getAttribute('type') === 'checkbox'),
+      )[0];
+      const ignorePainSelect = findElements(
+        dom.container,
+        (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-ignore-pain',
+      )[0];
+      expect(spendWillInput).toBeDefined();
+      expect(ignorePainSelect).toBeDefined();
+
+      // Enable Spend Will and Endure Pain on local Pokemon
+      act(() => {
+        (
+          getReactProps(spendWillInput!).onChange as (e: {
+            target: { checked: boolean };
+          }) => void
+        )({ target: { checked: true } });
+        (
+          getReactProps(ignorePainSelect!).onChange as (e: {
+            target: { value: string };
+          }) => void
+        )({ target: { value: '1' } });
+      });
+
+      // Switch to non-editable remote player Pokemon
+      const pkmnSelect = findElements(
+        dom.container,
+        (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-pkmn',
+      )[0];
+      expect(pkmnSelect).toBeDefined();
+      act(() => {
+        (
+          getReactProps(pkmnSelect!).onChange as (e: {
+            target: { value: string };
+          }) => void
+        )({ target: { value: 'pk-remote-1' } });
+      });
+
+      // Spend Will and Endure Pain controls must be hidden for remote player Pokemon
+      expect(
+        findElements(
+          dom.container,
+          (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-ignore-pain',
+        ),
+      ).toHaveLength(0);
+      expect(dom.container.textContent).not.toContain('Spendi 1 PV');
+
+      // Roll Standard check for remote Pokemon: 0 dice successes + no Will bonus => 0 net successes
+      const rollBtn = findElements(
+        dom.container,
+        (el) => el.tagName === 'BUTTON' && el.textContent.includes('Tira Prova'),
+      )[0];
+      expect(rollBtn).toBeDefined();
+      await act(async () => {
+        await (getReactProps(rollBtn!).onClick as () => Promise<void>)();
+      });
+
+      expect(appendRoomLogSpy).toHaveBeenCalledTimes(1);
+      const summary = String(appendRoomLogSpy.mock.calls[0]?.[1] ?? '');
+      expect(summary).toContain('Eevee');
+      expect(summary).not.toContain('+1 PV');
+      expect(addRoomWildSpy).not.toHaveBeenCalled();
+      expect(saveRoomWildBatchSpy).not.toHaveBeenCalled();
+      expect(saveRoomNpcTrainerSpy).not.toHaveBeenCalled();
+      expect(liveDoc.players['player-2'].team[0]?.currentWill).toBe(4);
+      expect(useGameStore.getState().team[0]?.currentWill).toBe(4);
+
+      // Switching back to local Pokemon must have reset spendWill & ignoredPainSuccesses
+      act(() => {
+        (
+          getReactProps(pkmnSelect!).onChange as (e: {
+            target: { value: string };
+          }) => void
+        )({ target: { value: 'pk-local-1' } });
+      });
+      const restoredSpendWill = findElements(
+        dom.container,
+        (el) =>
+          el.tagName === 'INPUT' &&
+          (el.type === 'checkbox' || el.getAttribute('type') === 'checkbox'),
+      )[0];
+      const restoredIgnorePain = findElements(
+        dom.container,
+        (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-ignore-pain',
+      )[0];
+      expect(getReactProps(restoredSpendWill!).checked).toBe(false);
+      expect(getReactProps(restoredIgnorePain!).value).toBe(0);
+    } finally {
+      mathRandomSpy.mockRestore();
+    }
+  });
+
+  it('persists Live Room Standard Will deductions for Wild, NPC, and local team Pokemon via the proper store paths', async () => {
+    const localTeamPkmn = makePokemon('pk-team-live', 'Pikachu', { currentWill: 3 });
+    const wildZorua = makePokemon('pk-wild-live', 'Zorua', {
+      currentWill: 4,
+      currentHp: 1, // pain penalty available for Endure Pain test
+    });
+    const npcHoundoom = makePokemon('pk-npc-live', 'Houndoom', { currentWill: 3 });
+    const npcPersian = makePokemon('pk-npc-other', 'Persian', { currentWill: 5 });
+
+    const liveDoc = buildFreshRoomDocument({
+      roomCode: 'LIVE-STD',
+      hostId: 'host-1',
+      masterUid: 'host-uid',
+      trainerName: 'Master',
+      trainerRank: 'standard',
+      defenseMode: 'videogame',
+      patchId: 'p-1',
+      now: 1000,
+    });
+    liveDoc.players['host-1'].team = [localTeamPkmn];
+    liveDoc.wildRoster = [wildZorua];
+    liveDoc.npcRoster = [
+      {
+        id: 'npc-giovanni',
+        name: 'Giovanni',
+        title: 'Boss',
+        rank: 'master',
+        team: [npcHoundoom, npcPersian],
+      },
+    ];
+
+    const addRoomWildSpy = vi.fn(async (updated: PokemonInstance) => {
+      const prev = useRoomStore.getState().roomDoc;
+      if (prev) {
+        useRoomStore.setState({
+          roomDoc: {
+            ...prev,
+            wildRoster: prev.wildRoster.map((w) =>
+              w.instanceId === updated.instanceId ? updated : w,
+            ),
+          },
+        });
+      }
+      return true;
+    });
+    const saveRoomWildBatchSpy = vi.fn(async () => true);
+    const saveRoomNpcTrainerSpy = vi.fn(async (updatedNpc: NpcTrainer) => {
+      const prev = useRoomStore.getState().roomDoc;
+      if (prev) {
+        useRoomStore.setState({
+          roomDoc: {
+            ...prev,
+            npcRoster: (prev.npcRoster ?? []).map((n) =>
+              n.id === updatedNpc.id ? updatedNpc : n,
+            ),
+          },
+        });
+      }
+      return true;
+    });
+
+    useGameStore.setState({ team: [localTeamPkmn], wildRoster: [], npcRoster: [] });
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'LIVE-STD',
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: liveDoc,
+      addRoomWild: addRoomWildSpy,
+      saveRoomWildBatch: saveRoomWildBatchSpy,
+      saveRoomNpcTrainer: saveRoomNpcTrainerSpy,
+      appendRoomLog: vi.fn(async () => true),
+    });
+
+    dom = createDomHarness();
+    dom.render(
+      createElement(SkillCheckDialog, {
+        open: true,
+        onClose: () => {},
+        data: makeGameData(),
+        initialMode: 'standard',
+        extendedPrefillToken: 1,
+        prefillActorKind: 'pokemon',
+        prefillPokemonId: 'pk-wild-live',
+        prefillAttribute: 'strength',
+      }),
+    );
+
+    // 1. Wild Pokemon spends 1 Will + 1 Endure Pain = 2 Will -> persisted via addRoomWild
+    const spendWillCheckbox = () =>
+      findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'INPUT' &&
+          (el.type === 'checkbox' || el.getAttribute('type') === 'checkbox'),
+      )[0];
+    const ignorePainSelect = findElements(
+      dom.container,
+      (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-ignore-pain',
+    )[0];
+    act(() => {
+      (
+        getReactProps(spendWillCheckbox()!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+      (
+        getReactProps(ignorePainSelect!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: '1' } });
+    });
+
+    const rollBtn = () =>
+      findElements(
+        dom!.container,
+        (el) => el.tagName === 'BUTTON' && el.textContent.includes('Tira Prova'),
+      )[0];
+    await act(async () => {
+      await (getReactProps(rollBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(addRoomWildSpy).toHaveBeenCalledTimes(1);
+    expect(addRoomWildSpy.mock.calls[0]?.[0]).toMatchObject({
+      instanceId: 'pk-wild-live',
+      currentWill: 2,
+    });
+    expect(useRoomStore.getState().roomDoc?.wildRoster[0]?.currentWill).toBe(2);
+    expect(saveRoomWildBatchSpy).not.toHaveBeenCalled();
+
+    // 2. Switch to NPC Pokemon and spend 1 Will -> persisted via saveRoomNpcTrainer
+    const pkmnSelect = findElements(
+      dom.container,
+      (el) => el.tagName === 'SELECT' && el.getAttribute('id') === 'check-pkmn',
+    )[0];
+    act(() => {
+      (
+        getReactProps(pkmnSelect!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'pk-npc-live' } });
+    });
+    act(() => {
+      (
+        getReactProps(spendWillCheckbox()!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+    });
+    await act(async () => {
+      await (getReactProps(rollBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(saveRoomNpcTrainerSpy).toHaveBeenCalledTimes(1);
+    const updatedNpc = saveRoomNpcTrainerSpy.mock.calls[0]?.[0];
+    expect(updatedNpc?.id).toBe('npc-giovanni');
+    expect(updatedNpc?.team.find((p) => p.instanceId === 'pk-npc-live')?.currentWill).toBe(2);
+    expect(updatedNpc?.team.find((p) => p.instanceId === 'pk-npc-other')?.currentWill).toBe(5);
+    expect(
+      useRoomStore.getState().roomDoc?.npcRoster?.[0]?.team[0]?.currentWill,
+    ).toBe(2);
+
+    // 3. Switch to local team Pokemon and spend 1 Will -> deducted via useGameStore.updatePokemon
+    act(() => {
+      (
+        getReactProps(pkmnSelect!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'pk-team-live' } });
+    });
+    act(() => {
+      (
+        getReactProps(spendWillCheckbox()!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+    });
+    await act(async () => {
+      await (getReactProps(rollBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(useGameStore.getState().team[0]?.currentWill).toBe(2);
+    expect(addRoomWildSpy).toHaveBeenCalledTimes(1);
+    expect(saveRoomNpcTrainerSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists and aggregates Live Room Opposed Will deductions for Wild batches and NPC trainers', async () => {
+    const wildA = makePokemon('pk-wild-a', 'Zorua A', { currentWill: 3 });
+    const wildB = makePokemon('pk-wild-b', 'Zorua B', { currentWill: 4 });
+    const npcPkmnA = makePokemon('pk-npc-a', 'Houndoom', { currentWill: 3 });
+    const npcPkmnB = makePokemon('pk-npc-b', 'Persian', { currentWill: 5 });
+
+    const liveDoc = buildFreshRoomDocument({
+      roomCode: 'LIVE-OPP',
+      hostId: 'host-1',
+      masterUid: 'host-uid',
+      trainerName: 'Master',
+      trainerRank: 'standard',
+      defenseMode: 'videogame',
+      patchId: 'p-1',
+      now: 1000,
+    });
+    liveDoc.wildRoster = [wildA, wildB];
+    liveDoc.npcRoster = [
+      {
+        id: 'npc-boss',
+        name: 'Giovanni',
+        title: 'Boss',
+        rank: 'master',
+        team: [npcPkmnA, npcPkmnB],
+      },
+    ];
+
+    const addRoomWildSpy = vi.fn(async (updated: PokemonInstance) => {
+      const prev = useRoomStore.getState().roomDoc;
+      if (prev) {
+        useRoomStore.setState({
+          roomDoc: {
+            ...prev,
+            wildRoster: prev.wildRoster.map((w) =>
+              w.instanceId === updated.instanceId ? updated : w,
+            ),
+          },
+        });
+      }
+      return true;
+    });
+    const saveRoomWildBatchSpy = vi.fn(async (batch: readonly PokemonInstance[]) => {
+      const prev = useRoomStore.getState().roomDoc;
+      if (prev) {
+        const byId = new Map(batch.map((w) => [w.instanceId, w]));
+        useRoomStore.setState({
+          roomDoc: {
+            ...prev,
+            wildRoster: prev.wildRoster.map((w) => byId.get(w.instanceId) ?? w),
+          },
+        });
+      }
+      return true;
+    });
+    const saveRoomNpcTrainerSpy = vi.fn(async (updatedNpc: NpcTrainer) => {
+      const prev = useRoomStore.getState().roomDoc;
+      if (prev) {
+        useRoomStore.setState({
+          roomDoc: {
+            ...prev,
+            npcRoster: (prev.npcRoster ?? []).map((n) =>
+              n.id === updatedNpc.id ? updatedNpc : n,
+            ),
+          },
+        });
+      }
+      return true;
+    });
+
+    useGameStore.setState({ team: [], wildRoster: [], npcRoster: [] });
+    useRoomStore.setState({
+      status: 'connected',
+      roomCode: 'LIVE-OPP',
+      role: 'master',
+      playerId: 'host-1',
+      roomDoc: liveDoc,
+      addRoomWild: addRoomWildSpy,
+      saveRoomWildBatch: saveRoomWildBatchSpy,
+      saveRoomNpcTrainer: saveRoomNpcTrainerSpy,
+      appendRoomLog: vi.fn(async () => true),
+    });
+
+    dom = createDomHarness();
+    dom.render(
+      createElement(SkillCheckDialog, {
+        open: true,
+        onClose: () => {},
+        data: makeGameData(),
+        initialMode: 'standard',
+      }),
+    );
+
+    // Switch to Opposed tab
+    const opposedTabBtn = findElements(
+      dom.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.includes('Contrapposto'),
+    )[0];
+    act(() => {
+      (getReactProps(opposedTabBtn!).onClick as () => void)();
+    });
+
+    // Switch both Side A and Side B source buttons to Pokémon
+    const pokemonSourceBtns = findElements(
+      dom.container,
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Pokémon',
+    );
+    expect(pokemonSourceBtns.length).toBeGreaterThanOrEqual(2);
+    act(() => {
+      (getReactProps(pokemonSourceBtns[0]!).onClick as () => void)();
+      (getReactProps(pokemonSourceBtns[1]!).onClick as () => void)();
+    });
+
+    const getSideSelect = (id: string) =>
+      findElements(
+        dom!.container,
+        (el) => el.tagName === 'SELECT' && el.getAttribute('id') === id,
+      )[0];
+    const getWillCheckboxes = () =>
+      findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'INPUT' &&
+          (el.type === 'checkbox' || el.getAttribute('type') === 'checkbox'),
+      );
+    const rollOpposedBtn = () =>
+      findElements(
+        dom!.container,
+        (el) =>
+          el.tagName === 'BUTTON' &&
+          el.textContent.includes('Tira Contrapposto'),
+      )[0];
+
+    // Scenario A: Two distinct Wild Pokemon both spend Will -> single saveRoomWildBatch call
+    act(() => {
+      (
+        getReactProps(getSideSelect('opp-a-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'wild:pk-wild-a' } });
+      (
+        getReactProps(getSideSelect('opp-b-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'wild:pk-wild-b' } });
+    });
+    const wildCheckboxes = getWillCheckboxes();
+    expect(wildCheckboxes).toHaveLength(2);
+    act(() => {
+      (
+        getReactProps(wildCheckboxes[0]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+      (
+        getReactProps(wildCheckboxes[1]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+    });
+
+    await act(async () => {
+      await (getReactProps(rollOpposedBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(saveRoomWildBatchSpy).toHaveBeenCalledTimes(1);
+    expect(addRoomWildSpy).not.toHaveBeenCalled();
+    expect(saveRoomWildBatchSpy.mock.calls[0]?.[0]).toEqual([
+      expect.objectContaining({ instanceId: 'pk-wild-a', currentWill: 2 }),
+      expect.objectContaining({ instanceId: 'pk-wild-b', currentWill: 3 }),
+    ]);
+    expect(useRoomStore.getState().roomDoc?.wildRoster[0]?.currentWill).toBe(2);
+    expect(useRoomStore.getState().roomDoc?.wildRoster[1]?.currentWill).toBe(3);
+
+    // Scenario B: Same Wild Pokemon on both sides spends Will twice -> aggregated cost=2 via addRoomWild
+    act(() => {
+      (
+        getReactProps(getSideSelect('opp-a-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'wild:pk-wild-a' } });
+      (
+        getReactProps(getSideSelect('opp-b-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'wild:pk-wild-a' } });
+    });
+    const sameWildCheckboxes = getWillCheckboxes();
+    act(() => {
+      (
+        getReactProps(sameWildCheckboxes[0]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+      (
+        getReactProps(sameWildCheckboxes[1]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+    });
+    await act(async () => {
+      await (getReactProps(rollOpposedBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(addRoomWildSpy).toHaveBeenCalledTimes(1);
+    expect(addRoomWildSpy.mock.calls[0]?.[0]).toMatchObject({
+      instanceId: 'pk-wild-a',
+      currentWill: 0,
+    });
+    expect(useRoomStore.getState().roomDoc?.wildRoster[0]?.currentWill).toBe(0);
+
+    // Scenario C: Two Pokemon from the same NPC trainer both spend Will -> single saveRoomNpcTrainer call
+    act(() => {
+      (
+        getReactProps(getSideSelect('opp-a-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'npc:npc-boss:pk-npc-a' } });
+      (
+        getReactProps(getSideSelect('opp-b-pk-sel')!).onChange as (e: {
+          target: { value: string };
+        }) => void
+      )({ target: { value: 'npc:npc-boss:pk-npc-b' } });
+    });
+    const npcCheckboxes = getWillCheckboxes();
+    act(() => {
+      (
+        getReactProps(npcCheckboxes[0]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+      (
+        getReactProps(npcCheckboxes[1]!).onChange as (e: {
+          target: { checked: boolean };
+        }) => void
+      )({ target: { checked: true } });
+    });
+    await act(async () => {
+      await (getReactProps(rollOpposedBtn()!).onClick as () => Promise<void>)();
+    });
+
+    expect(saveRoomNpcTrainerSpy).toHaveBeenCalledTimes(1);
+    const savedNpc = saveRoomNpcTrainerSpy.mock.calls[0]?.[0];
+    expect(savedNpc?.id).toBe('npc-boss');
+    expect(savedNpc?.team).toEqual([
+      expect.objectContaining({ instanceId: 'pk-npc-a', currentWill: 2 }),
+      expect.objectContaining({ instanceId: 'pk-npc-b', currentWill: 4 }),
+    ]);
+    expect(useRoomStore.getState().roomDoc?.npcRoster?.[0]?.team[0]?.currentWill).toBe(2);
+    expect(useRoomStore.getState().roomDoc?.npcRoster?.[0]?.team[1]?.currentWill).toBe(4);
   });
 });
