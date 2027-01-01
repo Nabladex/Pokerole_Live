@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import abilitiesJson from '../../public/data/abilities.json';
 import itemsJson from '../../public/data/items.json';
 import movesJson from '../../public/data/moves.json';
-import type { AbilityData, ItemData, MoveData } from '../types';
+import pokedexJson from '../../public/data/pokedex.json';
+import type { AbilityData, ItemData, MoveData, PokemonSpecies } from '../types';
 import {
   SAFETY_GOGGLES_LEGACY_ALIASES,
   SAFETY_GOGGLES_SLUGS,
@@ -81,6 +82,7 @@ import {
 const canonicalAbilities = abilitiesJson as AbilityData[];
 const canonicalMoves = movesJson as MoveData[];
 const canonicalItems = itemsJson as ItemData[];
+const canonicalPokedex = pokedexJson as PokemonSpecies[];
 
 const moveIdSet = new Set(canonicalMoves.map((move) => move.id));
 const itemIdSet = new Set(canonicalItems.map((item) => item.id));
@@ -526,5 +528,131 @@ describe('Dataset integrity — engine canonical slugs vs public/data/*.json', (
     }
 
     expect([...undeclaredKeys].sort()).toEqual([]);
+  });
+
+  it('validates canonical evolvesTo targets across all 478 non-mega First/Second species in public/data/pokedex.json', () => {
+    const STAGE_ORDER: Record<PokemonSpecies['evolutiveStage'], number> = {
+      First: 0,
+      Second: 1,
+      Final: 2,
+      Unknown: 2,
+    };
+    const REGIONAL_SUFFIXES = ['-alola', '-galar', '-hisui', '-paldea'] as const;
+    const getRegion = (id: string): string | null =>
+      REGIONAL_SUFFIXES.find((suffix) => id.endsWith(suffix)) ?? null;
+
+    const byId = new Map(canonicalPokedex.map((sp) => [sp.id, sp]));
+    const nonMegaByDex = new Map<number, PokemonSpecies[]>();
+    for (const sp of canonicalPokedex) {
+      if (sp.id.startsWith('mega-')) continue;
+      const group = nonMegaByDex.get(sp.dexNumber) ?? [];
+      group.push(sp);
+      nonMegaByDex.set(sp.dexNumber, group);
+    }
+
+    const evolvingSpecies = canonicalPokedex.filter(
+      (sp) =>
+        !sp.id.startsWith('mega-') &&
+        (sp.evolutiveStage === 'First' || sp.evolutiveStage === 'Second'),
+    );
+    expect(evolvingSpecies).toHaveLength(478);
+
+    // vibrava must be Second stage with intermediate evolutionInfoIt
+    const vibrava = byId.get('vibrava');
+    expect(vibrava?.evolutiveStage).toBe('Second');
+    expect(vibrava?.evolutionInfoIt).toContain('Intermedio');
+
+    // Final-stage poliwrath, vaporeon, jolteon, flareon must have no stale "Evolve con:" text
+    for (const finalId of ['poliwrath', 'vaporeon', 'jolteon', 'flareon']) {
+      const sp = byId.get(finalId);
+      expect(sp?.evolutiveStage, `${finalId} stage`).toBe('Final');
+      expect(sp?.evolutionInfoIt, `${finalId} evolutionInfoIt`).not.toContain(
+        'Evolve con:',
+      );
+    }
+
+    // Track which targets receive base-species edges to verify regional-exclusive consistency
+    const baseTargetedIds = new Set<string>();
+    for (const sp of evolvingSpecies) {
+      if (getRegion(sp.id) === null && Array.isArray(sp.evolvesTo)) {
+        for (const tid of sp.evolvesTo) {
+          baseTargetedIds.add(tid);
+        }
+      }
+    }
+
+    for (const sp of canonicalPokedex) {
+      const isEvolving =
+        !sp.id.startsWith('mega-') &&
+        (sp.evolutiveStage === 'First' || sp.evolutiveStage === 'Second');
+
+      if (!isEvolving) {
+        expect(
+          sp.evolvesTo ?? [],
+          `non-evolving species ${sp.id} must not declare evolvesTo targets`,
+        ).toEqual([]);
+        continue;
+      }
+
+      expect(
+        Array.isArray(sp.evolvesTo) && sp.evolvesTo.length > 0,
+        `${sp.id} must declare non-empty evolvesTo`,
+      ).toBe(true);
+      const targets = sp.evolvesTo ?? [];
+      expect(
+        new Set(targets).size,
+        `${sp.id} must not have duplicate evolvesTo entries`,
+      ).toBe(targets.length);
+
+      const spRegion = getRegion(sp.id);
+      const hasRegionalCounterpart =
+        spRegion === null &&
+        (nonMegaByDex.get(sp.dexNumber) ?? []).some(
+          (sibling) => getRegion(sibling.id) !== null,
+        );
+
+      for (const targetId of targets) {
+        const target = byId.get(targetId);
+        expect(target, `${sp.id} -> ${targetId} must exist in pokedex.json`).toBeDefined();
+        if (!target) continue;
+
+        expect(target.id, `${sp.id} must not evolve into itself`).not.toBe(sp.id);
+        expect(
+          target.id.startsWith('mega-'),
+          `${sp.id} -> ${targetId} must not target a Mega form`,
+        ).toBe(false);
+        expect(
+          STAGE_ORDER[target.evolutiveStage],
+          `${sp.id} (${sp.evolutiveStage}) -> ${targetId} (${target.evolutiveStage}) must strictly advance stage`,
+        ).toBeGreaterThan(STAGE_ORDER[sp.evolutiveStage]);
+
+        const targetRegion = getRegion(target.id);
+        if (spRegion !== null) {
+          // Regional forms must never target a different region or a base form that also has a base pre-evolution
+          if (targetRegion !== null) {
+            expect(
+              targetRegion,
+              `regional form ${sp.id} must match target region on ${targetId}`,
+            ).toBe(spRegion);
+          } else {
+            expect(
+              baseTargetedIds.has(target.id),
+              `regional form ${sp.id} must not leak into base-targeted species ${targetId}`,
+            ).toBe(false);
+            const targetDexSiblings = nonMegaByDex.get(target.dexNumber) ?? [];
+            expect(
+              targetDexSiblings.some((s) => getRegion(s.id) === spRegion),
+              `regional form ${sp.id} must not target base ${targetId} when a ${spRegion} form exists`,
+            ).toBe(false);
+          }
+        } else if (hasRegionalCounterpart) {
+          // Base forms that have a regional counterpart at the same dex number must not leak into regional targets
+          expect(
+            targetRegion,
+            `base form ${sp.id} with regional counterpart must not target regional ${targetId}`,
+          ).toBeNull();
+        }
+      }
+    }
   });
 });

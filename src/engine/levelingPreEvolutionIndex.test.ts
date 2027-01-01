@@ -20,28 +20,6 @@ const REGIONAL_FORM_SUFFIXES = [
   '-paldea',
 ] as const;
 
-const CROSS_GEN_EVOLUTION_IDS: Record<string, string[]> = {
-  pichu: ['pikachu'],
-  cleffa: ['clefairy'],
-  igglybuff: ['jigglypuff'],
-  golbat: ['crobat'],
-  happiny: ['chansey'],
-  chansey: ['blissey'],
-  togepi: ['togetic'],
-  feebas: ['milotic'],
-  riolu: ['lucario'],
-  eevee: [
-    'vaporeon',
-    'jolteon',
-    'flareon',
-    'espeon',
-    'umbreon',
-    'leafeon',
-    'glaceon',
-    'sylveon',
-  ],
-};
-
 function getRegionalFormSuffix(speciesId: string): string | null {
   for (const suffix of REGIONAL_FORM_SUFFIXES) {
     if (speciesId.endsWith(suffix)) return suffix;
@@ -53,21 +31,25 @@ function referenceGetEvolutionTargetCandidates(
   species: PokemonSpecies,
   pokedex: PokemonSpecies[],
 ): PokemonSpecies[] {
-  if (Object.prototype.hasOwnProperty.call(CROSS_GEN_EVOLUTION_IDS, species.id)) {
-    const crossIds = CROSS_GEN_EVOLUTION_IDS[species.id];
-    if (crossIds) {
-      const mapped = crossIds
-        .map((id) => pokedex.find((p) => p.id === id))
-        .filter((p): p is PokemonSpecies => Boolean(p));
-      if (mapped.length > 0) return mapped;
+  if (
+    species.evolutiveStage === 'Final' ||
+    species.evolutiveStage === 'Unknown'
+  ) {
+    return [];
+  }
+  if (Array.isArray(species.evolvesTo)) {
+    const resolved: PokemonSpecies[] = [];
+    const seen = new Set<string>([species.id]);
+    for (const targetId of species.evolvesTo) {
+      if (seen.has(targetId)) continue;
+      const target = pokedex.find((p) => p.id === targetId);
+      if (!target || target.id.startsWith('mega-')) continue;
+      resolved.push(target);
+      seen.add(target.id);
     }
+    return resolved;
   }
-  const raw = findEvolutionCandidates(species, pokedex);
-  if (species.evolutiveStage === 'First') {
-    const secondStage = raw.filter((sp) => sp.evolutiveStage === 'Second');
-    return secondStage.length > 0 ? secondStage : raw;
-  }
-  return raw;
+  return findEvolutionCandidates(species, pokedex);
 }
 
 function referenceFindDirectPreEvolutions(
@@ -83,7 +65,6 @@ function referenceFindDirectPreEvolutions(
   }
   const targetStageIdx = STAGE_ORDER[target.evolutiveStage] ?? 0;
   const targetRegion = getRegionalFormSuffix(target.id);
-  const targetNameLower = target.name.toLowerCase();
   const direct: PokemonSpecies[] = [];
   const seen = new Set<string>([target.id]);
 
@@ -92,32 +73,18 @@ function referenceFindDirectPreEvolutions(
     const spStageIdx = STAGE_ORDER[sp.evolutiveStage] ?? 0;
     if (spStageIdx >= targetStageIdx) continue;
 
-    const spRegion = getRegionalFormSuffix(sp.id);
-    if (targetRegion === null && spRegion !== null) continue;
-    if (
-      targetRegion !== null &&
-      spRegion !== null &&
-      spRegion !== targetRegion
-    ) {
-      continue;
-    }
-
-    if (Object.prototype.hasOwnProperty.call(CROSS_GEN_EVOLUTION_IDS, sp.id)) {
-      const crossIds = CROSS_GEN_EVOLUTION_IDS[sp.id];
-      if (crossIds && crossIds.includes(target.id)) {
-        direct.push(sp);
-        seen.add(sp.id);
+    const hasExplicitTargets = Array.isArray(sp.evolvesTo);
+    if (!hasExplicitTargets) {
+      const spRegion = getRegionalFormSuffix(sp.id);
+      if (targetRegion === null && spRegion !== null) continue;
+      if (
+        targetRegion !== null &&
+        spRegion !== null &&
+        spRegion !== targetRegion
+      ) {
+        continue;
       }
-      continue;
     }
-
-    const infoLower = (sp.evolutionInfoIt ?? '').toLowerCase();
-    const mentionsTarget =
-      targetNameLower.length >= 3 && infoLower.includes(targetNameLower);
-    const isNearbyLowerDex =
-      sp.dexNumber < target.dexNumber && sp.dexNumber >= target.dexNumber - 3;
-
-    if (!mentionsTarget && !isNearbyLowerDex) continue;
 
     const evoTargets = referenceGetEvolutionTargetCandidates(sp, pokedex);
     if (evoTargets.some((cand) => cand.id === target.id)) {
@@ -570,6 +537,7 @@ describe('findPreEvolutionSpecies lazy reverse index', () => {
                   id: `${sp.id}-copy${copy}`,
                   name: `${sp.name} Copy${copy}`,
                   dexNumber: sp.dexNumber + copy * 10000,
+                  evolvesTo: sp.evolvesTo?.map((targetId) => `${targetId}-copy${copy}`),
                 },
           );
         }
@@ -601,5 +569,74 @@ describe('findPreEvolutionSpecies lazy reverse index', () => {
     expect(elapsed1).toBeLessThan(250);
     expect(elapsed2).toBeLessThan(500);
     expect(elapsed3).toBeLessThan(750);
+  });
+
+  it('resolves canonical forward and reverse evolutions for cross-gen, branching, regional, Trapinch, and unrelated Final species', () => {
+    const byId = new Map(pokedex.map((sp) => [sp.id, sp]));
+    const forwardIds = (id: string): string[] => {
+      const sp = byId.get(id);
+      expect(sp, `missing species ${id}`).toBeDefined();
+      return sp ? findEvolutionCandidates(sp, pokedex).map((c) => c.id) : [];
+    };
+    const preIds = (id: string): string[] => {
+      const sp = byId.get(id);
+      expect(sp, `missing species ${id}`).toBeDefined();
+      return sp ? findPreEvolutionSpecies(sp, pokedex).map((c) => c.id) : [];
+    };
+
+    // Previously dead-end & misrouted cross-gen lines
+    expect(forwardIds('rhydon')).toEqual(['rhyperior']);
+    expect(preIds('rhyperior')).toEqual(['rhydon', 'rhyhorn']);
+    expect(forwardIds('scyther')).toEqual(['scizor', 'kleavor']);
+    expect(preIds('scizor')).toEqual(['scyther']);
+    expect(preIds('kleavor')).toEqual(['scyther']);
+    expect(forwardIds('tangela')).toEqual(['tangrowth']);
+    expect(forwardIds('dusclops')).toEqual(['dusknoir']);
+    expect(forwardIds('bisharp')).toEqual(['kingambit']);
+    expect(forwardIds('porygon')).toEqual(['porygon-2']);
+    expect(forwardIds('porygon-2')).toEqual(['porygon-z']);
+    expect(preIds('porygon-z')).toEqual(['porygon-2', 'porygon']);
+
+    // Trapinch -> Vibrava (Second) -> Flygon
+    expect(byId.get('vibrava')?.evolutiveStage).toBe('Second');
+    expect(forwardIds('trapinch')).toEqual(['vibrava']);
+    expect(forwardIds('vibrava')).toEqual(['flygon']);
+    expect(preIds('vibrava')).toEqual(['trapinch']);
+    expect(preIds('flygon')).toEqual(['vibrava', 'trapinch']);
+
+    // Branching lines
+    expect(forwardIds('wurmple')).toEqual(['silcoon', 'cascoon']);
+    expect(forwardIds('applin')).toEqual(['flapple', 'appletun', 'dipplin']);
+    expect(forwardIds('dipplin')).toEqual(['hydrapple']);
+    expect(preIds('hydrapple')).toEqual(['dipplin', 'applin']);
+    expect(forwardIds('tyrogue')).toEqual(['hitmonlee', 'hitmonchan', 'hitmontop']);
+    expect(forwardIds('kirlia')).toEqual(['gardevoir', 'gallade']);
+    expect(forwardIds('eevee')).toEqual([
+      'vaporeon',
+      'jolteon',
+      'flareon',
+      'espeon',
+      'umbreon',
+      'leafeon',
+      'glaceon',
+      'sylveon',
+    ]);
+
+    // Regional & regional-exclusive lines
+    expect(forwardIds('zigzagoon')).toEqual(['linoone']);
+    expect(forwardIds('zigzagoon-galar')).toEqual(['linoone-galar']);
+    expect(forwardIds('linoone-galar')).toEqual(['obstagoon']);
+    expect(preIds('linoone')).toEqual(['zigzagoon']);
+    expect(preIds('obstagoon')).toEqual(['linoone-galar', 'zigzagoon-galar']);
+    expect(forwardIds('wooper')).toEqual(['quagsire']);
+    expect(forwardIds('wooper-paldea')).toEqual(['clodsire']);
+    expect(preIds('clodsire')).toEqual(['wooper-paldea']);
+    expect(preIds('quagsire')).toEqual(['wooper']);
+
+    // Previously polluted Final-stage species have no bogus pre-evolutions
+    expect(preIds('kangaskhan-tipo')).toEqual([]);
+    expect(preIds('tropius')).toEqual([]);
+    expect(preIds('bouffalant')).toEqual([]);
+    expect(preIds('jynx')).toEqual(['smoochum']);
   });
 });

@@ -7497,7 +7497,7 @@ describe('Blocco 3.1-A: fix evoluzioni cross-linea e nomi selvatici puliti', () 
     expect(pikaCands.some((c) => c.id === 'sandslash')).toBe(false);
 
     const rhydonCands = findEvolutionCandidates(speciesMap.rhydon, pokedex);
-    expect(rhydonCands).toEqual([]);
+    expect(rhydonCands.map((c) => c.id)).toEqual(['rhyperior']);
   });
 
   it('generateWildPokemon usa il nome pulito della specie senza "Selvatico" e stripWildNicknameSuffix pulisce i legacy', () => {
@@ -11298,6 +11298,7 @@ describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare',
       name: 'Feebas',
       evolutiveStage: 'First',
       evolutionInfoIt: 'Scambio tenendo Squama Bella',
+      evolvesTo: ['milotic'],
     });
     const miloticSp = mkSpecies2E({
       id: 'milotic',
@@ -11342,6 +11343,7 @@ describe('Wave 2 — Blocco 2E: Incontri, Leveling, Evoluzioni Corebook & Gare',
       name: 'Happiny',
       evolutiveStage: 'First',
       evolutionInfoIt: 'Plot Device',
+      evolvesTo: ['chansey'],
     });
     const chanseySp = mkSpecies2E({
       id: 'chansey',
@@ -24225,12 +24227,27 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
     species: PokemonSpecies,
     list: PokemonSpecies[],
   ): PokemonSpecies[] {
-    if (species.evolutiveStage === 'Unknown') {
+    if (
+      species.evolutiveStage === 'Final' ||
+      species.evolutiveStage === 'Unknown'
+    ) {
       return [];
     }
 
     const candidates: PokemonSpecies[] = [];
     const seen = new Set<string>([species.id]);
+
+    if (Array.isArray(species.evolvesTo)) {
+      for (const targetId of species.evolvesTo) {
+        if (seen.has(targetId)) continue;
+        const target = list.find((sp) => sp.id === targetId);
+        if (!target || target.id.startsWith('mega-')) continue;
+        candidates.push(target);
+        seen.add(target.id);
+      }
+      return candidates;
+    }
+
     const infoLower = (species.evolutionInfoIt ?? '').toLowerCase();
 
     for (const sp of list) {
@@ -24241,7 +24258,7 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
       }
     }
 
-    if (candidates.length === 0 && species.evolutiveStage !== 'Final') {
+    if (candidates.length === 0) {
       const nextStage = species.evolutiveStage === 'First' ? 'Second' : 'Final';
       const byDex = new Map<number, PokemonSpecies[]>();
       for (const sp of list) {
@@ -24338,6 +24355,7 @@ describe('Pokedex evolution index WeakMap cache (leveling.ts)', () => {
     const makeSynthetic = (overrides: Partial<PokemonSpecies>): PokemonSpecies => ({
       ...base,
       evolutionInfoIt: '',
+      evolvesTo: undefined,
       ...overrides,
     });
 
