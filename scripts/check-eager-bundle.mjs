@@ -13,6 +13,7 @@ export const MAX_EAGER_CHUNK_GZIP_BYTES = 75 * 1024;
 export const MAX_ANY_JS_CHUNK_GZIP_BYTES = 100 * 1024;
 export const MAX_STARTUP_DATA_GZIP_BYTES = 150 * 1024;
 export const MAX_EN_STARTUP_DATA_GZIP_BYTES = 80 * 1024;
+export const MAX_ENGINE_SHARED_RAW_BYTES = 25 * 1024;
 
 export const POKEDEX_DETAILS_BUCKET_COUNT = 32;
 
@@ -137,6 +138,23 @@ export const FORBIDDEN_ENTRY_CONTENT_PATTERNS = [
   /Spazio immagini stanza insufficiente/,
 ];
 
+export const FORBIDDEN_ENGINE_SHARED_CONTENT_PATTERNS = [
+  /ritmo-doricalco/,
+  /scudoprisma/,
+  /terascoppio/,
+];
+
+export const FORBIDDEN_ABILITIES_CHUNK_PATTERN = /^abilities-/i;
+
+export const FORBIDDEN_COMBAT_ENGINE_CHUNKS = [
+  /^abilities-/i,
+  /^weather-/i,
+  /^transformations-/i,
+  /^ranks-/i,
+  /^statuses-/i,
+  /^engine-combat-/i,
+];
+
 export const FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS = [
   /engine-combat/i,
   /multiBattle/i,
@@ -156,7 +174,14 @@ export const LAZY_CLOSURE_RULES = [
   {
     chunkPrefix: 'PokedexDialog',
     maxExtraGzipBytes: 75 * 1024,
-    forbiddenChunks: FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+    forbiddenChunks: [
+      ...FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS,
+      /^abilities-/i,
+      /^weather-/i,
+      /^transformations-/i,
+      /^ranks-/i,
+      /^statuses-/i,
+    ],
   },
   {
     chunkPrefix: 'LiveRoomDialog',
@@ -176,6 +201,7 @@ export const LAZY_CLOSURE_RULES = [
       /MapEditorModal/i,
       /HotspotEditorModal/i,
       /vendor-firebase/i,
+      FORBIDDEN_ABILITIES_CHUNK_PATTERN,
     ],
   },
   {
@@ -199,6 +225,7 @@ export const LAZY_CLOSURE_RULES = [
       /PlayersRewardsPanel/i,
       /LiveTradeSection/i,
       /vendor-firebase/i,
+      FORBIDDEN_ABILITIES_CHUNK_PATTERN,
     ],
   },
   {
@@ -212,6 +239,7 @@ export const LAZY_CLOSURE_RULES = [
       /EggsDaycareSubTab/i,
       /LiveCompanionsSubTab/i,
       /vendor-firebase/i,
+      FORBIDDEN_ABILITIES_CHUNK_PATTERN,
     ],
   },
   {
@@ -240,6 +268,22 @@ export const LAZY_CLOSURE_RULES = [
       /multiBattle/i,
       /outOfCombat/i,
     ],
+  },
+  {
+    chunkPrefix: 'TrainerDialog',
+    forbiddenChunks: FORBIDDEN_COMBAT_ENGINE_CHUNKS,
+  },
+  {
+    chunkPrefix: 'ShopBagDialog',
+    forbiddenChunks: [FORBIDDEN_ABILITIES_CHUNK_PATTERN],
+  },
+  {
+    chunkPrefix: 'MasterItemRestDialog',
+    forbiddenChunks: [FORBIDDEN_ABILITIES_CHUNK_PATTERN],
+  },
+  {
+    chunkPrefix: 'MasterPlayerInspectorDialog',
+    forbiddenChunks: [FORBIDDEN_ABILITIES_CHUNK_PATTERN],
   },
 ];
 
@@ -375,6 +419,89 @@ export function checkLazyChunkClosures(
   };
 }
 
+export function checkEngineSharedChunk(
+  distDir,
+  eagerFileNames,
+  {
+    maxRawBytes = MAX_ENGINE_SHARED_RAW_BYTES,
+    forceCheck = false,
+    hasDefaultLazyRules = true,
+  } = {},
+) {
+  const assetsDir = path.join(distDir, 'assets');
+  if (!fs.existsSync(assetsDir)) {
+    if (!forceCheck) {
+      return { checked: false, errors: [], result: null };
+    }
+    return {
+      checked: true,
+      errors: [
+        'Missing expected shared engine chunk "engine-shared-*.js" in dist/assets/.',
+      ],
+      result: null,
+    };
+  }
+
+  const jsFiles = fs
+    .readdirSync(assetsDir)
+    .filter((file) => file.endsWith('.js'))
+    .sort();
+  const nonEagerJsFiles = jsFiles.filter((file) => !eagerFileNames.has(file));
+  const engineSharedFile = jsFiles.find((file) =>
+    file.startsWith('engine-shared-'),
+  );
+
+  if (!forceCheck) {
+    // Synthetic test fixtures with only eager JS chunks skip lazy/shared chunk checks.
+    if (nonEagerJsFiles.length === 0) {
+      return { checked: false, errors: [], result: null };
+    }
+    // Preserve custom-rule synthetic fixtures that do not model engine-shared-*.js.
+    if (!hasDefaultLazyRules && !engineSharedFile) {
+      return { checked: false, errors: [], result: null };
+    }
+  }
+
+  if (!engineSharedFile) {
+    return {
+      checked: true,
+      errors: [
+        'Missing expected shared engine chunk "engine-shared-*.js" in dist/assets/.',
+      ],
+      result: null,
+    };
+  }
+
+  const buffer = fs.readFileSync(path.join(assetsDir, engineSharedFile));
+  const rawBytes = buffer.length;
+  const text = buffer.toString('utf8');
+  const errors = [];
+
+  if (rawBytes > maxRawBytes) {
+    errors.push(
+      `engine-shared (${engineSharedFile}) raw size ${formatKb(rawBytes)} exceeds budget ${formatKb(maxRawBytes)}.`,
+    );
+  }
+
+  for (const pattern of FORBIDDEN_ENGINE_SHARED_CONTENT_PATTERNS) {
+    if (pattern.test(text)) {
+      errors.push(
+        `engine-shared (${engineSharedFile}) contains forbidden combat sentinel (matched /${pattern.source}/).`,
+      );
+    }
+  }
+
+  return {
+    checked: true,
+    errors,
+    result: {
+      file: engineSharedFile,
+      rawBytes,
+      maxRawBytes,
+    },
+  };
+}
+
 const formatKb = (bytes) => `${(bytes / 1024).toFixed(2)} kB`;
 
 function isNonEmptyJsonObject(value) {
@@ -431,7 +558,9 @@ export function checkBuildIntegrity(
     maxAnyJsChunkGzipBytes = MAX_ANY_JS_CHUNK_GZIP_BYTES,
     maxStartupDataGzipBytes = MAX_STARTUP_DATA_GZIP_BYTES,
     maxEnStartupDataGzipBytes = MAX_EN_STARTUP_DATA_GZIP_BYTES,
+    maxEngineSharedRawBytes = MAX_ENGINE_SHARED_RAW_BYTES,
     requireEnOverlay,
+    requireEngineShared,
     lazyClosureRules = LAZY_CLOSURE_RULES,
   } = {},
 ) {
@@ -768,6 +897,23 @@ export function checkBuildIntegrity(
   const eagerFileNames = new Set(
     uniqueRefs.map((ref) => path.basename(ref.split(/[?#]/)[0])),
   );
+  const engineSharedCheck =
+    requireEngineShared === false
+      ? { checked: false, errors: [], result: null }
+      : checkEngineSharedChunk(distDir, eagerFileNames, {
+          maxRawBytes: maxEngineSharedRawBytes,
+          forceCheck:
+            requireEngineShared === true ||
+            path.resolve(distDir) === path.resolve(defaultDistDir),
+          hasDefaultLazyRules: lazyClosureRules === LAZY_CLOSURE_RULES,
+        });
+  if (engineSharedCheck.errors.length > 0) {
+    errors.push(
+      '[check-eager-bundle] Shared engine chunk isolation check failed:\n' +
+        engineSharedCheck.errors.map((err) => `  - ${err}`).join('\n'),
+    );
+  }
+
   const lazyCheck = checkLazyChunkClosures(
     distDir,
     eagerFileNames,
@@ -794,10 +940,15 @@ export function checkBuildIntegrity(
         enStartupDataGzipBytes,
         localStylesheetCount: localStylesheetHrefs.length,
         totalCssGzipBytes,
+        engineShared: engineSharedCheck.result,
         lazyClosures: lazyCheck.results,
       },
     };
   }
+
+  const engineSharedSummary = engineSharedCheck.result
+    ? `, engine-shared: ${engineSharedCheck.result.file} ${formatKb(engineSharedCheck.result.rawBytes)} <= ${formatKb(engineSharedCheck.result.maxRawBytes)}`
+    : '';
 
   const lazySummary = lazyCheck.checked
     ? `, ${lazyCheck.results.length} lazy chunk closure(s) verified (` +
@@ -826,7 +977,7 @@ export function checkBuildIntegrity(
     `(startup gzip: ${formatKb(startupDataGzipBytes)} <= ${formatKb(maxStartupDataGzipBytes)}, ` +
     `zero raw source JSON files)${enSplitSummary}, ` +
     `${localStylesheetHrefs.length} local CSS stylesheet(s) ` +
-    `(gzip: ${formatKb(totalCssGzipBytes)})${lazySummary}.`;
+    `(gzip: ${formatKb(totalCssGzipBytes)})${engineSharedSummary}${lazySummary}.`;
 
   return {
     ok: true,
@@ -841,6 +992,7 @@ export function checkBuildIntegrity(
       enStartupDataGzipBytes,
       localStylesheetCount: localStylesheetHrefs.length,
       totalCssGzipBytes,
+      engineShared: engineSharedCheck.result,
       lazyClosures: lazyCheck.results,
     },
   };

@@ -39,17 +39,25 @@ interface CheckBuildResult {
     startupDataGzipBytes: number;
     localStylesheetCount: number;
     totalCssGzipBytes: number;
+    engineShared?: {
+      file: string;
+      rawBytes: number;
+      maxRawBytes: number;
+    } | null;
   };
 }
 
 const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
   MAX_ANY_JS_CHUNK_GZIP_BYTES: number;
   MAX_STARTUP_DATA_GZIP_BYTES: number;
+  MAX_ENGINE_SHARED_RAW_BYTES: number;
   POKEDEX_DETAILS_BUCKET_COUNT: number;
   POKEDEX_DETAILS_BUCKET_FILES: string[];
   REQUIRED_SPLIT_DATA_FILES: string[];
   STARTUP_DATA_FILES: string[];
   FORBIDDEN_RAW_DATA_FILES: string[];
+  FORBIDDEN_ENGINE_SHARED_CONTENT_PATTERNS: RegExp[];
+  FORBIDDEN_COMBAT_ENGINE_CHUNKS: RegExp[];
   FORBIDDEN_LIGHTWEIGHT_LAZY_CHUNKS: RegExp[];
   LAZY_CLOSURE_RULES: Array<{
     chunkPrefix: string;
@@ -65,6 +73,8 @@ const checker = (await import(/* @vite-ignore */ checkerSpecifier)) as {
       maxEagerChunkGzipBytes?: number;
       maxAnyJsChunkGzipBytes?: number;
       maxStartupDataGzipBytes?: number;
+      maxEngineSharedRawBytes?: number;
+      requireEngineShared?: boolean;
       lazyClosureRules?: Array<{
         chunkPrefix: string;
         maxExtraGzipBytes?: number;
@@ -661,5 +671,184 @@ describe('scripts/check-eager-bundle.mjs build integrity checks', () => {
     });
     expect(badResult.ok).toBe(false);
     expect(badResult.errors.join('\n')).toContain('roomMasterService-abc.js');
+  });
+
+  it('enforces engine-shared-*.js presence, 25 kB raw size limit, and combat sentinel isolation', () => {
+    // Missing engine-shared-*.js fails when required
+    const missingDir = createValidDistFixture();
+    const missingResult = checker.checkBuildIntegrity(missingDir, {
+      lazyClosureRules: [],
+      requireEngineShared: true,
+    });
+    expect(missingResult.ok).toBe(false);
+    expect(missingResult.errors.join('\n')).toContain(
+      'Missing expected shared engine chunk "engine-shared-*.js" in dist/assets/.',
+    );
+
+    // Lightweight, clean engine-shared-*.js passes
+    const okDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(okDir, 'assets', 'engine-shared-ok.js'),
+      'export const calculateBaseStats = () => ({ maxHp: 10 });',
+      'utf8',
+    );
+    const okResult = checker.checkBuildIntegrity(okDir, {
+      lazyClosureRules: [],
+      requireEngineShared: true,
+    });
+    expect(okResult.ok).toBe(true);
+    expect(okResult.errors).toEqual([]);
+    expect(okResult.metrics?.engineShared?.file).toBe('engine-shared-ok.js');
+    expect(okResult.metrics?.engineShared?.rawBytes).toBeLessThanOrEqual(
+      checker.MAX_ENGINE_SHARED_RAW_BYTES,
+    );
+    expect(okResult.summary).toContain('engine-shared: engine-shared-ok.js');
+
+    // Oversized engine-shared-*.js (> 25 kB raw) fails even if highly compressible
+    const oversizedDir = createValidDistFixture();
+    fs.writeFileSync(
+      path.join(oversizedDir, 'assets', 'engine-shared-big.js'),
+      `export const pad = "${'a'.repeat(checker.MAX_ENGINE_SHARED_RAW_BYTES)}";`,
+      'utf8',
+    );
+    const oversizedResult = checker.checkBuildIntegrity(oversizedDir, {
+      lazyClosureRules: [],
+    });
+    expect(oversizedResult.ok).toBe(false);
+    expect(oversizedResult.errors.join('\n')).toContain(
+      'engine-shared (engine-shared-big.js) raw size',
+    );
+    expect(oversizedResult.errors.join('\n')).toContain('exceeds budget');
+
+    // Combat sentinels inside engine-shared-*.js fail
+    for (const sentinel of ['ritmo-doricalco', 'scudoprisma', 'terascoppio']) {
+      const sentinelDir = createValidDistFixture();
+      fs.writeFileSync(
+        path.join(sentinelDir, 'assets', 'engine-shared-leaked.js'),
+        `export const leaked = "${sentinel}";`,
+        'utf8',
+      );
+      const sentinelResult = checker.checkBuildIntegrity(sentinelDir, {
+        lazyClosureRules: [],
+      });
+      expect(
+        sentinelResult.ok,
+        `expected engine-shared sentinel "${sentinel}" to fail`,
+      ).toBe(false);
+      expect(sentinelResult.errors.join('\n')).toContain(
+        'contains forbidden combat sentinel',
+      );
+      expect(sentinelResult.errors.join('\n')).toContain(sentinel);
+    }
+  });
+
+  it('rejects any of the eight non-combat chunks statically importing abilities-*', () => {
+    const nonCombatPrefixes = [
+      'TrainerDialog',
+      'ShopBagDialog',
+      'MapTab',
+      'MasterItemRestDialog',
+      'MasterPlayerInspectorDialog',
+      'PokedexDialog',
+      'TeamTab',
+      'MasterTab',
+    ];
+
+    for (const prefix of nonCombatPrefixes) {
+      const rule = checker.LAZY_CLOSURE_RULES.find(
+        (candidate) => candidate.chunkPrefix === prefix,
+      );
+      expect(rule, `expected LAZY_CLOSURE_RULES entry for ${prefix}`).toBeDefined();
+      if (!rule) continue;
+
+      // Passing case: detached from abilities-*
+      const okDir = createValidDistFixture();
+      fs.writeFileSync(
+        path.join(okDir, 'assets', 'engine-shared-ok.js'),
+        'export const shared = 1;',
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(okDir, 'assets', `${prefix}-ok.js`),
+        'import { shared } from "./engine-shared-ok.js"; console.log(shared);',
+        'utf8',
+      );
+      const okResult = checker.checkBuildIntegrity(okDir, {
+        lazyClosureRules: [rule],
+      });
+      expect(okResult.ok, `expected clean ${prefix} to pass`).toBe(true);
+
+      // Failing case: transitive static import of abilities-*
+      const badDir = createValidDistFixture();
+      fs.writeFileSync(
+        path.join(badDir, 'assets', 'abilities-test.js'),
+        'export const ability = 1;',
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(badDir, 'assets', 'helper-bridge.js'),
+        'import { ability } from "./abilities-test.js"; export const helper = ability;',
+        'utf8',
+      );
+      fs.writeFileSync(
+        path.join(badDir, 'assets', `${prefix}-bad.js`),
+        'import { helper } from "./helper-bridge.js"; console.log(helper);',
+        'utf8',
+      );
+      const badResult = checker.checkBuildIntegrity(badDir, {
+        lazyClosureRules: [rule],
+      });
+      expect(
+        badResult.ok,
+        `expected ${prefix} importing abilities-test.js to fail`,
+      ).toBe(false);
+      const combined = badResult.errors.join('\n');
+      expect(combined).toContain(`${prefix} (${prefix}-bad.js)`);
+      expect(combined).toContain('abilities-test.js');
+    }
+  });
+
+  it('rejects TrainerDialog and PokedexDialog statically importing any combat engine chunk', () => {
+    const combatChunks = [
+      'abilities-test.js',
+      'weather-test.js',
+      'transformations-test.js',
+      'ranks-test.js',
+      'statuses-test.js',
+      'engine-combat-test.js',
+    ];
+
+    for (const prefix of ['TrainerDialog', 'PokedexDialog']) {
+      const rule = checker.LAZY_CLOSURE_RULES.find(
+        (candidate) => candidate.chunkPrefix === prefix,
+      );
+      expect(rule, `expected LAZY_CLOSURE_RULES entry for ${prefix}`).toBeDefined();
+      if (!rule) continue;
+
+      for (const combatChunk of combatChunks) {
+        const badDir = createValidDistFixture();
+        fs.writeFileSync(
+          path.join(badDir, 'assets', combatChunk),
+          'export const combat = 1;',
+          'utf8',
+        );
+        fs.writeFileSync(
+          path.join(badDir, 'assets', `${prefix}-bad.js`),
+          `import { combat } from "./${combatChunk}"; console.log(combat);`,
+          'utf8',
+        );
+
+        const result = checker.checkBuildIntegrity(badDir, {
+          lazyClosureRules: [rule],
+        });
+        expect(
+          result.ok,
+          `expected ${prefix} importing ${combatChunk} to fail`,
+        ).toBe(false);
+        const combined = result.errors.join('\n');
+        expect(combined).toContain(`${prefix} (${prefix}-bad.js)`);
+        expect(combined).toContain(combatChunk);
+      }
+    }
   });
 });
