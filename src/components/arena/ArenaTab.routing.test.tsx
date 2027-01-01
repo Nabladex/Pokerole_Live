@@ -399,6 +399,41 @@ describe('ArenaTab role routing, lazy shell isolation, and Master hook gating', 
     expect(spies.advanceTurn).not.toHaveBeenCalled();
   });
 
+  it('hides Prepare Master Encounters shortcuts for local Players on idle screen while keeping 1v1, 2v2, and Horde quick-start buttons', () => {
+    setEnMessagesForTests(enMessages);
+    setLanguage('en');
+
+    const data = makeGameData();
+    useGameStore.setState((state) => ({
+      ...state,
+      uiRole: 'player',
+      arena: {
+        ...state.arena,
+        battleStatus: 'idle',
+      },
+    }));
+
+    const playerHtml = renderToStaticMarkup(<ArenaTab data={data} />);
+
+    expect(playerHtml).toContain('New 1v1 Battle');
+    expect(playerHtml).toContain('>2v2<');
+    expect(playerHtml).toContain('>Horde<');
+    expect(playerHtml).not.toContain('Prepare Master Encounters');
+    expect(playerHtml).not.toContain('>Wild Pokémon<');
+    expect(playerHtml).not.toContain('>NPC<');
+
+    useGameStore.setState((state) => ({
+      ...state,
+      uiRole: 'master',
+    }));
+
+    const masterHtml = renderToStaticMarkup(<ArenaTab data={data} />);
+
+    expect(masterHtml).toContain('Prepare Master Encounters');
+    expect(masterHtml).toContain('>Wild Pokémon<');
+    expect(masterHtml).toContain('>NPC<');
+  });
+
   it('skips Master-only preview helpers during PlayerArenaShell renders', () => {
     const data = makeGameData();
     seedActiveBattle('player');

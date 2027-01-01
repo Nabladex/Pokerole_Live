@@ -154,7 +154,7 @@ interface NavbarProps {
 
 export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarProps) {
   const { lang, t } = useI18n();
-  const activeTab = useGameStore((s) => s.activeTab);
+  const storedTab = useGameStore((s) => s.activeTab);
   const setActiveTab = useGameStore((s) => s.setActiveTab);
   const uiRole = useGameStore((s) => s.uiRole);
   const setUiRole = useGameStore((s) => s.setUiRole);
@@ -206,6 +206,11 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
       ? 'master'
       : 'player'
     : uiRole;
+  const canAccessMasterTab = isRoomLive
+    ? roomRole === 'master'
+    : effectiveUiRole === 'master';
+  const activeTab =
+    !canAccessMasterTab && storedTab === 'master' ? 'team' : storedTab;
   const visibleTabs = useMemo(
     () =>
       effectiveUiRole === 'player'

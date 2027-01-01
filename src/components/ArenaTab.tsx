@@ -72,7 +72,7 @@ export function ArenaTab(props: ArenaTabProps) {
       (roomStatus === 'connected' || roomStatus === 'reconnecting'),
   );
   const isRoomMaster = roomRole === 'master';
-  const isMasterViewAdmin = isLive ? isRoomMaster : true;
+  const isMasterViewAdmin = isLive ? isRoomMaster : uiRole === 'master';
   const activeBattleStatus =
     (isLive ? roomBattleStatus : localBattleStatus) ?? 'idle';
   const isArenaIdle = activeBattleStatus === 'idle';
