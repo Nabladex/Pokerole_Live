@@ -356,6 +356,14 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
     onClose: closeDataMenu,
   });
 
+  const openDefaultShop = useCallback(() => {
+    setShopInitialTab('bag');
+    setShopInitialCategory('all');
+    setShopContextTitle(null);
+    setShopOpenToken((n) => n + 1);
+    setShopOpen(true);
+  }, []);
+
   const handleHelpNavigate = (target: HelpNavTarget) => {
     if (target.kind === 'tab') {
       if (target.tab === 'master' && effectiveUiRole === 'player') {
@@ -376,7 +384,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
         setJournalOpen(true);
         break;
       case 'shop':
-        setShopOpen(true);
+        openDefaultShop();
         break;
       case 'checks':
         onOpenSkillCheck?.();
@@ -930,13 +938,7 @@ export const Navbar = memo(function Navbar({ data, onOpenSkillCheck }: NavbarPro
 
             <button
               type="button"
-              onClick={() => {
-                setShopInitialTab('bag');
-                setShopInitialCategory('all');
-                setShopContextTitle(null);
-                setShopOpenToken((n) => n + 1);
-                setShopOpen(true);
-              }}
+              onClick={openDefaultShop}
               className="inline-flex min-h-7 items-center gap-1 rounded-md border border-white/12 bg-[#3C3C3B] px-2 py-0.5 text-[11px] font-semibold text-[#F1F1F3] transition-colors hover:bg-[#4C4C4B]"
             >
               <Backpack className="h-3 w-3 shrink-0 text-[#38B6C9]" aria-hidden="true" />
