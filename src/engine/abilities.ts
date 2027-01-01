@@ -31,7 +31,7 @@ import {
   type AbilityFieldContext,
   type AbilitySource,
 } from './abilityWeatherCore';
-import { isHeldItemActive } from './heldItems';
+import { getHeldItemEffect, isHeldItemActive } from './heldItems';
 import { RANK_CONFIGS } from './rankConfigs';
 import {
   canOverwriteWeather,
@@ -2218,22 +2218,61 @@ export interface PowderImmunityOptions {
     | null;
   attacker?: AbilitySource | null;
   fieldContext?: AbilityFieldContext;
+  itemsMap?: Record<string, ItemData>;
 }
 
+export type PowderImmunitySource =
+  | 'grass'
+  | 'tera-grass'
+  | 'overcoat'
+  | 'safety-goggles';
+
+export interface PowderMoveImmunityOptions extends PowderImmunityOptions {
+  masterOverride?: boolean;
+  targetName?: string;
+  moveName?: string;
+}
+
+export interface PowderMoveImmunityResult {
+  immune: boolean;
+  blocked: boolean;
+  overriddenByMaster: boolean;
+  source?: PowderImmunitySource;
+  reasonIt?: string;
+  warningIt?: string;
+}
+
+const POWDER_IMMUNITY_SOURCE_LABELS_IT: Record<PowderImmunitySource, string> = {
+  grass: 'Tipo Erba',
+  'tera-grass': 'Tera Erba',
+  overcoat: 'Copricapo',
+  'safety-goggles': 'Visierantisabbia',
+};
+
 /**
- * alpha-2.4.S: Checks whether a Pokémon is immune to powder/spore moves
- * (Grass type or active Tera Grass, Copricapo / Overcoat ability respecting
- * Mold Breaker and Gas Reagente, or Visierafiltrante / Safety Goggles).
+ * Corebook v3.0 ITA [p. 85, 133, 559]:
+ * Evaluates Powder move immunity (Grass type, active Tera Grass, Copricapo /
+ * Overcoat respecting Mold Breaker and Gas Reagente, or Visierantisabbia /
+ * Safety Goggles including `itemsMap` `safetyGoggles` flags) and returns a
+ * localized Italian reason plus soft warning when `masterOverride` is active.
  */
-export function isImmuneToPowderMove(
+export function checkPowderMoveImmunity(
   pokemon?: Pick<
     PokemonInstance,
-    'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle' | 'teraType'
-  > | null,
+    | 'abilityId'
+    | 'volatileAbilityId'
+    | 'heldItem'
+    | 'itemKnockedOff'
+    | 'itemConsumedInBattle'
+    | 'teraType'
+  > &
+    Partial<Pick<PokemonInstance, 'nickname'>> | null,
   species?: { types?: readonly string[] } | null,
-  options?: PowderImmunityOptions,
-): boolean {
-  if (!pokemon && !species) return false;
+  options?: PowderMoveImmunityOptions,
+): PowderMoveImmunityResult {
+  if (!pokemon && !species) {
+    return { immune: false, blocked: false, overriddenByMaster: false };
+  }
   const rawDefAb = pokemon ? getRawEffectiveAbilityId(pokemon) : '';
   const attackerFieldCtx: AbilityFieldContext | undefined =
     options?.attacker
@@ -2265,10 +2304,11 @@ export function isImmuneToPowderMove(
   const activeTypes: readonly string[] = activeTeraType
     ? [activeTeraType]
     : (species?.types ?? []);
+
+  let source: PowderImmunitySource | undefined;
   if (!bypassesAllPowderImmunities && activeTypes.includes('Grass')) {
-    return true;
-  }
-  if (pokemon) {
+    source = activeTeraType === 'Grass' ? 'tera-grass' : 'grass';
+  } else if (pokemon) {
     const effectiveDefenderAbility = options?.attacker
       ? getDefenderEffectiveAbilityForAttack(
           options.attacker,
@@ -2278,23 +2318,70 @@ export function isImmuneToPowderMove(
         )
       : getEffectiveAbilityId(pokemon, options?.fieldContext);
     if (effectiveDefenderAbility === 'copricapo') {
-      return true;
+      source = 'overcoat';
     }
   }
   if (
+    !source &&
     !bypassesAllPowderImmunities &&
-    isHeldItemActive(pokemon) &&
-    !pokemon?.itemConsumedInBattle &&
-    pokemon?.heldItem
+    pokemon &&
+    isHeldItemActive(pokemon, options?.itemsMap) &&
+    !pokemon.itemConsumedInBattle &&
+    pokemon.heldItem
   ) {
     const itemSlug = pokemon.heldItem.trim().toLowerCase();
     if (
       SAFETY_GOGGLES_SLUGS.has(itemSlug) ||
-      SAFETY_GOGGLES_LEGACY_ALIASES.has(itemSlug)
+      SAFETY_GOGGLES_LEGACY_ALIASES.has(itemSlug) ||
+      Boolean(getHeldItemEffect(pokemon.heldItem, options?.itemsMap)?.safetyGoggles)
     ) {
-      return true;
+      source = 'safety-goggles';
     }
   }
-  return false;
+
+  if (!source) {
+    return { immune: false, blocked: false, overriddenByMaster: false };
+  }
+
+  const targetLabel =
+    options?.targetName || pokemon?.nickname || 'Il bersaglio';
+  const sourceLabel = POWDER_IMMUNITY_SOURCE_LABELS_IT[source];
+  const moveSuffix = options?.moveName ? ` (${options.moveName})` : '';
+  const reasonIt = `${targetLabel} (${sourceLabel}) è immune alle mosse Polvere${moveSuffix}.`;
+
+  if (options?.masterOverride) {
+    return {
+      immune: true,
+      blocked: false,
+      overriddenByMaster: true,
+      source,
+      reasonIt,
+      warningIt: `⚠️ Override Master: ${reasonIt} Effetto Polvere applicato ugualmente.`,
+    };
+  }
+
+  return {
+    immune: true,
+    blocked: true,
+    overriddenByMaster: false,
+    source,
+    reasonIt,
+  };
+}
+
+/**
+ * alpha-2.4.S: Checks whether a Pokémon is immune to powder/spore moves
+ * (Grass type or active Tera Grass, Copricapo / Overcoat ability respecting
+ * Mold Breaker and Gas Reagente, or Visierantisabbia / Safety Goggles).
+ */
+export function isImmuneToPowderMove(
+  pokemon?: Pick<
+    PokemonInstance,
+    'abilityId' | 'volatileAbilityId' | 'heldItem' | 'itemKnockedOff' | 'itemConsumedInBattle' | 'teraType'
+  > | null,
+  species?: { types?: readonly string[] } | null,
+  options?: PowderImmunityOptions,
+): boolean {
+  return checkPowderMoveImmunity(pokemon, species, options).immune;
 }
 

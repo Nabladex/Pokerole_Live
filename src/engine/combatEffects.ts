@@ -12,6 +12,7 @@ import type {
   WeatherId,
 } from '../types';
 import {
+  checkPowderMoveImmunity,
   createBattleResolutionContext,
   getEffectiveAbilityId,
   resolveStatChangeWithAbilities,
@@ -24,6 +25,7 @@ import {
   applyVolatileBadges,
   type DamageRollResult,
 } from './combat';
+import { applyDestinyKnotReflectionToAttacker } from './combatItemStancePipeline';
 import { checkClearAmuletStatDropBlock } from './heldItems';
 import {
   checkBatonPassSelfBoostLock,
@@ -210,6 +212,8 @@ export function isTargetProtectedBySubstitute(
 export interface ResolveTargetSecondaryEffectsInput {
   move: MoveData;
   attacker: PokemonInstance;
+  attackerSpecies?: PokemonSpecies | null;
+  attackerTransform?: ActiveTransformation | null;
   target: PokemonInstance;
   targetSpecies: PokemonSpecies;
   weather?: WeatherId;
@@ -251,6 +255,7 @@ export interface ResolveTargetSecondaryEffectsResult {
   };
   notes: string[];
   compactTargetNotes: string[];
+  destinyKnotReflected?: boolean;
 }
 
 function pushUnique(list: string[], value: string): void {
@@ -269,6 +274,8 @@ export function resolveTargetSecondaryEffects(
 ): ResolveTargetSecondaryEffectsResult {
   const {
     move,
+    attackerSpecies,
+    attackerTransform,
     targetSpecies,
     weather,
     terrain,
@@ -316,6 +323,45 @@ export function resolveTargetSecondaryEffects(
     status: false,
     chanceEffects: false,
     volatileBadges: false,
+  };
+
+  const powderCheck =
+    move.isPowder && !attackDodged
+      ? checkPowderMoveImmunity(nextTarget, targetSpecies, {
+          activeTransform: targetTransform,
+          attacker: nextAttacker,
+          fieldContext,
+          itemsMap,
+          masterOverride,
+          targetName: nextTarget.nickname,
+        })
+      : null;
+
+  let destinyKnotAttempted = false;
+  let destinyKnotReflected = false;
+
+  const tryReflectInfatuationToAttacker = (logText?: string) => {
+    if (destinyKnotAttempted) return;
+    destinyKnotAttempted = true;
+    const dkApplied = applyDestinyKnotReflectionToAttacker({
+      attacker: nextAttacker,
+      defender: nextTarget,
+      attackerSpecies,
+      attackerTransform,
+      weather: weather ?? fieldContext?.weather,
+      terrain,
+      itemsMap,
+      attackerFieldContext: fieldContext,
+      masterOverride,
+      logText,
+    });
+    if (dkApplied.reflected) {
+      nextAttacker = dkApplied.updatedAttacker;
+      destinyKnotReflected = true;
+    }
+    if (dkApplied.noteIt) {
+      pushUnique(notes, dkApplied.noteIt);
+    }
   };
 
   const skipSelfSet =
@@ -554,6 +600,16 @@ export function resolveTargetSecondaryEffects(
         }
         continue;
       }
+      if (!isSelf && powderCheck?.blocked) {
+        if (powderCheck.reasonIt) {
+          pushUnique(notes, powderCheck.reasonIt);
+        }
+        pushUnique(compactTargetNotes, 'Immune a Polvere');
+        continue;
+      }
+      if (!isSelf && powderCheck?.warningIt) {
+        pushUnique(notes, powderCheck.warningIt);
+      }
       if (isSelf && skipSelfSet?.has(sc.stat)) {
         continue;
       }
@@ -579,39 +635,42 @@ export function resolveTargetSecondaryEffects(
         `Il Sostituto di ${nextTarget.nickname} blocca lo stato.`,
       );
       pushUnique(compactTargetNotes, 'Sostituto blocca stato');
+    } else if (powderCheck?.blocked) {
+      if (powderCheck.reasonIt) {
+        pushUnique(notes, powderCheck.reasonIt);
+      }
+      pushUnique(compactTargetNotes, 'Immune a Polvere');
     } else {
-      const isGrassImmuneToPowder =
-        move.isPowder && targetSpecies.types.includes('Grass');
-      if (isGrassImmuneToPowder) {
-        pushUnique(
-          notes,
-          `${nextTarget.nickname} (Tipo Erba) è immune alle mosse Polvere.`,
-        );
-      } else {
-        const stRes = inflictStatus(
-          nextTarget,
-          targetSpecies,
-          move.guaranteedStatus,
-          {
-            terrain,
-            weather: weather ?? fieldContext?.weather,
-            activeTransform: targetTransform ?? undefined,
-            attackerAbility: nextAttacker,
-            masterOverride,
-            fieldContext,
-            sourcePokemon: nextAttacker,
-          },
-        );
-        if (stRes.blockedReason) {
-          pushUnique(notes, stRes.blockedReason);
-        } else if (stRes.appliedId) {
-          nextTarget = stRes.updatedPokemon;
-          const label = STATUS_LABELS_IT[stRes.appliedId];
-          pushUnique(notes, `${nextTarget.nickname} ora ha ${label}`);
-          pushUnique(compactTargetNotes, label);
-          if (stRes.warningIt) {
-            pushUnique(notes, stRes.warningIt);
-          }
+      if (powderCheck?.warningIt) {
+        pushUnique(notes, powderCheck.warningIt);
+      }
+      const stRes = inflictStatus(
+        nextTarget,
+        targetSpecies,
+        move.guaranteedStatus,
+        {
+          terrain,
+          weather: weather ?? fieldContext?.weather,
+          activeTransform: targetTransform ?? undefined,
+          attackerAbility: nextAttacker,
+          masterOverride,
+          fieldContext,
+          sourcePokemon: nextAttacker,
+          itemsMap,
+        },
+      );
+      if (stRes.blockedReason) {
+        pushUnique(notes, stRes.blockedReason);
+      } else if (stRes.appliedId) {
+        nextTarget = stRes.updatedPokemon;
+        const label = STATUS_LABELS_IT[stRes.appliedId];
+        pushUnique(notes, `${nextTarget.nickname} ora ha ${label}`);
+        pushUnique(compactTargetNotes, label);
+        if (stRes.warningIt) {
+          pushUnique(notes, stRes.warningIt);
+        }
+        if (stRes.reflectedInfatuation) {
+          tryReflectInfatuationToAttacker(stRes.reflectedInfatuationLogIt);
         }
       }
     }
@@ -629,7 +688,15 @@ export function resolveTargetSecondaryEffects(
             `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
           );
           pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
+        } else if (powderCheck?.blocked) {
+          if (powderCheck.reasonIt) {
+            pushUnique(notes, powderCheck.reasonIt);
+          }
+          pushUnique(compactTargetNotes, 'Immune a Polvere');
         } else {
+          if (powderCheck?.warningIt) {
+            pushUnique(notes, powderCheck.warningIt);
+          }
           const maxFlinchCheck = checkMaxImmunity(targetTransform, 'flinch', {
             targetName: nextTarget.nickname,
             moveName: move.nameIt,
@@ -670,7 +737,15 @@ export function resolveTargetSecondaryEffects(
             `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
           );
           pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
+        } else if (powderCheck?.blocked) {
+          if (powderCheck.reasonIt) {
+            pushUnique(notes, powderCheck.reasonIt);
+          }
+          pushUnique(compactTargetNotes, 'Immune a Polvere');
         } else {
+          if (powderCheck?.warningIt) {
+            pushUnique(notes, powderCheck.warningIt);
+          }
           const stRes = inflictStatus(nextTarget, targetSpecies, ch.status, {
             terrain,
             weather: weather ?? fieldContext?.weather,
@@ -679,6 +754,7 @@ export function resolveTargetSecondaryEffects(
             masterOverride,
             fieldContext,
             sourcePokemon: nextAttacker,
+            itemsMap,
           });
           if (stRes.blockedReason) {
             pushUnique(notes, stRes.blockedReason);
@@ -695,6 +771,9 @@ export function resolveTargetSecondaryEffects(
             if (stRes.warningIt) {
               pushUnique(notes, stRes.warningIt);
             }
+            if (stRes.reflectedInfatuation) {
+              tryReflectInfatuationToAttacker(stRes.reflectedInfatuationLogIt);
+            }
           }
         }
       }
@@ -710,7 +789,15 @@ export function resolveTargetSecondaryEffects(
             `Il Sostituto di ${nextTarget.nickname} blocca l'effetto secondario.`,
           );
           pushUnique(compactTargetNotes, 'Sostituto blocca effetto');
+        } else if (powderCheck?.blocked) {
+          if (powderCheck.reasonIt) {
+            pushUnique(notes, powderCheck.reasonIt);
+          }
+          pushUnique(compactTargetNotes, 'Immune a Polvere');
         } else {
+          if (powderCheck?.warningIt) {
+            pushUnique(notes, powderCheck.warningIt);
+          }
           applyTargetStatDelta(sc.stat, sc.delta);
         }
       }
@@ -778,6 +865,7 @@ export function resolveTargetSecondaryEffects(
     blockedBySubstitute,
     notes,
     compactTargetNotes,
+    ...(destinyKnotReflected ? { destinyKnotReflected: true } : {}),
   };
 }
 

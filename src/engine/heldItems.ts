@@ -1595,27 +1595,31 @@ export function getHeldItemAccuracyModifier(options: {
   let lowAccuracyReduction = 0;
   let foeAccuracyPenalty = 0;
   if (
-    options.attacker &&
-    isHeldItemActive(options.attacker) &&
-    !options.attacker.itemConsumedInBattle
-  ) {
-    const atkEff = getHeldItemEffect(options.attacker.heldItem, options.itemsMap);
-    if (atkEff?.zoomLens) {
-      const maxReduction = atkEff.lowAccuracyReduction ?? 2;
-      lowAccuracyReduction =
-        options.lowAccuracy !== undefined
-          ? Math.min(Math.max(0, options.lowAccuracy), maxReduction)
-          : maxReduction;
-    }
-  }
-  if (
     options.defender &&
-    isHeldItemActive(options.defender) &&
+    isHeldItemActive(options.defender, options.itemsMap) &&
     !options.defender.itemConsumedInBattle
   ) {
     const defEff = getHeldItemEffect(options.defender.heldItem, options.itemsMap);
     if (defEff?.brightPowder) {
       foeAccuracyPenalty += defEff.foeAccuracyPenalty ?? 1;
+    }
+  }
+  if (
+    options.attacker &&
+    isHeldItemActive(options.attacker, options.itemsMap) &&
+    !options.attacker.itemConsumedInBattle
+  ) {
+    const atkEff = getHeldItemEffect(options.attacker.heldItem, options.itemsMap);
+    if (atkEff?.zoomLens) {
+      const maxReduction = atkEff.lowAccuracyReduction ?? 2;
+      const effectiveLowAccuracyPool =
+        options.lowAccuracy !== undefined
+          ? Math.max(0, options.lowAccuracy) + foeAccuracyPenalty
+          : undefined;
+      lowAccuracyReduction =
+        effectiveLowAccuracyPool !== undefined
+          ? Math.min(effectiveLowAccuracyPool, maxReduction)
+          : maxReduction;
     }
   }
   return { lowAccuracyReduction, foeAccuracyPenalty, bonusAccuracyDice: 0 };
