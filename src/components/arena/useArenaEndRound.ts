@@ -44,7 +44,6 @@ import {
 } from '../../i18n';
 import {
   applyEndOfRoundTickInArena,
-  formatTurnTrackerLog,
   type EndRoundCommitPayload,
   type RoomLiveBattleState,
 } from '../../services/roomHelpers';
@@ -62,6 +61,15 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import {
+  formatEndOfRoundStatusEvents,
+  formatHeldBerryLog,
+  formatStatusBlockedLog,
+  formatTransformationFaintLog,
+  formatTransformationTickLog,
+  formatVolatileTickEvents,
+} from './arenaLogI18n';
+import { formatLocalizedTurnTrackerLog } from './arenaTurnTrackerI18n';
 import { applyStatusEffect, buildBattleContext } from './battleContextHelpers';
 import { resolveCombatantTransform, sanitizeTwoTurnState } from './helpers';
 import type { SyncTurnTrackerUpdateParams } from './types';
@@ -291,7 +299,18 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                   );
                 }
               } else {
-                messages.push(st.blockedReason);
+                messages.push(
+                  formatStatusBlockedLog({
+                    pokemon: updated,
+                    species: sp,
+                    statusId: envRes.statusToApply,
+                    blockedReason: st.blockedReason,
+                    terrain: activeBattlefield.terrain,
+                    activeTransform: slotTransform,
+                    lang,
+                    t,
+                  }),
+                );
               }
             } else if (envRes.faintImmediately) {
               updated = {
@@ -339,15 +358,33 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             );
           }
         }
-        const volTick = tickVolatileBadgesEndOfRound(updated);
+        const beforeVolatile = updated;
+        const volTick = tickVolatileBadgesEndOfRound(beforeVolatile);
         updated = volTick.updatedPokemon;
-        messages.push(...volTick.events);
+        messages.push(
+          ...formatVolatileTickEvents({
+            before: beforeVolatile,
+            after: updated,
+            eventsIt: volTick.events,
+            lang,
+            t,
+          }),
+        );
 
-        const berry = applyHeldBerryCheck(updated, sp, {
+        const beforeBerry = updated;
+        const berry = applyHeldBerryCheck(beforeBerry, sp, {
           opposingPokemon: slotContext?.opponents,
         });
         updated = berry.pokemon;
-        if (berry.logText) messages.push(berry.logText);
+        const formattedBerryLog = formatHeldBerryLog({
+          before: beforeBerry,
+          after: updated,
+          logTextIt: berry.logText,
+          itemsMap: data.itemsMap,
+          lang,
+          t,
+        });
+        if (formattedBerryLog) messages.push(formattedBerryLog);
 
         return updated;
       };
@@ -532,7 +569,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             activeBattlefield.attackerTransform,
           );
           if (faintRes.changed) {
-            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            const faintMsg = formatTransformationFaintLog({
+              pokemonName: finalAttacker.nickname,
+              endedMaxKind: faintRes.endedMaxKind,
+              eventIt: faintRes.eventIt,
+              lang,
+              t,
+            });
+            if (faintMsg) messages.push(faintMsg);
             if (faintRes.removeFromMap) {
               bfPatch.attackerTransform = undefined;
               delete transformsByRefIdUpdate[attackerRefId];
@@ -550,7 +594,15 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             activeBattlefield.attackerTransform,
           );
           if (tRes.eventIt) {
-            messages.push(tRes.eventIt);
+            const tickMsg = formatTransformationTickLog({
+              pokemonName: finalAttacker.nickname,
+              prevKind: activeBattlefield.attackerTransform.kind,
+              nextTransform: tRes.transform,
+              eventIt: tRes.eventIt,
+              lang,
+              t,
+            });
+            if (tickMsg) messages.push(tickMsg);
             bfPatch.attackerTransform = tRes.transform;
             transformsByRefIdUpdate[attackerRefId] = tRes.transform;
             transformsByRefIdChanged = true;
@@ -582,7 +634,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             activeBattlefield.defenderTransform,
           );
           if (faintRes.changed) {
-            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            const faintMsg = formatTransformationFaintLog({
+              pokemonName: finalDefender.nickname,
+              endedMaxKind: faintRes.endedMaxKind,
+              eventIt: faintRes.eventIt,
+              lang,
+              t,
+            });
+            if (faintMsg) messages.push(faintMsg);
             if (faintRes.removeFromMap) {
               bfPatch.defenderTransform = undefined;
               delete transformsByRefIdUpdate[defenderRefId];
@@ -600,7 +659,15 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             activeBattlefield.defenderTransform,
           );
           if (tRes.eventIt) {
-            messages.push(tRes.eventIt);
+            const tickMsg = formatTransformationTickLog({
+              pokemonName: finalDefender.nickname,
+              prevKind: activeBattlefield.defenderTransform.kind,
+              nextTransform: tRes.transform,
+              eventIt: tRes.eventIt,
+              lang,
+              t,
+            });
+            if (tickMsg) messages.push(tickMsg);
             bfPatch.defenderTransform = tRes.transform;
             transformsByRefIdUpdate[defenderRefId] = tRes.transform;
             transformsByRefIdChanged = true;
@@ -980,7 +1047,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
             extraTransform,
           );
           if (faintRes.changed) {
-            if (faintRes.eventIt) messages.push(faintRes.eventIt);
+            const faintMsg = formatTransformationFaintLog({
+              pokemonName: extraMon.nickname,
+              endedMaxKind: faintRes.endedMaxKind,
+              eventIt: faintRes.eventIt,
+              lang,
+              t,
+            });
+            if (faintMsg) messages.push(faintMsg);
             if (faintRes.removeFromMap) {
               delete transformsByRefIdUpdate[refId];
               transformsByRefIdChanged = true;
@@ -1028,7 +1102,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           }),
         );
         if (extraRes.events.length > 0) {
-          messages.push(...extraRes.events);
+          messages.push(
+            ...formatEndOfRoundStatusEvents({
+              before: extraMon,
+              res: extraRes,
+              lang,
+              t,
+            }),
+          );
         }
         if (extraSp) {
           const extraDerived = calculateDerivedStats(
@@ -1061,7 +1142,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                 extraTransform,
               );
               if (faintRes.changed) {
-                if (faintRes.eventIt) messages.push(faintRes.eventIt);
+                const faintMsg = formatTransformationFaintLog({
+                  pokemonName: nextExtra.nickname,
+                  endedMaxKind: faintRes.endedMaxKind,
+                  eventIt: faintRes.eventIt,
+                  lang,
+                  t,
+                });
+                if (faintMsg) messages.push(faintMsg);
                 if (faintRes.removeFromMap) {
                   delete transformsByRefIdUpdate[refId];
                   transformsByRefIdChanged = true;
@@ -1078,7 +1166,15 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
                 extraTransform,
               );
               if (tRes.eventIt) {
-                messages.push(tRes.eventIt);
+                const tickMsg = formatTransformationTickLog({
+                  pokemonName: nextExtra.nickname,
+                  prevKind: extraTransform.kind,
+                  nextTransform: tRes.transform,
+                  eventIt: tRes.eventIt,
+                  lang,
+                  t,
+                });
+                if (tickMsg) messages.push(tickMsg);
                 transformsByRefIdUpdate[refId] = tRes.transform;
                 transformsByRefIdChanged = true;
                 if (tRes.updatedPokemon !== nextExtra) {
@@ -1150,11 +1246,14 @@ export async function executeArenaEndRound(params: UseArenaEndRoundParams): Prom
           }
         }
 
-        const roundLogText = `${formatTurnTrackerLog({
-          event: 'next_round',
-          round: nextRound,
-          actorName: firstAliveEntry?.displayName,
-        })}${messages.length > 0 ? ` • ${messages.join(' ')}` : ''}`;
+        const roundLogText = `${formatLocalizedTurnTrackerLog(
+          {
+            event: 'next_round',
+            round: nextRound,
+            actorName: firstAliveEntry?.displayName,
+          },
+          t,
+        )}${messages.length > 0 ? ` • ${messages.join(' ')}` : ''}`;
 
         commitPayload = {
           ...(updatedPokemons.length > 0 ? { updatedPokemons } : {}),
@@ -1310,11 +1409,14 @@ export function useArenaEndRound(params: UseArenaEndRoundParams) {
         clearPendingReaction: true,
         logEntry: {
           kind: 'info',
-          text: formatTurnTrackerLog({
-            event: 'advance',
-            actorName: nextEntry?.displayName,
-            round: adv.tracker.round,
-          }),
+          text: formatLocalizedTurnTrackerLog(
+            {
+              event: 'advance',
+              actorName: nextEntry?.displayName,
+              round: adv.tracker.round,
+            },
+            t,
+          ),
         },
       });
     }

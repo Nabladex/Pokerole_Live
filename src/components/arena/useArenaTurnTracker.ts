@@ -22,7 +22,6 @@ import {
 import type { GameData } from '../../hooks/useGameData';
 import { useI18n } from '../../i18n';
 import {
-  formatTurnTrackerLog,
   type RoomCombatant,
   type RoomLiveBattleState,
 } from '../../services/roomHelpers';
@@ -40,6 +39,7 @@ import type {
   TurnTrackerState,
   WeatherId,
 } from '../../types';
+import { formatLocalizedTurnTrackerLog } from './arenaTurnTrackerI18n';
 import {
   buildHpByRefIdPure,
   buildTurnCombatantInputPure,
@@ -431,11 +431,14 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       clearPendingReaction: true,
       logEntry: {
         kind: 'info',
-        text: formatTurnTrackerLog({
-          event: 'roll',
-          round: nextTracker.round,
-          actorName: firstAliveEntry?.displayName,
-        }),
+        text: formatLocalizedTurnTrackerLog(
+          {
+            event: 'roll',
+            round: nextTracker.round,
+            actorName: firstAliveEntry?.displayName,
+          },
+          t,
+        ),
       },
     });
 
@@ -656,10 +659,13 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       clearPendingReaction: true,
       logEntry: {
         kind: 'info',
-        text: formatTurnTrackerLog({
-          event: 'jump',
-          actorName: targetEntry.displayName,
-        }),
+        text: formatLocalizedTurnTrackerLog(
+          {
+            event: 'jump',
+            actorName: targetEntry.displayName,
+          },
+          t,
+        ),
       },
     });
   };
@@ -703,20 +709,26 @@ export function useArenaTurnTracker(params: UseArenaTurnTrackerParams) {
       clearPendingReaction: true,
       logEntry: {
         kind: 'info',
-        text: formatTurnTrackerLog({
-          event: 'delay',
-          actorName: delayedName,
-        }),
+        text: formatLocalizedTurnTrackerLog(
+          {
+            event: 'delay',
+            actorName: delayedName,
+          },
+          t,
+        ),
       },
     });
   };
 
   const handleToggleFreeplayPause = () => {
     const nextPaused = !activeTurnTracker.freeplayPaused;
-    const logText = formatTurnTrackerLog({
-      event: 'freeplay',
-      paused: nextPaused,
-    });
+    const logText = formatLocalizedTurnTrackerLog(
+      {
+        event: 'freeplay',
+        paused: nextPaused,
+      },
+      t,
+    );
     if (isLive) {
       void setRoomTurnTracker({
         tracker: {

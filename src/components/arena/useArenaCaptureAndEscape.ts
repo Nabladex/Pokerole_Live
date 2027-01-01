@@ -36,6 +36,11 @@ import type {
   Trainer,
   TurnTrackerState,
 } from '../../types';
+import {
+  formatBallFetchLog,
+  formatCaptureAttemptLog,
+  formatWildEscapeLog,
+} from './arenaLogI18n';
 import type {
   LastCapturedWildInfo,
   SyncTurnTrackerUpdateParams,
@@ -464,7 +469,16 @@ export function useArenaCaptureAndEscape(
             : null;
       incrementCombatantActions(targetRef, targetSide, 1);
     }
-    logCombatEvent('info', res.summaryText);
+    logCombatEvent(
+      'info',
+      formatWildEscapeLog({
+        runner: attacker,
+        opponent: defender,
+        result: res,
+        lang,
+        t,
+      }),
+    );
     setLastWildEscapeResult(res);
   };
 
@@ -714,7 +728,13 @@ export function useArenaCaptureAndEscape(
               `wild:${targetPokemon.instanceId}`,
           }
         : rawRes;
-    const ballFetchNote = workflow.ballFetchNote;
+    const ballFetchNote = formatBallFetchLog({
+      ballFetch: workflow.ballFetch,
+      ballFetchNote: workflow.ballFetchNote,
+      thrownBallId: effectiveBallId,
+      lang,
+      t,
+    });
     if (res.caughtPokemon !== null) {
       setLastCapturedWildInfo({
         pokemonId: targetPokemon.instanceId,
@@ -736,7 +756,15 @@ export function useArenaCaptureAndEscape(
     setAddedCaughtMsg(null);
     setBallFetchMsg(ballFetchNote);
     patchLiveBattle({ captureResult: res });
-    logCombatEvent('capture', res.summaryText);
+    logCombatEvent(
+      'capture',
+      formatCaptureAttemptLog({
+        wildPokemonName: targetPokemon.nickname,
+        result: res,
+        lang,
+        t,
+      }),
+    );
     if (ballFetchNote) {
       logCombatEvent('capture', ballFetchNote);
     }
