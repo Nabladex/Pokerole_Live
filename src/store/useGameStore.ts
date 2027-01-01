@@ -135,18 +135,138 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function stripUndefinedValues<T>(value: T): T {
   if (Array.isArray(value)) {
-    return value.map((entry) => stripUndefinedValues(entry)) as T;
-  }
-  if (isPlainRecord(value)) {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (entry !== undefined) {
-        out[key] = stripUndefinedValues(entry);
+    let out: unknown[] | null = null;
+    for (let i = 0; i < value.length; i += 1) {
+      const entry = value[i];
+      const cleaned = stripUndefinedValues(entry);
+      if (out !== null) {
+        out[i] = cleaned;
+      } else if (!Object.is(cleaned, entry)) {
+        out = value.slice(0, i);
+        out[i] = cleaned;
       }
     }
-    return out as T;
+    return (out ?? value) as T;
+  }
+  if (isPlainRecord(value)) {
+    const keys = Object.keys(value);
+    let out: Record<string, unknown> | null = null;
+    for (let i = 0; i < keys.length; i += 1) {
+      const key = keys[i]!;
+      const entry = value[key];
+      if (entry === undefined) {
+        if (out === null) {
+          out = {};
+          for (let j = 0; j < i; j += 1) {
+            const prevKey = keys[j]!;
+            out[prevKey] = value[prevKey];
+          }
+        }
+        continue;
+      }
+      const cleaned = stripUndefinedValues(entry);
+      if (out !== null) {
+        out[key] = cleaned;
+      } else if (!Object.is(cleaned, entry)) {
+        out = {};
+        for (let j = 0; j < i; j += 1) {
+          const prevKey = keys[j]!;
+          out[prevKey] = value[prevKey];
+        }
+        out[key] = cleaned;
+      }
+    }
+    return (out ?? value) as T;
   }
   return value;
+}
+
+function applyPokemonPatch(
+  prev: PokemonInstance,
+  patch: Partial<PokemonInstance>,
+): PokemonInstance {
+  const patchRecord = patch as Record<string, unknown>;
+  const prevRecord = prev as unknown as Record<string, unknown>;
+  const keys = Object.keys(patchRecord);
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    if (!Object.is(prevRecord[key], patchRecord[key])) {
+      return { ...prev, ...patch };
+    }
+  }
+  return prev;
+}
+
+function updatePokemonList(
+  list: PokemonInstance[],
+  instanceId: string,
+  transform: (prev: PokemonInstance) => PokemonInstance,
+): PokemonInstance[] {
+  let nextList: PokemonInstance[] | null = null;
+  for (let i = 0; i < list.length; i += 1) {
+    const current = list[i]!;
+    if (current.instanceId !== instanceId) continue;
+    const updated = transform(current);
+    if (!Object.is(updated, current)) {
+      if (nextList === null) {
+        nextList = list.slice();
+      }
+      nextList[i] = updated;
+    }
+  }
+  return nextList ?? list;
+}
+
+function updateNpcRosterPokemon(
+  npcRoster: NpcTrainer[],
+  instanceId: string,
+  transform: (prev: PokemonInstance) => PokemonInstance,
+): NpcTrainer[] {
+  let nextRoster: NpcTrainer[] | null = null;
+  for (let i = 0; i < npcRoster.length; i += 1) {
+    const npc = npcRoster[i]!;
+    const nextTeam = updatePokemonList(npc.team, instanceId, transform);
+    if (nextTeam !== npc.team) {
+      if (nextRoster === null) {
+        nextRoster = npcRoster.slice();
+      }
+      nextRoster[i] = {
+        ...npc,
+        team: nextTeam,
+      };
+    }
+  }
+  return nextRoster ?? npcRoster;
+}
+
+function applyPokemonMutationToState(
+  state: GameStoreState,
+  instanceId: string,
+  transform: (prev: PokemonInstance) => PokemonInstance,
+): GameStoreState | Partial<GameStoreState> {
+  const nextTeam = updatePokemonList(state.team, instanceId, transform);
+  const nextBox = updatePokemonList(state.box, instanceId, transform);
+  const nextWildRoster = updatePokemonList(state.wildRoster, instanceId, transform);
+  const nextNpcRoster = updateNpcRosterPokemon(state.npcRoster, instanceId, transform);
+
+  const teamChanged = nextTeam !== state.team;
+  const boxChanged = nextBox !== state.box;
+  const wildChanged = nextWildRoster !== state.wildRoster;
+  const npcChanged = nextNpcRoster !== state.npcRoster;
+
+  if (!teamChanged && !boxChanged && !wildChanged && !npcChanged) {
+    return state;
+  }
+
+  const patch: Partial<GameStoreState> = {};
+  if (teamChanged) patch.team = nextTeam;
+  if (boxChanged) {
+    patch.box = nextBox;
+    patch.trainer = { ...state.trainer, pcBox: nextBox };
+  }
+  if (wildChanged) patch.wildRoster = nextWildRoster;
+  if (npcChanged) patch.npcRoster = nextNpcRoster;
+  return patch;
 }
 
 function normalizeWeatherValue(raw: unknown): WeatherId {
@@ -1163,42 +1283,23 @@ export const useGameStore = create<GameStoreState>()(
         }),
 
       updatePokemon: (instanceId, updater) =>
-        set((state) => {
-          const apply = (p: PokemonInstance): PokemonInstance => {
-            if (p.instanceId !== instanceId) return p;
-            return typeof updater === 'function'
-              ? updater(p)
-              : { ...p, ...updater };
-          };
-          const nextBox = state.box.map(apply);
-          return {
-            team: state.team.map(apply),
-            box: nextBox,
-            trainer: { ...state.trainer, pcBox: nextBox },
-            wildRoster: state.wildRoster.map(apply),
-            npcRoster: state.npcRoster.map((npc) => ({
-              ...npc,
-              team: npc.team.map(apply),
-            })),
-          };
-        }),
+        set((state) =>
+          applyPokemonMutationToState(state, instanceId, (prev) =>
+            typeof updater === 'function'
+              ? updater(prev)
+              : applyPokemonPatch(prev, updater),
+          ),
+        ),
 
       replacePokemon: (instanceId, nextPokemon) =>
         set((state) => {
-          const cleanNext = stripUndefinedValues(nextPokemon);
-          const apply = (p: PokemonInstance): PokemonInstance =>
-            p.instanceId === instanceId ? cleanNext : p;
-          const nextBox = state.box.map(apply);
-          return {
-            team: state.team.map(apply),
-            box: nextBox,
-            trainer: { ...state.trainer, pcBox: nextBox },
-            wildRoster: state.wildRoster.map(apply),
-            npcRoster: state.npcRoster.map((npc) => ({
-              ...npc,
-              team: npc.team.map(apply),
-            })),
-          };
+          let cleanNext: PokemonInstance | undefined;
+          return applyPokemonMutationToState(state, instanceId, () => {
+            if (cleanNext === undefined) {
+              cleanNext = stripUndefinedValues(nextPokemon);
+            }
+            return cleanNext;
+          });
         }),
 
       addWildPokemon: (pokemon) =>
