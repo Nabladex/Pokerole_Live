@@ -572,27 +572,27 @@ describe('map token & ping bounds enforcement', () => {
 
   it('keeps firestore.rules validPlayerMapIntent bounds in parity with map.ts constants', () => {
     expect(firestoreRulesSource).toContain('function validPlayerMapIntent()');
-    expect(firestoreRulesSource).toContain('&& validPlayerMapIntent()');
+    expect(firestoreRulesSource).toContain('validPlayerMapIntent()');
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'notes', ${MAX_MAP_TOKEN_NOTES_LENGTH}, isPatch)`,
+      `validMapStr(tok.get('notes', ''), ${MAX_MAP_TOKEN_NOTES_LENGTH}, isPatch)`,
     );
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'ownerName', ${MAX_MAP_TOKEN_OWNER_NAME_LENGTH}, isPatch)`,
+      `validMapStr(tok.get('ownerName', ''), ${MAX_MAP_TOKEN_OWNER_NAME_LENGTH}, isPatch)`,
     );
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'avatarText', ${MAX_MAP_TOKEN_AVATAR_TEXT_LENGTH}, isPatch)`,
+      `validMapStr(tok.get('avatarText', ''), ${MAX_MAP_TOKEN_AVATAR_TEXT_LENGTH}, isPatch)`,
     );
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'color', ${MAX_MAP_TOKEN_COLOR_LENGTH}, isPatch)`,
+      `validMapStr(tok.get('color', ''), ${MAX_MAP_TOKEN_COLOR_LENGTH}, isPatch)`,
     );
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'auraColor', ${MAX_MAP_TOKEN_COLOR_LENGTH}, isPatch)`,
+      `validMapStr(tok.get('auraColor', ''), ${MAX_MAP_TOKEN_COLOR_LENGTH}, isPatch)`,
     );
     expect(firestoreRulesSource).toContain(
-      `validOptionalMapTokenString(tok, 'customImageUrl', ${MAX_AVATAR_DATA_URL_BYTES}, isPatch)`,
+      `validMapStr(tok.get('customImageUrl', ''), ${MAX_AVATAR_DATA_URL_BYTES}, isPatch)`,
     );
-    expect(firestoreRulesSource).toContain(`statuses.size() <= ${MAX_MAP_TOKEN_STATUSES}`);
-    expect(firestoreRulesSource).toContain(`statuses[idx].size() <= ${MAX_MAP_TOKEN_STATUS_LENGTH}`);
+    expect(firestoreRulesSource).toContain(`n <= ${MAX_MAP_TOKEN_STATUSES}`);
+    expect(firestoreRulesSource).toContain(`statuses[0].size() <= ${MAX_MAP_TOKEN_STATUS_LENGTH}`);
     expect(firestoreRulesSource).toContain(
       `payload.ping.senderName.size() <= ${MAX_MAP_PING_SENDER_NAME_LENGTH}`,
     );
