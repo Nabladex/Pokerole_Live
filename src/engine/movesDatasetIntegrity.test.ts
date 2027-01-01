@@ -268,6 +268,84 @@ function runRebalanceEffectAndFlavor(
   return JSON.parse(stdout) as Array<{ effectIt: string; flavorIt: string }>;
 }
 
+function runParseAccuracyField(
+  inputs: readonly string[],
+): Array<{
+  attrs: string[];
+  skills: string[];
+  mode: string | null;
+}> {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'inputs = json.loads(sys.argv[2])',
+    'out = []',
+    'for raw in inputs:',
+    '    attrs, skills, mode = ext.parse_accuracy_field(raw)',
+    '    out.append({"attrs": attrs, "skills": skills, "mode": mode})',
+    'print(json.dumps(out))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(inputs)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as Array<{
+    attrs: string[];
+    skills: string[];
+    mode: string | null;
+  }>;
+}
+
+function runParseDamageAttributes(
+  cases: ReadonlyArray<{ dmgRaw: string; category: string }>,
+): Array<string[] | null> {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'cases = json.loads(sys.argv[2])',
+    'out = [ext.parse_damage_attributes(c["dmgRaw"], c["category"]) for c in cases]',
+    'print(json.dumps(out))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(cases)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as Array<string[] | null>;
+}
+
+function runParseMoveCategory(inputs: readonly string[]): string[] {
+  const scriptDir = urlModule.fileURLToPath(
+    new URL('../../scripts', import.meta.url),
+  );
+  const pythonScript = [
+    'import json, sys',
+    'sys.path.insert(0, sys.argv[1])',
+    'import extract_pokerole_ita as ext',
+    'inputs = json.loads(sys.argv[2])',
+    'out = [ext.parse_move_category(raw) for raw in inputs]',
+    'print(json.dumps(out))',
+  ].join('\n');
+
+  const stdout = childProcessModule.execFileSync(
+    'python3',
+    ['-c', pythonScript, scriptDir, JSON.stringify(inputs)],
+    { encoding: 'utf8' },
+  );
+  return JSON.parse(stdout) as string[];
+}
+
 describe('moves.json repaired Corebook v3.0 ITA entries and stub guard', () => {
   it('restores cantoantico, granfisico, and lucelunare with full Italian rules, flavor, and mechanics', () => {
     const cantoantico = movesById.get('cantoantico');
@@ -905,5 +983,140 @@ describe('moves.json mechanical defect fixes and global invariants', () => {
       .map((move) => move.id);
 
     expect(invalidRandomStatMoves).toEqual([]);
+  });
+
+  it('stores dual-category Special accuracy/range on armaguscio and fixed self-heal on assorbiforza while preserving edge cases', () => {
+    const armaguscio = movesById.get('armaguscio');
+    expect(armaguscio).toBeDefined();
+    expect(armaguscio?.category).toBe('Special');
+    expect(armaguscio?.accuracyAttributes).toEqual(['special', 'strength']);
+    expect(armaguscio?.accuracySkills).toEqual(['channel', 'brawl']);
+    expect(armaguscio?.damageAttributes).toEqual(['special', 'strength']);
+    expect(armaguscio?.isRanged).toBe(true);
+
+    for (const physicalFirstId of [
+      'geyser-fotonico',
+      'teracluster',
+      'terascoppio',
+    ] as const) {
+      const move = movesById.get(physicalFirstId);
+      expect(move, `Expected move ${physicalFirstId} to exist`).toBeDefined();
+      expect(move?.category).toBe('Physical');
+    }
+
+    const assorbiforza = movesById.get('assorbiforza');
+    expect(assorbiforza).toBeDefined();
+    expect(assorbiforza?.target).toBe('single');
+    expect(assorbiforza?.healHp).toBe(1);
+    expect(assorbiforza?.costsWillPoint).toBe(true);
+    expect(assorbiforza?.statChanges).toEqual([
+      { target: 'foe', stat: 'strength', delta: -1 },
+    ]);
+
+    for (const nonFixedHealId of [
+      'bombafrush',
+      'malcomune',
+      'radicamento',
+      'sferapolline',
+    ] as const) {
+      const move = movesById.get(nonFixedHealId);
+      expect(move, `Expected move ${nonFixedHealId} to exist`).toBeDefined();
+      expect(
+        move?.healHp,
+        `${nonFixedHealId} must omit healHp`,
+      ).toBeUndefined();
+    }
+  });
+
+  it('extracts multi-branch accuracy, primary category precedence, dual-category Special damage, and unconditional self-heal in extract_pokerole_ita.py', () => {
+    const [armaguscioAcc, dualAttrAcc, dedupAcc] = runParseAccuracyField([
+      'Speciale + Incanalare / Forza + Rissa*',
+      'Forza/Speciale + Incanalare',
+      'Speciale + Incanalare / Speciale + Rissa',
+    ]);
+    expect(armaguscioAcc).toEqual({
+      attrs: ['special', 'strength'],
+      skills: ['channel', 'brawl'],
+      mode: null,
+    });
+    expect(dualAttrAcc).toEqual({
+      attrs: ['strength', 'special'],
+      skills: ['channel'],
+      mode: null,
+    });
+    expect(dedupAcc).toEqual({
+      attrs: ['special'],
+      skills: ['channel', 'brawl'],
+      mode: null,
+    });
+
+    const categories = runParseMoveCategory([
+      'Speciale/Fisica',
+      'Fisica/Speciale',
+      'Fisica',
+      'Speciale',
+      'Supporto',
+    ]);
+    expect(categories).toEqual([
+      'Special',
+      'Physical',
+      'Physical',
+      'Special',
+      'Support',
+    ]);
+
+    const damageAttrs = runParseDamageAttributes([
+      { dmgRaw: 'Speciale/Forza + 3', category: 'Special' },
+      { dmgRaw: 'Speciale + 3', category: 'Special' },
+      { dmgRaw: 'Forza + 3', category: 'Special' },
+      { dmgRaw: 'Forza/Speciale + 3', category: 'Physical' },
+      { dmgRaw: '-', category: 'Support' },
+    ]);
+    expect(damageAttrs).toEqual([
+      ['special', 'strength'],
+      null,
+      ['strength'],
+      ['strength', 'special'],
+      null,
+    ]);
+
+    const mechIds = [
+      'armaguscio',
+      'assorbiforza',
+      'bombafrush',
+      'malcomune',
+      'radicamento',
+      'sferapolline',
+    ] as const;
+    const mechResults = runParseMoveMechanics(
+      mechIds.map((id) => {
+        const move = movesById.get(id)!;
+        return {
+          nameIt: move.nameIt,
+          moveType: move.type,
+          category: move.category,
+          effectIt: move.effectIt,
+          iconLines: [],
+        };
+      }),
+    );
+
+    const [
+      armaguscioRes,
+      assorbiforzaRes,
+      bombafrushRes,
+      malcomuneRes,
+      radicamentoRes,
+      sferapollineRes,
+    ] = mechResults;
+
+    expect(armaguscioRes?.isRanged).toBe(true);
+    expect(assorbiforzaRes?.target).toBe('single');
+    expect(assorbiforzaRes?.healHp).toBe(1);
+    expect(assorbiforzaRes?.costsWillPoint).toBe(true);
+    expect(bombafrushRes?.healHp).toBeUndefined();
+    expect(malcomuneRes?.healHp).toBeUndefined();
+    expect(radicamentoRes?.healHp).toBeUndefined();
+    expect(sferapollineRes?.healHp).toBeUndefined();
   });
 });

@@ -813,6 +813,26 @@ def parse_accuracy_field(acc_raw: str) -> tuple[list[str], list[str], str | None
             if re.search(pat, acc_low):
                 return [attr_key], [], "missing_social"
 
+    # Multi-branch format: e.g. "Speciale + Incanalare / Forza + Rissa*"
+    if acc_str.count("+") > 1 and "/" in acc_str:
+        attrs: list[str] = []
+        skills: list[str] = []
+        for branch in acc_str.split("/"):
+            if "+" not in branch:
+                continue
+            b_left, b_right = branch.split("+", 1)
+            for attr in parse_attr_or_skill_tokens(b_left, ATTR_MAP, []):
+                if attr not in attrs:
+                    attrs.append(attr)
+            for skill in parse_attr_or_skill_tokens(b_right, SKILL_MAP, []):
+                if skill not in skills:
+                    skills.append(skill)
+        if not attrs:
+            attrs = parse_attr_or_skill_tokens(acc_str, ATTR_MAP, ["dexterity"])
+        if not skills:
+            skills = parse_attr_or_skill_tokens(acc_str, SKILL_MAP, ["brawl"])
+        return attrs, skills, None
+
     # Typical format: "Attr1/Attr2 + Skill1/Skill2" or "Attr"
     if "+" in acc_str:
         left, right = acc_str.split("+", 1)
@@ -835,13 +855,38 @@ def parse_accuracy_field(acc_raw: str) -> tuple[list[str], list[str], str | None
     return attrs or ["dexterity"], skills, None
 
 
+VALID_DAMAGE_ATTRS = ("strength", "dexterity", "vitality", "special", "insight")
+
+
+def parse_move_category(raw_cat: str) -> str:
+    cat_low = strip_accents_lower(raw_cat)
+    primary = cat_low.split("/", 1)[0].strip()
+    if "fisic" in primary or "phys" in primary:
+        return "Physical"
+    if "special" in primary:
+        return "Special"
+    if "support" in primary:
+        return "Support"
+    if "fisic" in cat_low or "phys" in cat_low:
+        return "Physical"
+    if "special" in cat_low:
+        return "Special"
+    return "Support"
+
+
 def parse_damage_attributes(dmg_raw: str, category: str) -> list[str] | None:
-    if category != "Physical":
+    if category not in ("Physical", "Special"):
         return None
     left = clean_text(dmg_raw).split("+", 1)[0]
-    attrs = parse_attr_or_skill_tokens(left, ATTR_MAP, ["strength"])
-    valid_phys = [a for a in attrs if a in ("strength", "dexterity", "vitality", "special", "insight")]
-    return valid_phys or ["strength"]
+    if category == "Physical":
+        attrs = parse_attr_or_skill_tokens(left, ATTR_MAP, ["strength"])
+        valid_phys = [a for a in attrs if a in VALID_DAMAGE_ATTRS]
+        return valid_phys or ["strength"]
+    attrs = parse_attr_or_skill_tokens(left, ATTR_MAP, [])
+    valid_spec = [a for a in attrs if a in VALID_DAMAGE_ATTRS]
+    if not valid_spec or valid_spec == ["special"]:
+        return None
+    return valid_spec
 
 
 def extract_power_from_damage_pool(dmg_raw: str) -> int | None:
@@ -1252,10 +1297,24 @@ def parse_move_mechanics(
         mech["healHp"] = int(m_ch.group(1)) if m_ch else 1
     else:
         m_heal = re.search(r"recupera\s+(\d+)\s+ps|si cura di\s+(\d+)\s+ps", eff_low)
-        if m_heal and target == "self":
+        if m_heal and target == "self" and not re.search(r"alla fine di ogni round|per ogni danno", eff_low):
             val = int(m_heal.group(1) or m_heal.group(2))
             if val >= 2:
                 mech["healHp"] = val
+        if "healHp" not in mech:
+            for sent in sentences:
+                sent_low = strip_accents_lower(sent)
+                if re.search(r"per ogni danno|alla fine di ogni round", sent_low):
+                    continue
+                m_self_heal = re.search(
+                    r"\bcura(?:\s+di)?\s+(\d+)\s+ps\s+(?:dell['’]|l['’])utilizzatore\b",
+                    sent_low,
+                )
+                if m_self_heal:
+                    val = int(m_self_heal.group(1))
+                    if val >= 1:
+                        mech["healHp"] = val
+                        break
 
     if re.search(
         r"spend[ei]\s+1\s+punto\s+volonta|consuma\s+1\s+punto\s+volonta|costa\s+1\s+(?:punto\s+volonta|pv)",
@@ -1487,13 +1546,7 @@ def extract_moves(doc: pymupdf.Document) -> tuple[list[dict[str, Any]], dict[str
         if not move_type:
             move_type = "Normal"
 
-        cat_low = strip_accents_lower(raw_cat)
-        if "fisic" in cat_low or "phys" in cat_low:
-            category = "Physical"
-        elif "special" in cat_low:
-            category = "Special"
-        else:
-            category = "Support"
+        category = parse_move_category(raw_cat)
 
         # Parse Precisione / TIRO AZIONE
         m_acc = re.search(
