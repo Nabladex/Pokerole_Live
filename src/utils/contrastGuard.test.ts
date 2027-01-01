@@ -2048,6 +2048,63 @@ describe('WCAG 2.2 AA color contrast guardrails', () => {
     );
   });
 
+  it('uses semantic teal tokens on MapTab quick upload FileUploadButton and passes WCAG 2.2 AA contrast in light and dark themes', () => {
+    const mapTabSource = COMPONENT_SOURCES['../components/MapTab.tsx'];
+    expect(mapTabSource, 'Expected TSX source for ../components/MapTab.tsx').toBeDefined();
+
+    const uploadButtonMatch = mapTabSource.match(
+      /<FileUploadButton\b(?:[^<]|<Upload\b[^>]*\/>)*?\/>/,
+    );
+    expect(
+      uploadButtonMatch,
+      'Expected quick map upload <FileUploadButton ... /> in src/components/MapTab.tsx',
+    ).not.toBeNull();
+
+    const uploadButtonJsx = uploadButtonMatch![0];
+    expect(uploadButtonJsx).not.toMatch(/#267D73/i);
+    expect(uploadButtonJsx).not.toContain('text-[var(--pr-accent-teal)]');
+    expect(uploadButtonJsx).toContain('text-[var(--pr-accent-teal-text)]');
+    expect(uploadButtonJsx).toContain('border-[var(--pr-accent-teal)]');
+    expect(uploadButtonJsx).toContain('bg-[var(--pr-chip-teal-bg)]');
+    expect(uploadButtonJsx).toContain('hover:bg-[var(--pr-accent-teal)]/22');
+
+    for (const [themeName, tokens] of [
+      ['light', LIGHT_TOKENS],
+      ['dark', DARK_TOKENS],
+    ] as const) {
+      const tealText = tokens['--pr-accent-teal-text'];
+      const tealAccent = tokens['--pr-accent-teal'];
+      const chipTealBg = tokens['--pr-chip-teal-bg'];
+      const surfaceBg = tokens['--pr-surface'];
+      const primaryText = tokens['--pr-text'];
+
+      const restingIconRatio = contrastRatio(tealText, chipTealBg);
+      expect(
+        restingIconRatio,
+        `${themeName} upload icon --pr-accent-teal-text (${tealText}) on --pr-chip-teal-bg (${chipTealBg}) = ${restingIconRatio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const borderRatio = contrastRatio(tealAccent, surfaceBg);
+      expect(
+        borderRatio,
+        `${themeName} upload border --pr-accent-teal (${tealAccent}) on --pr-surface (${surfaceBg}) = ${borderRatio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(3.0);
+
+      const hoverBg = blendHexOverBg(tealAccent, surfaceBg, 0.22);
+      const hoverIconRatio = contrastRatio(tealText, hoverBg);
+      expect(
+        hoverIconRatio,
+        `${themeName} upload icon --pr-accent-teal-text (${tealText}) on 22% hover tint (${hoverBg}) = ${hoverIconRatio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      const hoverTextRatio = contrastRatio(primaryText, hoverBg);
+      expect(
+        hoverTextRatio,
+        `${themeName} upload label --pr-text (${primaryText}) on 22% hover tint (${hoverBg}) = ${hoverTextRatio.toFixed(2)}:1`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('catches deliberate regressions in static TSX contrast scanners', () => {
     expect(
       findNonTextTintedChipViolations(

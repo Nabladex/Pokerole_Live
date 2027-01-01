@@ -2401,9 +2401,9 @@ export function MapTab({ data, onOpenSkillCheck }: MapTabProps) {
                 label="Carica Mappa"
                 labelMode="responsive"
                 labelBreakpoint="xl"
-                icon={<Upload className="h-3.5 w-3.5 text-[#267D73]" />}
+                icon={<Upload className="h-3.5 w-3.5 text-[var(--pr-accent-teal-text)]" />}
                 title="Carica subito una nuova immagine mappa dal dispositivo"
-                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[#267D73] bg-[#267D73]/12 px-2.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[#267D73]/22"
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-[var(--pr-accent-teal)] bg-[var(--pr-chip-teal-bg)] px-2.5 text-xs font-bold text-[var(--pr-text)] hover:bg-[var(--pr-accent-teal)]/22"
               />
             </>
           )}
