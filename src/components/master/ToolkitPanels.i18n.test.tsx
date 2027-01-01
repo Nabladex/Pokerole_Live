@@ -303,9 +303,12 @@ describe('Master Toolkit panels i18n (IT / EN)', () => {
     expect(itHtml).toContain('Chiudi Richiesta');
     expect(itHtml).toContain('Allerta (Perc. + Allerta)');
     expect(itHtml).toContain('Qualsiasi oggetto');
-    expect(itHtml).toContain('Pozione');
     expect(itHtml).toContain('Schivata');
     expect(itHtml).toContain('Cambia Pokémon');
+    const itSelectedItemHtml = renderToStaticMarkup(
+      <ToolkitRequestsPanel {...makeRequestsProps({ reqItemId: 'potion' })} />,
+    );
+    expect(itSelectedItemHtml).toContain('Pozione');
 
     setLanguage('en');
     const enHtml = renderToStaticMarkup(
@@ -318,7 +321,6 @@ describe('Master Toolkit panels i18n (IT / EN)', () => {
     expect(enHtml).toContain('Alert (Ins. + Alert)');
     expect(enHtml).toContain('— Attribute/Trait Only —');
     expect(enHtml).toContain('Any item');
-    expect(enHtml).toContain('>Potion<');
     expect(enHtml).toContain('Dodge');
     expect(enHtml).toContain('Use Item');
     expect(enHtml).toContain('Switch Pokémon');
@@ -326,6 +328,11 @@ describe('Master Toolkit panels i18n (IT / EN)', () => {
     expect(enHtml).not.toContain('Chiudi Richiesta');
     expect(enHtml).not.toContain('Pozione');
     expect(enHtml).not.toContain('Contrapposta');
+    const enSelectedItemHtml = renderToStaticMarkup(
+      <ToolkitRequestsPanel {...makeRequestsProps({ reqItemId: 'potion' })} />,
+    );
+    expect(enSelectedItemHtml).toContain('>Potion<');
+    expect(enSelectedItemHtml).not.toContain('Pozione');
   });
 
   it('renders ToolkitGeneratorsPanel in Italian and English with localized generators, currency, ranks, and reveal logs', () => {

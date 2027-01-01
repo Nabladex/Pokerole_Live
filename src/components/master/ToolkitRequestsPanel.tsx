@@ -1,7 +1,8 @@
 import { memo } from 'react';
-import { getLocalizedItemName, useI18n } from '../../i18n';
+import { useI18n } from '../../i18n';
 import type { AttributeOrTraitKey, MasterRequestSubject, SkillKey } from '../../types';
 import { useRoomStore } from '../../store/useRoomStore';
+import { ItemPicker } from '../ItemPicker';
 import { D6SuccessIcon } from '../icons';
 import {
   ARENA_REACTION_KINDS,
@@ -479,19 +480,15 @@ export const ToolkitRequestsPanel = memo(function ToolkitRequestsPanel({
               <span className="font-bold text-[var(--pr-accent-emerald)]">
                 {t('master.toolkit.req.itemHeading')}
               </span>
-              <select
-                aria-label={t('master.toolkit.req.itemSelectAria')}
+              <ItemPicker
+                ariaLabel={t('master.toolkit.req.itemSelectAria')}
+                items={data.items}
                 value={reqItemId}
-                onChange={(e) => setReqItemId(e.target.value)}
-                className="min-h-6 max-w-[140px] rounded border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-1.5 py-0.5 text-[11px] text-[var(--pr-text)]"
-              >
-                <option value="">{t('master.toolkit.req.anyItemOption')}</option>
-                {data.items.map((it) => (
-                  <option key={it.id} value={it.id}>
-                    {getLocalizedItemName(it, lang)}
-                  </option>
-                ))}
-              </select>
+                onChange={setReqItemId}
+                emptyOptionLabel={t('master.toolkit.req.anyItemOption')}
+                compact
+                className="w-40 min-w-0 max-w-[160px]"
+              />
             </div>
             <div className="grid grid-cols-3 gap-1.5">
               {ITEM_OR_REST_KINDS.map((action) => (

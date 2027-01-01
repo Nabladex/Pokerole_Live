@@ -287,6 +287,8 @@ export function ShopBagDialog({
   const appendRoomLog = useRoomStore((s) => s.appendRoomLog);
   const applyRoomVitaminOnPokemon = useRoomStore((s) => s.applyRoomVitaminOnPokemon);
   const evolveRoomPokemon = useRoomStore((s) => s.evolveRoomPokemon);
+  const grantRoomPlayerReward = useRoomStore((s) => s.grantRoomPlayerReward);
+  const grantRoomGroupReward = useRoomStore((s) => s.grantRoomGroupReward);
 
   const isRoomActive = Boolean(
     roomCode && (roomStatus === 'connected' || roomStatus === 'reconnecting'),
@@ -396,6 +398,8 @@ export function ShopBagDialog({
     Record<string, string>
   >({});
   const [craftMasterOverride, setCraftMasterOverride] = useState(false);
+  const [masterGrantTarget, setMasterGrantTarget] = useState<string>('local');
+  const [masterGrantBusy, setMasterGrantBusy] = useState(false);
 
   const otherRoomPlayers = useMemo(() => {
     if (!isLive || !roomPlayers) return [];
@@ -403,6 +407,17 @@ export function ShopBagDialog({
       .filter((p) => p.playerId !== roomPlayerId)
       .sort((a, b) => compareLocalizedText(a.trainerName, b.trainerName, lang));
   }, [isLive, roomPlayers, roomPlayerId, lang]);
+
+  const effectiveMasterGrantTarget = useMemo(() => {
+    if (!(isMaster && isLive)) return 'local';
+    if (masterGrantTarget === 'local') return 'local';
+    if (masterGrantTarget === 'all') {
+      return otherRoomPlayers.length > 0 ? 'all' : 'local';
+    }
+    return otherRoomPlayers.some((p) => p.playerId === masterGrantTarget)
+      ? masterGrantTarget
+      : 'local';
+  }, [isMaster, isLive, masterGrantTarget, otherRoomPlayers]);
 
   const selectedPokemon = useMemo(
     () => team.find((p) => p.instanceId === targetPokemonId) ?? team[0] ?? null,
@@ -581,19 +596,87 @@ export function ShopBagDialog({
     });
   };
 
-  const handleMasterGrant = (item: ItemData) => {
+  const handleMasterGrant = async (item: ItemData, quantity = 1) => {
     if (!isMaster) return;
-    const next = adjustInventory(trainer, item.id, 1);
-    updateTrainer({ inventory: next.inventory });
-    setNotice({
-      ok: true,
-      text: t('shopBag.outcome.masterGrant', {
-        item: getLocalizedItemName(item, lang, enOverlay),
-      }),
-      ...(canApplyItemToSelectedPokemon(item)
-        ? { quickItemId: item.id }
-        : {}),
-    });
+    const qty = Math.max(1, Math.trunc(quantity));
+    const localizedItemName = getLocalizedItemName(item, lang, enOverlay);
+
+    if (effectiveMasterGrantTarget === 'local' || !isLive) {
+      const next = adjustInventory(trainer, item.id, qty);
+      updateTrainer({ inventory: next.inventory });
+      setNotice({
+        ok: true,
+        text:
+          qty === 1
+            ? t('shopBag.outcome.masterGrant', { item: localizedItemName })
+            : t('shopBag.outcome.masterGrantQty', {
+                qty,
+                item: localizedItemName,
+              }),
+        ...(canApplyItemToSelectedPokemon(item)
+          ? { quickItemId: item.id }
+          : {}),
+      });
+      return;
+    }
+
+    if (masterGrantBusy) return;
+    setMasterGrantBusy(true);
+    try {
+      if (effectiveMasterGrantTarget === 'all') {
+        const targetIds = otherRoomPlayers.map((p) => p.playerId);
+        if (targetIds.length === 0) return;
+        const res = await grantRoomGroupReward(targetIds, {
+          itemId: item.id,
+          itemQty: qty,
+        });
+        if (res.affectedCount > 0) {
+          const recipients =
+            res.affectedNames.length > 0
+              ? res.affectedNames.join(', ')
+              : otherRoomPlayers.map((p) => p.trainerName).join(', ');
+          setNotice({
+            ok: true,
+            text: t('shopBag.outcome.masterGrantLive', {
+              qty,
+              item: localizedItemName,
+              recipients,
+            }),
+          });
+        } else {
+          setNotice({
+            ok: false,
+            text: t('shopBag.outcome.masterGrantLiveFailed', {
+              item: localizedItemName,
+            }),
+          });
+        }
+        return;
+      }
+
+      const targetPlayer = otherRoomPlayers.find(
+        (p) => p.playerId === effectiveMasterGrantTarget,
+      );
+      if (!targetPlayer) return;
+      const ok = await grantRoomPlayerReward(targetPlayer.playerId, {
+        itemId: item.id,
+        itemQty: qty,
+      });
+      setNotice({
+        ok,
+        text: ok
+          ? t('shopBag.outcome.masterGrantLive', {
+              qty,
+              item: localizedItemName,
+              recipients: targetPlayer.trainerName,
+            })
+          : t('shopBag.outcome.masterGrantLiveFailed', {
+              item: localizedItemName,
+            }),
+      });
+    } finally {
+      setMasterGrantBusy(false);
+    }
   };
 
   const handleUnequipHeldItem = () => {
@@ -1635,6 +1718,70 @@ export function ShopBagDialog({
           </div>
         )}
 
+        {/* Master Live Room Grant Target Bar (shop tab only) */}
+        {tab === 'shop' && isMaster && isLive && (
+          <section
+            aria-label={t('shopBag.shop.grantTargetAria')}
+            data-master-grant-target-bar="true"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--pr-accent-gold)]/45 bg-[var(--pr-chip-gold-bg)] px-3 py-1.5"
+          >
+            <span className="shrink-0 text-[11px] font-bold text-[var(--pr-accent-gold-text)]">
+              {t('shopBag.shop.grantTargetLabel')}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                aria-pressed={effectiveMasterGrantTarget === 'local'}
+                data-grant-target="local"
+                onClick={() => setMasterGrantTarget('local')}
+                className={`min-h-6 rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+                  effectiveMasterGrantTarget === 'local'
+                    ? 'bg-[var(--pr-accent-gold)] font-bold text-[var(--pr-on-gold)] shadow-sm'
+                    : 'border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface)] font-medium text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/15'
+                }`}
+              >
+                {t('shopBag.shop.grantTargetLocal')}
+              </button>
+              {otherRoomPlayers.map((player) => {
+                const active = effectiveMasterGrantTarget === player.playerId;
+                return (
+                  <button
+                    key={player.playerId}
+                    type="button"
+                    aria-pressed={active}
+                    data-grant-target={player.playerId}
+                    onClick={() => setMasterGrantTarget(player.playerId)}
+                    className={`min-h-6 rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+                      active
+                        ? 'bg-[var(--pr-accent-gold)] font-bold text-[var(--pr-on-gold)] shadow-sm'
+                        : 'border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface)] font-medium text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/15'
+                    }`}
+                  >
+                    {player.trainerName}
+                  </button>
+                );
+              })}
+              {otherRoomPlayers.length > 0 && (
+                <button
+                  type="button"
+                  aria-pressed={effectiveMasterGrantTarget === 'all'}
+                  data-grant-target="all"
+                  onClick={() => setMasterGrantTarget('all')}
+                  className={`min-h-6 rounded-full px-2.5 py-0.5 text-[11px] transition-colors ${
+                    effectiveMasterGrantTarget === 'all'
+                      ? 'bg-[var(--pr-accent-gold)] font-bold text-[var(--pr-on-gold)] shadow-sm'
+                      : 'border border-[var(--pr-accent-gold)]/40 bg-[var(--pr-surface)] font-medium text-[var(--pr-accent-gold-text)] hover:bg-[var(--pr-accent-gold)]/15'
+                  }`}
+                >
+                  {t('shopBag.shop.grantTargetAll', {
+                    count: otherRoomPlayers.length,
+                  })}
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
         {/* Horizontal scrollable category chip strip (bag & shop) */}
         {(tab === 'bag' || tab === 'shop') && (
           <div className="flex flex-nowrap gap-1.5 overflow-x-auto pb-1">
@@ -2188,14 +2335,31 @@ export function ShopBagDialog({
                       </span>
                     )}
                     {isMaster && (
-                      <button
-                        type="button"
-                        onClick={() => handleMasterGrant(item)}
-                        className="pr-target-min ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25"
-                      >
-                        <Plus className="h-3 w-3" aria-hidden="true" />
-                        {t('shopBag.shop.masterGrant')}
-                      </button>
+                      <div className="ml-auto flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={masterGrantBusy}
+                          onClick={() => void handleMasterGrant(item, 1)}
+                          className="pr-target-min inline-flex items-center gap-1 rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          {t('shopBag.shop.masterGrant')}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={masterGrantBusy}
+                          title={t('shopBag.shop.masterGrantFiveTitle', {
+                            item: localizedItemName,
+                          })}
+                          aria-label={t('shopBag.shop.masterGrantFiveTitle', {
+                            item: localizedItemName,
+                          })}
+                          onClick={() => void handleMasterGrant(item, 5)}
+                          className="pr-target-min inline-flex items-center justify-center rounded-lg border border-[var(--pr-accent-gold)]/50 bg-[var(--pr-chip-gold-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--pr-accent-gold-text)] transition-colors hover:bg-[var(--pr-accent-gold)]/25 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          +5
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>

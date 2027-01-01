@@ -9,6 +9,7 @@ import {
 } from '../../i18n';
 import { DEFAULT_ROOM_PLAYER_MONEY } from '../../services/roomHelpers';
 import { RefreshCw } from 'lucide-react';
+import { ItemPicker } from '../ItemPicker';
 import type { MasterTabCtx } from './useMasterTabController';
 
 function localizeTradeError(
@@ -271,21 +272,20 @@ export const LiveTradeSection = memo(function LiveTradeSection({
                       {t('master.players.trade.transferItemsTitle')}
                     </div>
                     <div className="flex gap-1.5">
-                      <select
-                        aria-label={t('master.players.trade.itemSelectAria')}
+                      <ItemPicker
+                        ariaLabel={t('master.players.trade.itemSelectAria')}
+                        items={data.items}
                         value={tradeItemId}
-                        onChange={(e) => setTradeItemId(e.target.value)}
-                        className="min-h-6 min-w-0 flex-1 rounded-lg border border-[var(--pr-border-strong)] bg-[var(--pr-surface)] px-2 py-1 text-xs text-[var(--pr-text)]"
-                      >
-                        {data.items.map((it) => (
-                          <option key={it.id} value={it.id}>
-                            {t('master.players.trade.itemOption', {
-                              item: getLocalizedItemName(it, lang),
-                              available: pA.inventory?.[it.id] ?? 0,
-                            })}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setTradeItemId}
+                        formatOptionLabel={(it, localizedName) =>
+                          t('master.players.trade.itemOption', {
+                            item: localizedName,
+                            available: pA.inventory?.[it.id] ?? 0,
+                          })
+                        }
+                        compact
+                        className="min-w-0 flex-1"
+                      />
                       <input
                         type="number"
                         min={1}

@@ -25,6 +25,7 @@ import {
   RANK_ORDER,
   calculateDerivedStats,
 } from '../engine';
+import { ItemPicker } from './ItemPicker';
 import { FileUploadButton } from './ui/FileUploadButton';
 import { StatusMessage } from './ui/StatusMessage';
 import { TabList } from './ui/TabList';
@@ -1152,12 +1153,24 @@ export const MasterPlayerInspectorDialog = memo(
                 >
                   {t('master.inspector.heldItemLabel')}
                 </label>
-                <select
+                <ItemPicker
                   id={heldSelectId}
-                  disabled={busy}
+                  items={sortedItems}
                   value={pkmn.heldItem ?? ''}
-                  onChange={(e) => {
-                    const nextItem = e.target.value;
+                  disabled={busy}
+                  compact
+                  emptyOptionLabel={t('master.inspector.heldItemNone')}
+                  extraOption={
+                    hasLegacyHeldItem && pkmn.heldItem
+                      ? {
+                          value: pkmn.heldItem,
+                          label: t('master.inspector.heldItemLegacy', {
+                            item: heldItemName ?? pkmn.heldItem,
+                          }),
+                        }
+                      : null
+                  }
+                  onChange={(nextItem) => {
                     const nextItemName =
                       nextItem && data.itemsMap[nextItem]
                         ? getLocalizedItemName(
@@ -1183,22 +1196,7 @@ export const MasterPlayerInspectorDialog = memo(
                           }),
                     );
                   }}
-                  className="pr-input py-1.5 text-xs"
-                >
-                  <option value="">{t('master.inspector.heldItemNone')}</option>
-                  {hasLegacyHeldItem && pkmn.heldItem && (
-                    <option value={pkmn.heldItem}>
-                      {t('master.inspector.heldItemLegacy', {
-                        item: heldItemName ?? pkmn.heldItem,
-                      })}
-                    </option>
-                  )}
-                  {sortedItems.map((it) => (
-                    <option key={it.id} value={it.id}>
-                      {getLocalizedItemName(it, lang, enOverlay)}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="space-y-1 rounded-lg border border-[var(--pr-border)] bg-[var(--pr-surface)] p-2.5">
@@ -2150,18 +2148,14 @@ export const MasterPlayerInspectorDialog = memo(
 
                   {/* Aggiungi oggetto rapido */}
                   <div className="pr-panel-inset flex flex-wrap items-center gap-2 p-2.5">
-                    <select
-                      aria-label={t('master.inspector.addItemSelectAria')}
+                    <ItemPicker
+                      ariaLabel={t('master.inspector.addItemSelectAria')}
+                      items={sortedItems}
                       value={addItemId}
-                      onChange={(e) => setAddItemId(e.target.value)}
-                      className="pr-input min-w-0 flex-1 py-1.5 text-xs"
-                    >
-                      {sortedItems.map((it) => (
-                        <option key={it.id} value={it.id}>
-                          {getLocalizedItemName(it, lang, enOverlay)}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setAddItemId}
+                      compact
+                      className="min-w-0 flex-1"
+                    />
                     <input
                       type="number"
                       min={1}

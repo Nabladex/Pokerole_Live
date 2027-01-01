@@ -648,4 +648,13 @@ export const masterEnMessages: Record<MasterTranslationKey, string> = {
   "master.toolkit.backup.restoringBtn": "Restoring...",
   "master.toolkit.backup.confirmRestoreBtn": "✅ Confirm Snapshot Restore",
   "master.toolkit.backup.cancelBtn": "Cancel",
+  "master.itemPicker.searchPlaceholder": "Search item (IT/EN)...",
+  "master.itemPicker.searchAria": "Search item by name or effect",
+  "master.itemPicker.clearSearchAria": "Clear item search",
+  "master.itemPicker.allCategories": "All",
+  "master.itemPicker.categoryFilterAria": "Filter items by category",
+  "master.itemPicker.resultsAria": "Item results",
+  "master.itemPicker.emptyResults": "No items found.",
+  "master.itemPicker.resetFilters": "Reset filters",
+  "master.itemPicker.selectFallback": "Select item...",
 };
